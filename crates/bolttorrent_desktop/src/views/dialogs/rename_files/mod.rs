@@ -150,7 +150,7 @@ impl Key {
             && match self {
                 Key::Number(_) => card.kind == Kind::Number,
                 Key::First(_) => card.kind == Kind::Alike,
-                _ => !matches!(card.kind, Kind::Number | Kind::Alike | Kind::NoNumbers | Kind::NumberLeftOut),
+                _ => matches!(card.kind, Kind::Twice | Kind::Same | Kind::Long | Kind::NotAllowed),
             }
     }
 }
@@ -304,7 +304,9 @@ impl RenameFilesView {
     fn first_example(&mut self, cx: &mut Context<Self>) {
         let Some(job) = &mut self.job else { return };
         let Some(r) = job.reading.clone() else { return };
-        if let Some(first) = pool(&r, &job.want, &job.out).first().or(r.main.first()) {
+        // Of a program or an image of a disc, not the note beside it.
+        let largest = r.extra.iter().max_by_key(|at| r.files[**at].length).filter(|_| r.main.is_empty());
+        if let Some(first) = pool(&r, &job.want, &job.out).first().or(largest).or(r.main.first()) {
             job.example = *first;
         }
         job.sync = true;
@@ -492,9 +494,10 @@ impl RenameFilesView {
     // ---- what is pressed ---------------------------------------------------------------------
 
     fn take_kind(&mut self, pattern: &'static str, cx: &mut Context<Self>) {
-        self.change(cx, |job, _| {
+        self.change(cx, |job, r| {
             job.want.choice.how = How::Auto { pattern: pattern.to_owned() };
             job.want.by_hand = None;
+            job.untick(r);
         });
     }
 
@@ -505,6 +508,7 @@ impl RenameFilesView {
             job.want.by_hand = None;
             job.want.choice = Choice { typed: had.typed, ticked: had.ticked, ..Choice::default() };
             job.want.choice.typed.remove(&(r.files[job.example].index as usize));
+            job.untick(r);
         });
     }
 
@@ -543,10 +547,12 @@ impl RenameFilesView {
             let file = &r.files[at];
             let ticked = &mut job.want.choice.ticked;
             // What it would be without a word of the person needs no word.
-            if on == file.extra {
+            if on == file.extra || r.main.is_empty() {
                 ticked.insert(file.index as usize, on);
             } else {
                 ticked.remove(&(file.index as usize));
+            }
+            if on != file.extra {
                 job.want.choice.typed.remove(&(file.index as usize));
             }
             for mate in &file.mates {
@@ -563,7 +569,7 @@ impl RenameFilesView {
                 let index = r.files[*at].index as usize;
                 job.want.numbers.remove(at);
                 job.want.choice.typed.remove(&index);
-                if !r.files[*at].extra {
+                if !r.files[*at].extra || r.main.is_empty() {
                     job.want.choice.ticked.remove(&index);
                     for mate in &r.files[*at].mates {
                         job.want.choice.ticked.remove(&(r.files[*mate].index as usize));
@@ -732,11 +738,20 @@ impl RenameFilesView {
 }
 
 impl Job {
+    /// Where there are no episodes a rule has ticked the files: without it they are not touched again, but for those that
+    /// were named by hand.
+    fn untick(&mut self, r: &Reading) {
+        if r.main.is_empty() {
+            let choice = &mut self.want.choice;
+            choice.ticked.retain(|index, on| !*on || choice.typed.contains_key(index));
+        }
+    }
+
     /// The question about this file was answered: it stays in sight.
     fn answer(&mut self, at: usize) {
         let of = |open: bool| self.out.cards.iter().find(move |(c, o)| *o == open && c.files.contains(&at));
         let card = of(true).or(of(false)).map(|(c, _)| c.clone());
-        if let Some(card) = card.filter(|c| !matches!(c.kind, Kind::NoNumbers | Kind::NumberLeftOut)) {
+        if let Some(card) = card.filter(|c| !matches!(c.kind, Kind::NoEpisodes | Kind::NoNumbers | Kind::NumberLeftOut)) {
             self.answer_card(card);
         }
     }
@@ -788,6 +803,9 @@ fn pool(r: &Reading, want: &Want, out: &Outcome) -> Vec<usize> {
             && !want.numbers.contains_key(at)
             && !matches!(row.why, Some(Why::LeftOut | Why::TooLong | Why::NoMatch))
     };
+    if r.no_episodes {
+        return r.named().iter().copied().filter(|at| !typed(*at)).collect();
+    }
     r.main.iter().copied().filter(fits).collect()
 }
 

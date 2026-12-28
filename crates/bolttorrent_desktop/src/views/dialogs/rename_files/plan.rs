@@ -58,6 +58,8 @@ pub struct Reading {
     /// The videos, folder by folder in the order of their numbers; then what is not touched.
     pub main: Vec<usize>,
     pub extra: Vec<usize>,
+    /// Nothing here is an episode: a program, books, pictures, the tracks of an album, a film.
+    pub no_episodes: bool,
     /// The place of each file in those two.
     place: Vec<usize>,
     name: String,
@@ -83,7 +85,7 @@ impl Reading {
         let reader = Renaming::new(name, files.iter().map(|f| (f.index as usize, f.path.clone())), suffix);
         let base = reader.plan(&Choice::default()).unwrap_or_default();
         for (file, line) in files.iter_mut().zip(&base) {
-            file.extra = matches!(line.why, Some(Why::Sample | Why::Picture | Why::Other));
+            file.extra = line.new.is_none() && left_out(line.why);
         }
         find_videos(&reader, &mut files);
         // In a folder as they are told, one without a number last.
@@ -103,7 +105,17 @@ impl Reading {
             place[*i] = n;
             files[*i].mates.iter().for_each(|m| place[*m] = n);
         }
-        Self { files, main, extra, place, name: name.to_owned(), suffix: suffix.to_owned(), reader }
+        // Videos without a number may be a series all the same: that is a question. One of them alone is a film.
+        let none = |at: &usize| base.get(*at).is_some_and(|l| l.why == Some(Why::NoNumber));
+        let endings: BTreeSet<String> = main.iter().map(|at| files[*at].ending().to_lowercase()).collect();
+        let no_episodes = main.iter().all(none) && (main.len() < 2 || endings.iter().all(|e| is_sound(e)));
+        let (name, suffix) = (name.to_owned(), suffix.to_owned());
+        Self { files, main, extra, no_episodes, place, name, suffix, reader }
+    }
+
+    /// The files names are for: all of them where there is no episode or track among them.
+    pub fn named(&self) -> &[usize] {
+        if self.main.is_empty() { &self.extra } else { &self.main }
     }
 
     /// Whether these are the names it was read from.
@@ -293,6 +305,13 @@ fn find_videos(reader: &Renaming, files: &mut [File]) {
     }
 }
 
+/// Whether files with this ending are tracks: the engine takes the numbers of an album for no episodes, those of videos it does.
+fn is_sound(ending: &str) -> bool {
+    let two = ["01 - a", "02 - b"].map(|name| vec![format!("{name}{ending}")]);
+    let lines = Renaming::new("q", two.into_iter().enumerate(), "");
+    lines.plan(&Choice::default()).is_ok_and(|l| l.iter().all(|l| l.why == Some(Why::NoNumber)))
+}
+
 fn by_folder(a: &File, b: &File) -> Ordering {
     // What lies in no folder comes after the folders, as in the list of files.
     let folders = a.folder().is_empty().cmp(&b.folder().is_empty());
@@ -346,7 +365,31 @@ pub struct Row {
     pub by_hand: bool,
 }
 
+/// The file is not touched, for whatever reason: not one of those that are about its number or its new name.
+fn left_out(why: Option<Why>) -> bool {
+    let of_name = matches!(
+        why,
+        Some(
+            Why::Unchanged
+                | Why::NoNumber
+                | Why::Unclear(_)
+                | Why::BelowOne
+                | Why::NoMatch
+                | Why::Meets(_)
+                | Why::TooLong
+                | Why::NotAllowed
+                | Why::EndingLost
+        )
+    );
+    why.is_some() && !of_name
+}
+
 impl Row {
+    /// It is not touched, unless it is ticked.
+    pub fn is_left(&self) -> bool {
+        left_out(self.why)
+    }
+
     /// It gets a new name with "Rename".
     pub fn goes(&self) -> bool {
         self.new.is_some() && self.why.is_none()
@@ -372,6 +415,8 @@ pub fn season_of(choice: &Choice, parts: &Parts) -> u32 {
 pub enum Kind {
     /// The names are without the number of the episode, and many of them meet.
     NumberLeftOut,
+    /// There is nothing to number (`Reading::no_episodes`).
+    NoEpisodes,
     /// No name has a number.
     NoNumbers,
     /// Which episode is it?
@@ -562,6 +607,13 @@ pub fn work(r: &Reading, want: &Want) -> Outcome {
     if let Some(by_hand) = &want.by_hand {
         choice.how = by_hand.how();
     }
+    // A program, books, pictures: a rule by hand is for all of them, a corrected name for its own file.
+    let untouched = r.main.is_empty();
+    if want.by_hand.is_some() && untouched {
+        for file in &r.files {
+            choice.ticked.entry(file.index as usize).or_insert(true);
+        }
+    }
     let mut out = Outcome::default();
     let mut rows = r.lines(&choice, &want.numbers);
     if let Some((at, typed)) = &want.example {
@@ -571,9 +623,12 @@ pub fn work(r: &Reading, want: &Want) -> Outcome {
             None => r.files[*at].name() == typed,
         });
         if !is_so {
-            match r.reader.learn(&choice, index, typed) {
+            match r.reader.learn(&choice, index, typed).filter(|_| !untouched) {
                 Some(next) => (choice, out.learned) = (next, true),
                 None => {
+                    if untouched {
+                        choice.ticked.insert(index, true);
+                    }
                     choice.typed.insert(index, typed.clone());
                     out.alone = true;
                 }
@@ -601,7 +656,7 @@ pub fn work(r: &Reading, want: &Want) -> Outcome {
     if let How::Mask { .. } | How::Expression { .. } = &choice.how {
         let alone = Choice { typed: BTreeMap::new(), ..choice.clone() };
         out.fits = r.reader.plan(&alone).ok().map(|lines| {
-            r.main.iter().filter(|at| lines[**at].why != Some(Why::NoMatch)).count()
+            r.named().iter().filter(|at| lines[**at].why != Some(Why::NoMatch)).count()
         });
     }
     out.goes = out.rows.iter().filter(|r| r.goes()).count();
@@ -648,7 +703,7 @@ fn questions(r: &Reading, want: &Want, pattern: &str, rows: &[Row]) -> (Vec<Card
         same.entry(root(&group, *at)).or_default().push(*at);
     }
     seen.extend(group.keys());
-    if group.len() > 4 && !pattern.contains("{episode") {
+    if group.len() > 4 && !pattern.contains("{episode") && !r.no_episodes {
         let mut files: Vec<usize> = group.keys().copied().collect();
         files.sort_by_key(|at| r.place[*at]);
         cards.push(Card { kind: Kind::NumberLeftOut, files });
@@ -669,6 +724,14 @@ fn questions(r: &Reading, want: &Want, pattern: &str, rows: &[Row]) -> (Vec<Card
         }
     }
 
+    if r.no_episodes {
+        // Nobody is asked for numbers here, not even once some of the files have a new name.
+        let nothing = want.by_hand.is_none() && rows.iter().all(|row| row.why.is_some() && !row.stops());
+        if nothing && !r.named().is_empty() {
+            cards.push(Card { kind: Kind::NoEpisodes, files: r.named().to_vec() });
+        }
+        return (cards, 0);
+    }
     let asks: Vec<usize> = r.main.iter().copied().filter(|at| rows[*at].asks()).collect();
     let mut more = 0;
     if asks.len() > 1 && asks.len() == r.main.len() {

@@ -261,3 +261,50 @@ fn the_ending_stays_with_the_language_of_subtitles() {
     let out = work(&r, &Want::default());
     assert!((0..4).all(|at| out.rows[at].new.as_ref().is_some_and(|new| new.ends_with(kept[at]))));
 }
+
+/// A program, books, pictures, an album, a film: nobody is asked for an episode, and nothing is renamed by itself.
+#[test]
+fn where_there_are_no_episodes_it_is_said_once() {
+    let album = ["01 - Intro.flac", "02 - Song.flac", "03 - Outro.flac", "cover.jpg"];
+    for files in [
+        &["arch.iso"][..],
+        &["setup.exe", "readme.txt", "data/file1.bin", "data/file2.bin"],
+        &["Book One.epub", "Book Two.epub", "Vol 3.pdf"],
+        &["IMG_0001.jpg", "IMG_0002.jpg"],
+        &["CD1/01 - Intro.mp3", "CD1/02 - Song.mp3", "CD2/01 - Live.mp3"],
+        &["Film.2021.1080p.mkv", "Film.2021.1080p.srt"],
+        &album,
+    ] {
+        let r = reading(files);
+        let out = work(&r, &Want::default());
+        assert!(r.no_episodes, "{files:?}");
+        assert_eq!(open_cards(&out), [(Kind::NoEpisodes, r.named().to_vec())], "{files:?}");
+        assert_eq!((out.goes, out.more, out.stopped()), (0, 0, false), "{files:?}");
+    }
+    // A series whose numbers are missing is asked about.
+    assert!(!reading(&["Alien.mkv", "Brazil.mkv"]).no_episodes && !reading(&SEASON).no_episodes);
+
+    // One corrected name teaches the other tracks, and stays alone where it tells nothing.
+    let r = reading(&album);
+    let out = work(&r, &Want { example: Some((0, "Band - 01 - Intro.flac".into())), ..Want::default() });
+    assert_eq!(new_names(&out), ["Band - 01 - Intro.flac", "Band - 02 - Song.flac", "Band - 03 - Outro.flac", "-"]);
+    assert_eq!(out.open(), 0);
+    let out = work(&r, &Want { example: Some((0, "Prelude.flac".into())), ..Want::default() });
+    assert_eq!((new_names(&out)[..2].to_vec(), out.open()), (vec!["Prelude.flac", "-"], 0), "the others are not asked about");
+    // Two discs with the same tracks are as they should be.
+    let discs = reading(&["CD1/01 - A.mp3", "CD2/01 - B.mp3"]);
+    let out = work(&discs, &Want { example: Some((0, "Band - 01 - A.mp3".into())), ..Want::default() });
+    assert_eq!((new_names(&out), out.open()), (vec!["Band - 01 - A.mp3", "Band - 01 - B.mp3"], 0));
+
+    // Files that are never touched by themselves: only what was named.
+    let r = reading(&["setup.exe", "readme.txt"]);
+    let out = work(&r, &Want { example: Some((0, "Editor.exe".into())), ..Want::default() });
+    assert_eq!((new_names(&out), out.goes), (vec!["Editor.exe", "-"], 1));
+    let r = reading(&["IMG_0001.jpg", "IMG_0002.jpg", "notes.txt"]);
+    let out = work(&r, &Want { example: Some((0, "Holiday 0001.jpg".into())), ..Want::default() });
+    assert_eq!(new_names(&out), ["Holiday 0001.jpg", "-", "-"]);
+    // A rule by hand is for all of them.
+    let rule = ByHand { now: Some(r"IMG_(\d+)\.\w+".into()), becomes: "Sea {1}".into(), expression: true };
+    let out = work(&r, &Want { by_hand: Some(rule), ..Want::default() });
+    assert_eq!((new_names(&out), out.fits), (vec!["Sea 0001.jpg", "Sea 0002.jpg", "-"], Some(2)));
+}

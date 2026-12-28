@@ -293,3 +293,17 @@ fn every_refusal_is_short(cx: &mut TestAppContext) {
     fs::write(r.home.join("Season 1/mine.mkv"), b"mine").unwrap();
     refused("mine.mkv", "“mine.mkv” already exists");
 }
+
+/// With nothing a rule could name (a program, an image of a disc) the window does not say the names are right already.
+#[gpui_kit::test]
+fn a_torrent_without_episodes_is_told_so(cx: &mut TestAppContext) {
+    let r = real("iso", "Editor 5.2", &["setup.exe", "readme.txt"]);
+    let mut w = window(cx, &r);
+    let hash = r.hash.clone();
+    w.update_model(|m, cx| m.ask_rename_files(hash, Vec::new(), cx));
+    w.tick_until("the names are read", |w| w.drawn("rf-rest"));
+    assert!(!w.here("rf-questions") || w.here("rf-example"), "\"Everything is clear\" over a torrent nothing was read of");
+    // The name of the one that matters can be corrected at once, and it alone gets it.
+    let setup = listed(&mut w, &r.hash).iter().position(|n| n == "setup.exe").is_some();
+    assert!(setup && w.here("rf-example") && w.here("rf-own-rule"));
+}

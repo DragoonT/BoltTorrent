@@ -1,6 +1,7 @@
 //! `--scenario season` (issue #170): Plain, and a season whose names no media server understands, with one of everything that
 //! "Rename files" asks about: a file without a number, two of one number, a name that would be too long, two episodes in
-//! one file, subtitles and sound tracks, specials, a sample. Beside it, recordings on two discs that both begin with 1.
+//! one file, subtitles and sound tracks, specials, a sample. Beside it, recordings on two discs that both begin with 1, and an
+//! album, which has no episodes.
 
 use super::{ContentHint, GB, Kind, MB, MockFile, Seed, State, mock::make_torrent};
 use crate::i18n::{Lang, lang};
@@ -69,11 +70,22 @@ fn disc_files() -> Vec<MockFile> {
     (1..=2).flat_map(|disc| (1..=4).map(move |n| of(disc, n))).collect()
 }
 
+fn album_files() -> Vec<MockFile> {
+    let titles = ours(
+        "Casting off|Harbour lights|The long swell|Two bells|A letter home|Fog signal|Shallow water|Morning, other side",
+        "Отдать швартовы|Огни гавани|Долгая зыбь|Две склянки|Письмо домой|Туманный сигнал|Мелководье|Утро, другой берег",
+    );
+    let tracks = titles.split('|').enumerate().map(|(n, title)| (format!("{:02} - {title}.flac", n + 1), 28. + n as f64));
+    let rest = [("cover.jpg".to_owned(), 1.4), ("rip.log".to_owned(), 0.01)];
+    tracks.chain(rest).map(|(name, mb)| MockFile { path: vec![name], length: (mb * MB) as u64 }).collect()
+}
+
 pub(super) fn set(st: &mut State) {
     // The torrent's own name is the English one in every language: `--pick` finds it by that.
     let lists = [
         ("Keeper of the North Spit", ours("Keeper of the North Spit", "Смотритель Северной косы"), 6.2 * GB, 0.07, files()),
         ("Harbour sounds", ours("Harbour sounds", "Звуки гавани"), 0.9 * GB, 1., disc_files()),
+        ("Low Tide - Night Crossing (2019)", ours("Low Tide - Night Crossing (2019)", "Отлив - Ночная переправа (2019)"), 0.25 * GB, 1., album_files()),
     ];
     for (i, (own, name, size, amount, files)) in lists.into_iter().enumerate() {
         let seed = Seed {
@@ -82,7 +94,7 @@ pub(super) fn set(st: &mut State) {
             down: (amount < 1.).then_some(1.2 * MB),
             finished_ago: (amount == 1.).then_some(7200),
             peers: Some(6),
-            ..Seed::new(name, Kind::Intake, size, ContentHint::Video, amount)
+            ..Seed::new(name, Kind::Intake, size, if i == 2 { ContentHint::Audio } else { ContentHint::Video }, amount)
         };
         let mut t = make_torrent(&mut st.r, &mut st.hash_n, &seed, st.now);
         let total: u64 = files.iter().map(|f| f.length).sum();

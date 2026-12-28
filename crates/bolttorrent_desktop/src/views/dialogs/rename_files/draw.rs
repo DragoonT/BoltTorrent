@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use bolttorrent_services::renaming::{DEFAULT_PATTERN, How, PatternFault};
+use bolttorrent_services::renaming::{Choice, DEFAULT_PATTERN, How, Parts, PatternFault};
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, component::input::Input, div,
@@ -135,7 +135,7 @@ impl RenameFilesView {
     fn body(&mut self, r: &Reading, out: &Rc<Outcome>, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let top = self.top(out, p, cx);
         let by_hand = self.job.as_ref().is_some_and(|j| j.by_hand).then(|| self.by_hand(r, out, window, p, cx));
-        let example = (!r.main.is_empty() && !out.rows.is_empty()).then(|| self.example(r, out, window, p, cx));
+        let example = (!r.files.is_empty() && !out.rows.is_empty()).then(|| self.example(r, out, window, p, cx));
         let cards = (!out.rows.is_empty()).then(|| self.cards(r, out, window, p, cx));
         let tables = (!out.rows.is_empty()).then(|| self.tables(r, out, window, p, cx));
         let inner = |el: AnyElement| div().flex_shrink_0().px(px(SIDE)).child(el);
@@ -218,9 +218,21 @@ impl RenameFilesView {
         let ending = r.files[at].ending().to_owned();
         let stem = whole.strip_suffix(&ending).unwrap_or(&whole).to_owned();
         let show = out.choice.show.clone().unwrap_or_else(|| r.show().to_owned());
-        let marks = marks::of_new(r, at, &row.parts, &show, &stem);
+        // The parts are those of an episode: a program or a track has none of them.
+        let parts = if r.no_episodes { Parts::default() } else { row.parts };
+        let marks = if r.no_episodes { Vec::new() } else { marks::of_new(r, at, &parts, &show, &stem) };
         let said = match (&stops, out.alone) {
             (Some(why), _) => small(why.clone(), p).text_color(p.red),
+            (None, _) if r.no_episodes && !out.learned && (r.named().len() < 2 || r.main.is_empty() && !out.alone) => {
+                small(L("Correct this name.", "Поправьте это имя."), p)
+            }
+            (None, false) if r.no_episodes && !out.learned && job.want.choice == Choice::default() => small(
+                L(
+                    "Correct this name. If there is a number in it, the others change the same way.",
+                    "Поправьте это имя. Если в\u{a0}нём есть номер, остальные изменятся так же.",
+                ),
+                p,
+            ),
             (None, true) => small(
                 L(
                     "One name does not tell how to name the others, so only this file gets it.",
@@ -289,7 +301,7 @@ impl RenameFilesView {
                     .child(head(L("As it is now", "Как сейчас")))
                     .children(steps),
             )
-            .child(div().mt(px(4.)).child(marks::old_line(r, at, &row.parts, p)))
+            .child(div().mt(px(4.)).child(marks::old_line(r, at, &parts, p)))
             .child(
                 div()
                     .mt(px(6.))
@@ -341,7 +353,7 @@ impl RenameFilesView {
         let bad = |now: bool| fault.as_ref().filter(|f| f.in_now == now);
         let how = match (written, out.fits) {
             (true, Some(n)) => {
-                Lf!("fits {n} of {all}", "подошло {n} из {all}", all = r.main.len())
+                Lf!("fits {n} of {all}", "подошло {n} из {all}", all = r.named().len())
             }
             (true, None) => String::new(),
             _ => L("the program reads the names itself", "программа разбирает сама").to_owned(),
@@ -540,6 +552,15 @@ fn how_it_stands(job: &Job, out: &Outcome) -> (bool, String) {
             all.push(Lf!("Not allowed: {not}", "Недопустимые: {not}"));
         }
         return (true, all.join(" · "));
+    }
+    if job.reading.as_ref().is_some_and(|r| r.no_episodes) {
+        let all = out.rows.iter().all(|r| r.goes() || r.is_left());
+        let text = match out.goes {
+            0 => L("Nothing to rename yet", "Переименовывать пока нечего"),
+            _ if all => L("The files stay in their folders", "Файлы останутся в\u{a0}своих папках"),
+            _ => L("The other files keep their names", "Остальные файлы останутся с\u{a0}прежними именами"),
+        };
+        return (false, text.to_owned());
     }
     let left = out.count(Kind::Number) + out.count(Kind::NoNumbers) + out.more;
     let text = match (out.goes, left) {

@@ -67,13 +67,13 @@ impl RenameFilesView {
             let on_the_way = c.kind == Kind::Twice
                 && typing.is_some_and(|key| !key.is_of(c) && key.asked().is_some_and(|at| c.files.contains(&at)));
             on_the_way ||
-            editing.is_some_and(|at| c.files.contains(&at)) || c.kind != Kind::NoNumbers && c.files.len() == 1 && example == Some(c.files[0])
+            editing.is_some_and(|at| c.files.contains(&at)) || !matches!(c.kind, Kind::NoNumbers | Kind::NoEpisodes) && c.files.len() == 1 && example == Some(c.files[0])
         };
         let mut before = std::collections::HashMap::new();
         let mut cards = Vec::new();
         let mut open = 0;
         for (card, asks) in out.cards.iter().filter(|(c, _)| !elsewhere(c)) {
-            open += usize::from(*asks);
+            open += usize::from(*asks && card.kind != Kind::NoEpisodes);
             // The question stays while somebody types in it.
             if *asks || typing.is_some_and(|key| key.is_of(card)) {
                 let nth = before.entry(plan::season_of(&out.choice, &out.rows[card.files[0]].parts)).or_insert(0);
@@ -101,10 +101,13 @@ impl RenameFilesView {
             )
             .px(px(4.))
         });
+        // Of what has no episodes nothing was sorted out.
+        let head = (open > 0 || !r.no_episodes).then(|| head.mb_0().debug_selector(|| "rf-questions".into()));
         div()
+            .when(head.is_none() && !cards.is_empty(), |d| d.mt(px(12.)))
             .col()
             .gap(px(8.))
-            .child(head.mb_0().debug_selector(|| "rf-questions".into()))
+            .children(head)
             .children(cards)
             .children(more)
             .into_any_element()
@@ -191,6 +194,25 @@ impl RenameFilesView {
                 .child(buttons().child(
                     act("rf-number-back", L("Put the number back", "Вернуть номер серии"), p)
                         .on_click(cx.listener(|this, _, _, cx| this.suggest(cx))),
+                )),
+            Kind::NoEpisodes => body
+                .child(head("info", p.text_2, L("There are no episodes here", "Серий здесь нет").to_owned()))
+                .child(small(
+                    L(
+                        "So there is nothing to make names from. Correct the name above, or write the rule yourself.",
+                        "Поэтому предложить имена не из чего. Поправьте имя выше или напишите правило сами.",
+                    ),
+                    p,
+                ))
+                .child(buttons().child(
+                    act("rf-own-rule", L("Write the rule", "Написать правило"), p).on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(job) = &mut this.job {
+                            (job.by_hand, job.sync) = (true, true);
+                        }
+                        // It opens at the top.
+                        this.scroll.set_offset(Default::default());
+                        cx.notify();
+                    })),
                 )),
             Kind::NoNumbers => body
                 .child(head(
@@ -344,7 +366,7 @@ impl RenameFilesView {
                 let mut body = body.child(head("triangle-alert", p.red, words));
                 for at in card.files.iter().copied().take(12) {
                     let row = &out.rows[at];
-                    let left = matches!(row.why, Some(Why::LeftOut | Why::Sample | Why::Picture | Why::Other));
+                    let left = row.is_left();
                     let name = match (&row.new, left) {
                         (Some(new), _) => {
                             let ending = r.files[at].ending();

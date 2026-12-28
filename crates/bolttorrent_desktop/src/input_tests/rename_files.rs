@@ -535,3 +535,44 @@ fn tab_brings_the_questions_into_sight(cx: &mut TestAppContext) {
     let at = details::bounds(&mut w, id.into()).unwrap();
     assert!(at.top() >= area.top() && at.bottom() <= area.bottom());
 }
+
+/// An album: it is said that there are no episodes, nobody asks for numbers, and the first name teaches the others.
+#[gpui_kit::test]
+fn an_album_is_told_so_and_learns_from_its_first_name(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = season(cx, look);
+        ask(&mut w, "Low Tide");
+        assert!(w.here("rf-own-rule") && !w.here("rf-questions"), "{look:?}");
+        assert_eq!(w.boxed("rf-example"), "01 - Casting off");
+        w.press_there("rf-own-rule");
+        assert!(w.here("rf-becomes"));
+        w.press_there("rf-by-hand");
+        w.write("rf-example", "Low Tide - 01 - Casting off");
+        assert!(!w.here("rf-own-rule"));
+        w.press_there("rf-ex-next");
+        assert_eq!(w.boxed("rf-example"), "Low Tide - 02 - Harbour lights");
+        w.press_there("rf-go");
+        w.wait(|m| m.dialogs.rename_files.is_none());
+        assert_eq!(w.toast(), "Renamed: 8 files");
+        let names = w.files_of("Low Tide - Night Crossing (2019)");
+        assert_eq!(names[7..], ["Low Tide - 08 - Morning, other side.flac", "cover.jpg", "rip.log"]);
+    }
+}
+
+/// An image of a disc: its name can be corrected, and a kind of name that is chosen afterwards leaves the rest alone.
+#[gpui_kit::test]
+fn a_file_that_is_no_episode_gets_the_name_typed_for_it(cx: &mut TestAppContext) {
+    let mut w = season(cx, Look::Classic);
+    let hash = w.download("Arch Linux");
+    ask(&mut w, "Arch Linux");
+    assert!(w.here("rf-own-rule") && w.here("rf-rest"));
+    w.press_there("rf-go");
+    assert!(w.renaming_open(), "there is nothing to rename");
+    w.write("rf-example", "arch");
+    w.press_there("rf-short");
+    assert_eq!(w.boxed("rf-example"), "arch");
+    w.press_there("rf-go");
+    w.wait(|m| m.dialogs.rename_files.is_none());
+    let rows = block_on(w.read(|m| m.backend()).files().rows(&hash)).unwrap();
+    assert!(rows.iter().any(|f| f.path.last().unwrap() == "arch.iso"));
+}

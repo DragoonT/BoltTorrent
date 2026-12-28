@@ -42,7 +42,7 @@ impl RenameFilesView {
         let job = self.job.as_ref().expect("drawn while there is one");
         let editing = job.editing.as_ref().map(|e| e.0);
         // What is asked about stands in its question, until it is answered.
-        let whole = |kind: Kind| matches!(kind, Kind::NoNumbers | Kind::NumberLeftOut | Kind::Alike);
+        let whole = |kind: Kind| matches!(kind, Kind::NoEpisodes | Kind::NoNumbers | Kind::NumberLeftOut | Kind::Alike);
         let asked: HashSet<usize> = (out.cards.iter())
             .filter(|(c, open)| *open && !whole(c.kind))
             .flat_map(|(c, _)| c.files.iter().copied())
@@ -61,7 +61,12 @@ impl RenameFilesView {
             }
         }
         if !r.extra.is_empty() {
-            let title = Lf!("Not touched: {n}", "Не трогаем: {n}", n = r.extra.len());
+            // Where nothing else is there, what gets a name stays in this list too.
+            let ready = r.extra.iter().filter(|at| r.main.is_empty() && out.rows[**at].goes()).count();
+            let title = match ready {
+                0 => Lf!("Not touched: {n}", "Не трогаем: {n}", n = r.extra.len()),
+                _ => Lf!("Ready: {ready} of {all}", "Готово: {ready} из {all}", all = r.extra.len()),
+            };
             let few: Vec<&str> = r.extra.iter().take(4).map(|at| r.files[*at].name()).collect();
             body = body.child(self.fold("rf-rest", title, few.join(crate::i18n::comma()), rest_open, p, cx));
             if rest_open {
@@ -137,7 +142,7 @@ impl RenameFilesView {
     #[allow(clippy::too_many_arguments)]
     fn file_line(&mut self, at: usize, editing: bool, r: &Reading, out: &Outcome, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let (file, row) = (&r.files[at], &out.rows[at]);
-        let off = matches!(row.why, Some(Why::LeftOut | Why::Sample | Why::Picture | Why::Other));
+        let off = row.is_left();
         let (ending, kept) = (file.ending(), r.kept(at));
         let group = SharedString::from(format!("rf-row-{at}"));
         let tick = div()
@@ -183,6 +188,7 @@ impl RenameFilesView {
                 (Some(new), _) => (new.clone(), p.text),
                 (None, Some(Why::Unchanged)) => (L("has this name already", "уже так называется").to_owned(), p.text_3),
                 (None, _) if off => (L("not changed", "не меняется").to_owned(), p.text_3),
+                _ if r.no_episodes => (L("stays as it is", "останется как есть").to_owned(), p.text_3),
                 _ => (L("no number, stays as it is", "нет номера, останется как есть").to_owned(), p.text_3),
             };
             let full = SharedString::from(words.clone());
