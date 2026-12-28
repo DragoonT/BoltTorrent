@@ -625,6 +625,72 @@ async fn the_hash_before_the_first_upload_fills_the_cache() {
     f.session.stop().await;
 }
 
+/// As the peer writer does it: with a place in the disk's queue, and others at the same time.
+async fn serve_in_line(peer: &PeerHandler, chunk: &ChunkInfo) -> anyhow::Result<Vec<u8>> {
+    let peer = &peer;
+    let mut buf = vec![0xEE; chunk.size as usize];
+    if !peer.read_chunk_cached(chunk, &mut buf)? {
+        let job = peer.state.shared.spawner.job(u64::from(chunk.size));
+        if let Some(job) = peer.read_chunk_hashed(chunk, &mut buf, job).await? {
+            job.read(|| peer.read_chunk(chunk, &mut buf)).await?;
+        }
+    }
+    Ok(buf)
+}
+
+/// Issue #172: forty slow peers, each takes three blocks of a piece of its own, all taken on trust. Each
+/// piece is read whole for them, unless a sample of the torrent is enough.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_slow_peers_and_what_is_read_for_them() {
+    const PEERS: u32 = 40;
+    let byte = |i: usize| (i * 7 + i / 251) as u8;
+    let a: Vec<u8> = (0..41 * PIECE as usize + 5).map(byte).collect();
+    let b: Vec<u8> = (a.len()..90 * PIECE as usize).map(byte).collect();
+    let whole = u64::from(PIECE);
+    let sent = u64::from(PEERS * 3 * B);
+    for (mode, after_sample) in [
+        (ReadMode::Off, false),
+        (ReadMode::Off, true),
+        (ReadMode::Ahead, false),
+        (ReadMode::Ahead, true),
+    ] {
+        let case = format!("{mode:?}, after a sample: {after_sample}");
+        let mut f = Fixture::with(mode, 16 << 20, 64 * 1024, &a, &b).await;
+        for name in ["a.bin", "b.bin"] {
+            let file = std::fs::OpenOptions::new().write(true).open(f.root.join(name)).unwrap();
+            file.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        }
+        // Nothing is known of the check that has just read them.
+        f.state.shared.distrust_hashed();
+        arm_all(&f);
+        f.session.set_trust_after_sample(after_sample);
+        let peers: Vec<PeerHandler> = (0..PEERS).map(|i| f.peer(4940 + i as u16)).collect();
+        let f = &f;
+        futures::future::join_all(peers.iter().zip(0u32..).map(|(peer, i)| async move {
+            for block in 0..3 {
+                let chunk = f.block(i * 2, 4 + block);
+                assert_eq!(serve_in_line(peer, &chunk).await.unwrap(), f.expected(&chunk));
+            }
+        }))
+        .await;
+        let (s, read) = (f.stats(), f.probe.bytes());
+        assert_eq!(s.wasted_bytes, 0, "{case}: {s:?}");
+        if after_sample {
+            // Eight are the sample; those begun before it was whole, and the first ones of b.bin, are
+            // more. What is sent is read once, or with a little of what follows it.
+            assert!(s.check_bytes >= 8 * whole && s.check_bytes <= 20 * whole, "{case}: {s:?}");
+            assert!(read <= s.check_bytes + 3 * sent, "{case}: {read} read, {s:?}");
+        } else {
+            assert_eq!(s.check_bytes, u64::from(PEERS) * whole, "{case}");
+            assert!(read >= u64::from(PEERS) * whole, "{case}: {read}");
+        }
+        // What was hashed and not asked for goes, and was not read in vain.
+        f.state.forget_cached_reads();
+        assert!(f.stats().wasted_bytes <= 3 * sent, "{case}: {:?}", f.stats());
+        f.session.stop().await;
+    }
+}
+
 /// A piece too long for the budget: hashed whole, and what follows the block is kept.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_small_budget_keeps_part_of_the_hashed_piece() {

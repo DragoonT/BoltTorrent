@@ -742,6 +742,32 @@ pub(super) mod tests {
         session.stop().await;
     }
 
+    /// Issue #172: a few hashed pieces are enough while both switches are on. The running session hears of
+    /// it at once, and one that starts begins with it; Air's never does.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_sample_is_enough_only_with_both_switches() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = offline(dir.path());
+        let sh = engine.shared.clone();
+        let session = session(&engine, dir.path()).await;
+        assert!(!session.trusts_after_sample());
+        for (each, sample) in [(false, true), (true, true), (true, false), (true, true), (false, true)] {
+            let change = move |s: &mut EngineSettings| {
+                (s.behaviour.verify_on_upload, s.behaviour.trust_after_sample) = (each, sample);
+                Ok(())
+            };
+            sh.update_settings(change).await.unwrap();
+            assert_eq!(session.trusts_after_sample(), each && sample, "{each} {sample}");
+            let settings = sh.store.lock().settings.clone();
+            for kind in [Kind::Intake, Kind::Air] {
+                let mut opts = SessionOptions::default();
+                sh.apply_behaviour(kind, &mut opts, &settings);
+                assert_eq!(opts.trust_after_sample, each && sample && kind == Kind::Intake);
+            }
+        }
+        session.stop().await;
+    }
+
     /// Issue #21: a saved bitfield of a download (pieces 0-4, files a and b) as after a restart.
     /// Off (the default), it is checked as before and nothing waits to be hashed. On, it is taken
     /// without reading the files and every piece waits to be hashed before upload; a file of

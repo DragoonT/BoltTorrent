@@ -1563,6 +1563,9 @@ impl TorrentStateLive {
                 .map(|bytes| (bytes, None)),
         };
         let matched = result.is_ok();
+        if matched {
+            self.cached.cache.note_check(self.lengths.piece_length(piece));
+        }
         let current = gate.settle(ticket, matched);
         let (bytes, kept) = match result {
             Ok(read) => read,
@@ -1573,6 +1576,10 @@ impl TorrentStateLive {
                         .is_none()
                         .then(|| format!("{error:#}"));
                     self.revoke_damaged_piece(piece);
+                    if self.trusts_after_sample() {
+                        // Issue #172: what went unread for the sake of a sample goes so no more.
+                        self.withdraw_trust();
+                    }
                     gate.report(super::UploadCheckFailure {
                         piece: piece.get(),
                         files: files_of_piece(&self.metadata, piece),
@@ -1586,6 +1593,7 @@ impl TorrentStateLive {
         // what was read belongs to a run that is over.
         ensure!(current, "piece {piece} was hashed for an earlier run, not sent");
         self.shared.hashed.matched(&*self.files, files_before);
+        self.withdraw_from_changed_files();
         ensure!(
             self.lock_read("verified_before_upload")
                 .get_chunks()?
@@ -1604,16 +1612,47 @@ impl TorrentStateLive {
         }
     }
 
+    /// `Session::set_trust_after_sample`.
+    fn trusts_after_sample(&self) -> bool {
+        self.shared.session.upgrade().is_some_and(|s| s.trusts_after_sample())
+    }
+
+    /// Every piece taken on trust is asked about again before its next upload.
+    pub(crate) fn withdraw_trust(&self) {
+        self.shared.upload_gate.withdraw();
+        // After it, see `cached_reads`.
+        self.forget_cached_reads();
+    }
+
+    /// BoltTorrent (issue #172): a file is not the one a sample was hashed of. Other pieces of it may
+    /// have gone unread for that sample.
+    fn withdraw_from_changed_files(&self) {
+        if self.shared.hashed.take_changed() && self.trusts_after_sample() {
+            self.withdraw_trust();
+        }
+    }
+
+    /// Whether [`Self::take_as_hashed`] is worth asking. Asks no disk.
+    pub(crate) fn may_need_no_hash(&self, piece: ValidPieceIndex) -> bool {
+        let hashed = &self.shared.hashed;
+        hashed.may_hold(piece) || self.trusts_after_sample() && hashed.has_sample(piece)
+    }
+
     /// BoltTorrent (issue #72): whether the piece needs no hash (any more), because it was hashed in
-    /// an earlier run or before a pause and its files are as they were then. Looks at the files, reads
-    /// nothing. Blocks.
+    /// an earlier run or before a pause and its files are as they were then, or because enough of its
+    /// torrent was, when that is to do (issue #172). Looks at the files, reads nothing. Blocks.
     pub(crate) fn take_as_hashed(&self, piece: ValidPieceIndex) -> bool {
         let gate = &self.shared.upload_gate;
         if gate.needs_check(piece.get()) {
             let generation = gate.generation();
+            // After the generation: turned off since, the piece does not pass.
+            let after_sample = self.trusts_after_sample();
             if self.shared.hashed.holds(&*self.files, piece) {
                 gate.hashed_before(piece.get(), generation);
+            } else if after_sample && self.shared.hashed.vouch_for(&*self.files, piece) {
+                gate.pass_unread(piece.get(), generation);
             }
+            self.withdraw_from_changed_files();
         }
         !gate.needs_check(piece.get())
     }

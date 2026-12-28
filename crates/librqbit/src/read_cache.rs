@@ -140,8 +140,12 @@ pub struct ReadCacheStats {
     /// Disk reads made for those requests (one per miss or bypass; a read crossing a file
     /// boundary is still one).
     pub reads: u64,
-    /// Bytes read that no request used before they left the cache.
+    /// Bytes read that no request used before they left the cache. Nothing of a piece that was read
+    /// to be hashed.
     pub wasted_bytes: u64,
+    /// Bytes of the pieces read whole to be hashed before their first upload, with the cache off too
+    /// (issue #172).
+    pub check_bytes: u64,
 }
 
 impl ReadCacheStats {
@@ -207,6 +211,8 @@ struct Entry {
     /// Which blocks of `data` a request used (one bit per `CHUNK_SIZE`), and how many none did.
     used: Box<[u64]>,
     unused: u32,
+    /// It was read to be hashed: what no request uses of it was not read in vain.
+    for_check: bool,
     stamps: Stamps,
     stamped: Instant,
 }
@@ -222,6 +228,7 @@ impl Entry {
             born: now,
             used: vec![0; blocks.div_ceil(64)].into(),
             unused: u32::try_from(blocks).unwrap_or(u32::MAX),
+            for_check: false,
             stamps,
             stamped: now,
         }
@@ -242,9 +249,9 @@ impl Entry {
         }
     }
 
-    /// Bytes of the entry no request used.
-    fn unused_bytes(&self) -> u64 {
-        if self.unused == 0 {
+    /// Bytes of the entry that were read for requests and that none used.
+    fn wasted_bytes(&self) -> u64 {
+        if self.unused == 0 || self.for_check {
             return 0;
         }
         let len = self.data.len();
@@ -345,7 +352,7 @@ impl Inner {
             let key = *key;
             if let Some(entry) = self.remove(&key) {
                 stats.evictions.fetch_add(1, Ordering::Relaxed);
-                stats.wasted.fetch_add(entry.unused_bytes(), Ordering::Relaxed);
+                stats.wasted.fetch_add(entry.wasted_bytes(), Ordering::Relaxed);
             }
         }
         true
@@ -355,7 +362,7 @@ impl Inner {
         for key in keys {
             if let Some(entry) = self.remove(&key) {
                 stats.invalidations.fetch_add(1, Ordering::Relaxed);
-                stats.wasted.fetch_add(entry.unused_bytes(), Ordering::Relaxed);
+                stats.wasted.fetch_add(entry.wasted_bytes(), Ordering::Relaxed);
             }
         }
     }
@@ -373,6 +380,7 @@ struct Counters {
     read: AtomicU64,
     reads: AtomicU64,
     wasted: AtomicU64,
+    check: AtomicU64,
 }
 
 /// See the module's description.
@@ -447,6 +455,7 @@ impl Reservation<'_> {
         add(&cache.stats.requested, u64::from(asked));
         add(&cache.stats.read, u64::from(read.unwrap_or(self.len)));
         let mut entry = Entry::new(self.generation, data, stamps);
+        entry.for_check = read.is_some();
         entry.mark_used(at.saturating_sub(place.offset) as usize, asked as usize);
         {
             let mut g = cache.inner.lock();
@@ -455,14 +464,14 @@ impl Reservation<'_> {
             let old = g.overlapping(place, len);
             for key in old {
                 if let Some(old) = g.remove(&key) {
-                    add(&cache.stats.wasted, old.unused_bytes());
+                    add(&cache.stats.wasted, old.wasted_bytes());
                 }
             }
             // The budget may have shrunk while the read ran.
             if g.fit(cache.capacity.load(Ordering::Relaxed), len as u64, &cache.stats) {
                 g.put(place, entry);
             } else {
-                add(&cache.stats.wasted, entry.unused_bytes());
+                add(&cache.stats.wasted, entry.wasted_bytes());
             }
         }
         std::mem::forget(self);
@@ -738,6 +747,11 @@ impl ReadCache {
         self.stats.read.fetch_add(u64::from(read), Ordering::Relaxed);
     }
 
+    /// A piece of `len` bytes was read whole to be hashed before its first upload.
+    pub(crate) fn note_check(&self, len: u32) {
+        self.stats.check.fetch_add(u64::from(len), Ordering::Relaxed);
+    }
+
     /// A connection asked for blocks: it counts among those the memory is shared among from now
     /// on, so that when many start at once the first of them do not take it all. Told at most
     /// once a second ([`ReadAhead::asked`]).
@@ -818,6 +832,7 @@ impl ReadCache {
             read_bytes: load(&s.read),
             reads: load(&s.reads),
             wasted_bytes: load(&s.wasted),
+            check_bytes: load(&s.check),
         }
     }
 }

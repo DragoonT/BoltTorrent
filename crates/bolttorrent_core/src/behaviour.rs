@@ -38,6 +38,11 @@ pub struct Behaviour {
     /// download is checked again in full. A piece that was hashed stays so after a restart while each
     /// file it lies in has the place, the size and the time it had then (issue #72). Off by default.
     pub verify_on_upload: bool,
+    /// Issue #172, only with `verify_on_upload`: of each torrent a few pieces are hashed before their
+    /// upload (one in a hundred, 8 at least and 100 at most, and one of each file). When they are right
+    /// the others go without it, while their files keep the place, the size and the time they had. A
+    /// piece damaged where nobody can see it may then be sent. Off by default.
+    pub trust_after_sample: bool,
     /// Issue #37: how blocks are read from the disk for peers (`librqbit::read_cache`). Off by
     /// default: each request reads its own block, as before. It is one cache for both sessions,
     /// so turning it on is the user's word for Air's seeding too.
@@ -59,6 +64,7 @@ impl Default for Behaviour {
             // The library's own number before it became a setting.
             max_checking: 3,
             verify_on_upload: false,
+            trust_after_sample: false,
             read_mode: ReadMode::Off,
             read_cache_mib: DEFAULT_READ_CACHE_MIB,
             longest_read_kib: DEFAULT_LONGEST_READ_KIB,
@@ -132,6 +138,11 @@ impl Behaviour {
     }
 
     /// The read cache as the library takes it.
+    /// Whether a few hashed pieces speak for the others (issue #172): a choice within `verify_on_upload`.
+    pub fn is_sample_enough(&self) -> bool {
+        self.verify_on_upload && self.trust_after_sample
+    }
+
     pub fn read_cache(&self) -> ReadCacheConfig {
         ReadCacheConfig {
             mode: self.read_mode,
@@ -328,6 +339,15 @@ mod tests {
         assert!(b.mark_of_the_web && !b.start_paused);
         // Issue #21: never on unless asked for.
         assert!(!b.verify_on_upload);
+        // Issue #172: as 2.9.1 saved it, every piece is still checked. What is chosen is kept.
+        let old = r#"{"verify_on_upload": true, "max_checking": 2}"#;
+        let mut b: Behaviour = serde_json::from_str(old).unwrap();
+        assert!(b.verify_on_upload && !b.trust_after_sample && !b.is_sample_enough());
+        b.trust_after_sample = true;
+        let kept: Behaviour = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert!(kept == b && kept.is_sample_enough());
+        b.verify_on_upload = false;
+        assert!(!b.is_sample_enough(), "nothing without the switch above it");
     }
 
     #[test]

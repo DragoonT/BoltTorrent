@@ -240,6 +240,8 @@ pub struct Session {
     pub(crate) i2p: Option<Arc<crate::i2p::I2pRuntime>>,
     /// BoltTorrent (issue #37): blocks read for peers (`read_cache`).
     pub(crate) read_cache: Arc<crate::read_cache::ReadCache>,
+    /// BoltTorrent (issue #172): `set_trust_after_sample`.
+    trust_after_sample: std::sync::atomic::AtomicBool,
     /// BoltTorrent: the .torrent files somebody asked for a moment ago.
     torrent_files: Arc<ReadLately>,
     /// BoltTorrent (issue #37): what happened to the torrents and their peers.
@@ -766,6 +768,8 @@ pub struct SessionOptions {
     /// one to keep them under one budget. None: a cache of the session's own, off until
     /// `ReadCache::configure` turns it on.
     pub read_cache: Option<Arc<crate::read_cache::ReadCache>>,
+    /// BoltTorrent (issue #172): `Session::set_trust_after_sample` from the start.
+    pub trust_after_sample: bool,
     /// BoltTorrent: the journal of torrents and peers. Given by the caller, it outlives the
     /// session (a restart keeps what was written); None: the session keeps its own.
     pub journal: Option<Arc<crate::journal::Journal>>,
@@ -820,6 +824,7 @@ impl Default for SessionOptions {
             i2p: None,
             env_proxy: None,
             read_cache: None,
+            trust_after_sample: false,
             journal: None,
             peer_book: None,
             check_ended: None,
@@ -1317,6 +1322,7 @@ impl Session {
                 pex: (!opts.disable_pex).into(),
                 i2p,
                 read_cache: opts.read_cache.unwrap_or_default(),
+                trust_after_sample: opts.trust_after_sample.into(),
                 torrent_files: Default::default(),
                 journal: opts.journal.unwrap_or_default(),
                 peer_book: opts.peer_book.unwrap_or_default(),
@@ -2927,6 +2933,26 @@ impl Session {
     /// BoltTorrent (issue #37): the cache of blocks read for peers, with its counters.
     pub fn read_cache(&self) -> &Arc<crate::read_cache::ReadCache> {
         &self.read_cache
+    }
+
+    /// BoltTorrent (issue #172): pieces taken on trust (`AddTorrentOptions::verify_on_upload`) are not
+    /// all hashed before their first upload. Once one in a hundred of a torrent's pieces was (8 at
+    /// least, 100 at most), and one of each file a piece lies in, that piece goes unread while its files
+    /// have the place, the length and the time they had. A piece that fails its hash ends that. Off,
+    /// what went so is hashed before its next upload.
+    pub fn set_trust_after_sample(&self, on: bool) {
+        use std::sync::atomic::Ordering;
+        if self.trust_after_sample.swap(on, Ordering::AcqRel) && !on {
+            let torrents: Vec<_> = self.db.read().torrents.values().cloned().collect();
+            for live in torrents.iter().filter_map(|t| t.live()) {
+                live.withdraw_trust();
+            }
+        }
+    }
+
+    /// As it is now.
+    pub fn trusts_after_sample(&self) -> bool {
+        self.trust_after_sample.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// BoltTorrent (issue #69): changes how many peers all torrents may have together at once (no

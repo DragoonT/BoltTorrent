@@ -120,11 +120,16 @@ struct Run {
 
 impl Case {
     async fn new(format: TorrentFormat) -> Self {
+        let pieces = if format == TorrentFormat::V1 { 5 } else { 6 };
+        Self::of(format, &[("a.bin", 5 * PIECE / 2), ("b.bin", 5 * PIECE / 2)], pieces).await
+    }
+
+    async fn of(format: TorrentFormat, files: &[(&str, usize)], pieces: u32) -> Self {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
         std::fs::create_dir_all(&data).unwrap();
-        for (name, byte) in [("a.bin", 1u8), ("b.bin", 2)] {
-            std::fs::write(data.join(name), vec![byte; 5 * PIECE / 2]).unwrap();
+        for ((name, len), byte) in files.iter().zip(1u8..) {
+            std::fs::write(data.join(name), vec![byte; *len]).unwrap();
         }
         let options = CreateTorrentOptions {
             piece_length: Some(PIECE as u32),
@@ -136,10 +141,10 @@ impl Case {
         let case = Self {
             torrent: made.as_bytes().unwrap(),
             id: made.info_hash(),
-            pieces: if format == TorrentFormat::V1 { 5 } else { 6 },
+            pieces,
             root,
         };
-        ["a.bin", "b.bin"].iter().for_each(|f| case.set_time(f, SystemTime::now() - HOUR));
+        files.iter().for_each(|(f, _)| case.set_time(f, SystemTime::now() - HOUR));
         case
     }
 
@@ -157,6 +162,13 @@ impl Case {
         let mut bytes = std::fs::read(self.file(name)).unwrap();
         bytes[at] ^= 0xff;
         std::fs::write(self.file(name), bytes).unwrap();
+    }
+
+    /// The same with the time it had: nobody can see it from outside.
+    fn damage_unseen(&self, name: &str, at: usize) {
+        let time = std::fs::metadata(self.file(name)).unwrap().modified().unwrap();
+        self.damage(name, at);
+        self.set_time(name, time);
     }
 
     fn saved(&self, ending: &str) -> PathBuf {
@@ -198,7 +210,8 @@ impl Case {
     /// A bitfield with every piece and nothing known of any hash, as an older version left it.
     async fn as_before(&self) {
         let session = self.session().await;
-        let every = vec![(0xffu16 << (8 - self.pieces)) as u8];
+        let mut every = vec![0xff_u8; self.pieces.div_ceil(8) as usize];
+        *every.last_mut().unwrap() <<= every.len() as u32 * 8 - self.pieces;
         session.store_fastresume(self.id, every.into_boxed_slice()).await.unwrap();
         session.stop().await;
         assert!(!self.saved("hashed").exists());
@@ -619,4 +632,100 @@ async fn a_torrent_that_only_seeds_saves_no_hashes() {
     handle.live_wait_initializing(Duration::from_secs(20)).await.unwrap();
     session.stop().await;
     assert!(case.saved("bitv").exists() && !case.saved("hashed").exists());
+}
+
+/// Issue #172: 92 pieces taken on trust, with the switch "Check only a few pieces of each torrent" on:
+/// eight of them are its sample. 0 to 29 lie in a.bin, 30 in a and b, 31 to 60 in b, 61 to 91 in c.
+async fn sampled() -> (Case, Run) {
+    let files = [("a.bin", 61 * PIECE / 2), ("b.bin", 61 * PIECE / 2), ("c.bin", 31 * PIECE)];
+    let case = Case::of(TorrentFormat::V1, &files, 92).await;
+    case.as_before().await;
+    let run = case.run().await;
+    run.session.set_trust_after_sample(true);
+    (case, run)
+}
+
+fn list(pieces: std::ops::Range<u32>) -> Vec<u32> {
+    pieces.collect()
+}
+
+/// Enough right pieces of the torrent, and one of each file, and the rest goes unread. It counts as
+/// hashed for nobody: not in this run, not in the next, and not once the switch is off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_sample_the_other_pieces_go_unread() {
+    let (case, run) = sampled().await;
+    assert_eq!(run.upload(0..30), Ok(list(0..8)));
+    assert_eq!(run.handle.unverified_pieces(), 92 - 8, "sent is not hashed");
+    assert_eq!(run.upload(30..61), Ok(vec![30]), "nothing of b was hashed before it");
+    assert_eq!(run.upload([91, 61, 70]), Ok(vec![91]));
+    assert_eq!(run.handle.unverified_pieces(), 92 - 10);
+    // A pause asks again, and a look at the files is the answer.
+    run.session.pause(&run.handle).await.unwrap();
+    assert_eq!(run.handle.unverified_pieces(), 92);
+    run.stop().await;
+
+    // The sample is remembered, and nothing else is.
+    let run = case.run().await;
+    run.session.set_trust_after_sample(true);
+    assert_eq!(run.upload([0, 9, 45, 80]), Ok(vec![]));
+    run.session.set_trust_after_sample(false);
+    assert_eq!(run.handle.unverified_pieces(), 92);
+    assert_eq!(run.upload([0, 9, 45, 80, 91]), Ok(vec![9, 45, 80]), "as without the switch");
+    run.stop().await;
+
+    // Off, as it is unless somebody turns it on: each piece is read once.
+    let case = Case::of(TorrentFormat::V1, &[("a.bin", 20 * PIECE)], 20).await;
+    case.as_before().await;
+    let run = case.run().await;
+    assert_eq!(run.upload(0..20), Ok(list(0..20)));
+    run.stop().await;
+}
+
+/// One damaged piece, among the first or later, and none goes unread any more, however many are right.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_damaged_piece_ends_the_trust_in_a_sample() {
+    let (case, run) = sampled().await;
+    case.damage_unseen("a.bin", 4 * PIECE + 5);
+    assert_eq!(run.upload(0..8), Err(4));
+    assert_eq!(run.handle.take_upload_check_failures()[0].piece, 4);
+    assert_eq!(run.upload(5..30), Ok(list(5..30)));
+    run.stop().await;
+
+    let (case, run) = sampled().await;
+    // In the piece 45, the first one anybody wants of b.
+    case.damage_unseen("b.bin", 15 * PIECE);
+    assert_eq!(run.upload(0..12), Ok(list(0..8)));
+    assert_eq!(run.upload([45]), Err(45));
+    assert!(!case.saved("hashed").exists());
+    assert_eq!(run.upload(0..20), Ok(list(0..20)), "those that went unread too");
+    run.stop().await;
+}
+
+/// A file changed after its sample is hashed again before anything of it goes, also what went unread
+/// before. The other files keep their trust.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_changed_after_its_sample_is_hashed_again() {
+    for longer in [false, true] {
+        let (case, run) = sampled().await;
+        assert_eq!(run.upload(31..45), Ok(list(31..39)));
+        assert_eq!(run.upload(0..4), Ok(vec![0]));
+        if longer {
+            let time = std::fs::metadata(case.file("a.bin")).unwrap().modified().unwrap();
+            let bytes = [std::fs::read(case.file("a.bin")).unwrap(), vec![7]].concat();
+            std::fs::write(case.file("a.bin"), bytes).unwrap();
+            case.set_time("a.bin", time);
+        } else {
+            case.set_time("a.bin", SystemTime::now() - 2 * HOUR);
+        }
+        assert_eq!(run.upload([10]), Ok(vec![10]), "longer: {longer}");
+        assert_eq!(run.upload([2, 0, 11]), Ok(vec![]), "a new sample of the file as it is");
+        assert_eq!(run.upload([40, 31]), Ok(vec![]), "b is as it was");
+        // Written to a moment ago: it cannot be told again, and every piece of it is read.
+        case.set_time("a.bin", SystemTime::now());
+        assert_eq!(run.upload([12, 2, 13]), Ok(vec![12, 2, 13]), "longer: {longer}");
+        // Damaged as well, where nothing was looked at yet.
+        case.damage("b.bin", 25 * PIECE);
+        assert_eq!(run.upload([55]), Err(55), "longer: {longer}");
+        run.stop().await;
+    }
 }

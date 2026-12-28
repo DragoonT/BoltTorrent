@@ -31,7 +31,8 @@ impl PeerHandler {
             return Ok((!cached).then_some(job));
         };
         // Issue #72: hashed before a restart or a pause. That takes a look at its files, not a read.
-        if self.state.shared.hashed.may_hold(piece) {
+        // Or enough of its torrent was (issue #172).
+        if self.state.may_need_no_hash(piece) {
             let state = self.state.clone();
             let look = move || state.take_as_hashed(piece);
             if tokio::task::spawn_blocking(look).await.context("the look at the files was cut off")? {

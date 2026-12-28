@@ -100,6 +100,10 @@ impl Shared {
         if before.behaviour.read_cache() != after.behaviour.read_cache() {
             self.read_cache.configure(after.behaviour.read_cache());
         }
+        // Air's files have rules of their own (`apply_behaviour`).
+        if let Some(s) = &session {
+            s.set_trust_after_sample(after.behaviour.is_sample_enough());
+        }
         if before.share.rotation != after.share.rotation {
             self.rotation_changed();
         }

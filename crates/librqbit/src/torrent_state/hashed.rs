@@ -30,6 +30,13 @@
 //! Whatever is in doubt is not here: a file that cannot be asked, a drive without times, a saved file
 //! that is damaged, cut short, of another torrent or of another version. It costs one hash.
 //!
+//! # A sample instead of every piece (issue #172)
+//!
+//! With `Session::set_trust_after_sample` the same knowledge vouches for pieces nobody hashed: when
+//! enough of the torrent is noted here ([`sample_of`]), and at least one piece of each file the wanted
+//! one lies in, and these files are as they were ([`HashedPieces::vouch_for`]). Such a piece is not
+//! noted: what is here was read and hashed, always.
+//!
 //! # `<hash>.hashed`
 //!
 //! Numbers are little-endian.
@@ -91,12 +98,20 @@ const SLOW_LOOK: Duration = Duration::from_micros(50);
 const SLOW_LOOKS: u32 = 64;
 /// How often what was hashed since is saved. A crash costs the hashes of so long.
 const SAVE_EVERY: Duration = Duration::from_secs(10 * 60);
+/// So many of a torrent's pieces have to be hashed and right before others go without it (issue #172):
+/// one in a hundred, but no fewer than the first number and no more than the second.
+const SAMPLE: (usize, usize) = (8, 100);
 /// So many torrents at once when the session stops.
 const SAVE_AT_ONCE: usize = 8;
 
 const HEADER: &[u8; 8] = b"BTHASH1\n";
 const PER_FILE: usize = 25;
 const SUM: usize = 20;
+
+/// How many pieces of a torrent with `total` have to be hashed before it is trusted ([`SAMPLE`]).
+pub(crate) fn sample_of(total: usize) -> usize {
+    total.div_ceil(100).clamp(SAMPLE.0, SAMPLE.1).min(total)
+}
 
 /// By what a file is told again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,6 +230,8 @@ pub(crate) struct HashedPieces {
     flusher: Mutex<Option<DataFlusher>>,
     /// Slow looks at files we write to, less the fast ones ([`SLOW_LOOKS`]).
     slow_looks: AtomicU32,
+    /// Somebody else changed a file something was hashed of ([`Self::take_changed`]).
+    is_changed: AtomicBool,
     /// One save at a time.
     saving: tokio::sync::Mutex<()>,
 }
@@ -351,6 +368,7 @@ impl HashedPieces {
             debug!(file, "not the file it was: its pieces are hashed again before they are uploaded");
             of_it.fill(false);
             pieces.is_dirty = true;
+            self.is_changed.store(true, Ordering::Release);
         }
         if let Some(epoch) = pieces.epochs.get_mut(file) {
             *epoch = epoch.wrapping_add(1);
@@ -434,6 +452,34 @@ impl HashedPieces {
         self.is_noted(piece)
             && self.files_of(piece).all(|f| matches!(self.look_at(storage, f), Seen::Same { .. }))
             && self.is_noted(piece)
+    }
+
+    /// Whether [`Self::vouch_for`] is worth asking: enough of the torrent was hashed, and something of
+    /// each file the piece lies in. Asks no disk.
+    pub(crate) fn has_sample(&self, piece: ValidPieceIndex) -> bool {
+        let Some((metadata, _)) = self.torrent.get() else { return false };
+        let pieces = self.pieces.lock();
+        let enough = sample_of(metadata.lengths().total_pieces() as usize);
+        let of_file = |file: usize| {
+            let range = metadata.file_infos[file].piece_range_usize();
+            pieces.hashed.get(range).is_some_and(|of_it| of_it.any())
+        };
+        pieces.hashed.iter_ones().take(enough).count() == enough && self.files_of(piece).all(of_file)
+    }
+
+    /// BoltTorrent (issue #172): the piece itself was not hashed, but enough others were, and each file it
+    /// lies in is as it was when something of it was. Looks at the files, as [`Self::holds`] does.
+    pub(crate) fn vouch_for(&self, storage: &dyn TorrentStorage, piece: ValidPieceIndex) -> bool {
+        self.wake(storage);
+        self.has_sample(piece)
+            && self.files_of(piece).all(|f| matches!(self.look_at(storage, f), Seen::Same { .. }))
+            // A file that is another one now has lost what was hashed of it.
+            && self.has_sample(piece)
+    }
+
+    /// Whether a file something was hashed of was changed by somebody else since the last call.
+    pub(crate) fn take_changed(&self) -> bool {
+        self.is_changed.load(Ordering::Acquire) && self.is_changed.swap(false, Ordering::AcqRel)
     }
 
     /// The piece is about to be written to.

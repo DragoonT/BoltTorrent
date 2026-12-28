@@ -23,6 +23,12 @@
 //!
 //! A piece that was hashed in an earlier run, or before a pause, need not be read again when every
 //! file it lies in is as it was then (issue #72, `hashed`): [`UploadGate::hashed_before`].
+//!
+//! With `Session::set_trust_after_sample` (issue #172, off by default) the hash is not made for every
+//! piece: once enough of the torrent was hashed and right, and something of each file the piece lies in,
+//! the piece goes unread ([`UploadGate::pass_unread`]). It is no checked piece for that: it counts in
+//! [`UploadGate::not_hashed`], is noted nowhere as hashed, and is asked about again after a withdrawal.
+//! One piece that fails withdraws the trust, and none goes unread while that piece is refused.
 
 use std::{
     collections::BTreeSet,
@@ -89,6 +95,10 @@ struct GateState {
     trusted: Option<BF>,
     /// The pieces taken on trust in this run and not hashed yet. None: nothing to verify.
     unverified: Option<BF>,
+    /// Those that went without a hash (issue #172). None: none did, as in nearly every torrent.
+    unread: Option<BF>,
+    /// How many they are.
+    unread_count: u32,
     /// The storage's `files_changed` when the gate last looked.
     files_seen: u64,
     /// Pieces being hashed now; the others who want them wait.
@@ -167,6 +177,7 @@ impl UploadGate {
         let count = unverified.as_ref().map_or(0, |bits| bits.count_ones());
         state.generation += 1;
         state.unverified = unverified;
+        (state.unread, state.unread_count) = (None, 0);
         state.busy.clear();
         self.remaining
             .store(u32::try_from(count).unwrap_or(u32::MAX), Ordering::Release);
@@ -213,6 +224,17 @@ impl UploadGate {
     /// How many pieces taken on trust are still waiting for their first upload.
     pub(crate) fn remaining(&self) -> u32 {
         self.remaining.load(Ordering::Acquire)
+    }
+
+    /// The same, and those that went out without a hash (issue #172): what of this run's pieces nobody
+    /// has read whole.
+    pub(crate) fn not_hashed(&self) -> u32 {
+        if !self.watching() {
+            return 0;
+        }
+        // Under the lock: a piece goes from one number to the other, and all of them come back at once.
+        let state = self.state.lock();
+        self.remaining().saturating_add(state.unread_count)
     }
 
     /// Whether `piece` is one taken on trust and not hashed yet. Cheap when none is.
@@ -328,6 +350,24 @@ impl UploadGate {
         }
     }
 
+    /// BoltTorrent (issue #172): the piece may go without a hash, for what was hashed of its torrent and
+    /// its files. Not when trust was withdrawn since `generation`, when somebody is at it, or when any
+    /// piece failed.
+    pub(crate) fn pass_unread(&self, piece: u32, generation: u64) {
+        let mut state = self.state.lock();
+        let is_free = !state.busy.contains(&piece) && state.refused.is_empty();
+        if state.generation != generation || !is_free || !Self::unverified_in(&state, piece) {
+            return;
+        }
+        self.clear(&mut state, piece);
+        let len = state.trusted.as_ref().map_or(0, |bits| bits.len());
+        let unread = state
+            .unread
+            .get_or_insert_with(|| BF::from_boxed_slice(vec![0; len.div_ceil(8)].into()));
+        unread.set(piece as usize, true);
+        state.unread_count += 1;
+    }
+
     /// The piece is no longer one taken on trust: it was downloaded and checked again.
     pub(crate) fn forget(&self, piece: u32) {
         if !self.watching.load(Ordering::Acquire) {
@@ -336,6 +376,12 @@ impl UploadGate {
         let mut state = self.state.lock();
         self.clear(&mut state, piece);
         state.refused.remove(&piece);
+        if let Some(bits) = state.unread.as_mut()
+            && bits.get(piece as usize).is_some_and(|b| *b)
+        {
+            bits.set(piece as usize, false);
+            state.unread_count -= 1;
+        }
         if let Some(bits) = state.trusted.as_mut()
             && let Some(mut bit) = bits.get_mut(piece as usize)
         {

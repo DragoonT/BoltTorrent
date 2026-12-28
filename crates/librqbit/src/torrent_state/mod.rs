@@ -334,9 +334,10 @@ impl ManagedTorrent {
     }
 
     /// BoltTorrent (issue #21): how many pieces taken on trust have not been hashed in this run
-    /// yet. Zero for a torrent whose check read its pieces.
+    /// yet, those that were sent without it among them (`Session::set_trust_after_sample`). Zero for a
+    /// torrent whose check read its pieces.
     pub fn unverified_pieces(&self) -> u32 {
-        self.shared.upload_gate.remaining()
+        self.shared.upload_gate.not_hashed()
     }
 
     /// BoltTorrent (issue #29): what "marked complete by hand" says of this torrent: the
