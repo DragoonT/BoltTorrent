@@ -159,7 +159,9 @@ impl Shared {
             // changes while it is moved fails the move. In the order a move goes through these.
             let waits = self.pending_moves.lock().iter().any(|p| p.hash == hash)
                 || self.moving_soon.lock().contains(&hash)
-                || self.moving.lock().contains_key(&hash);
+                || self.moving.lock().contains_key(&hash)
+                // It is looked for by the names of the list.
+                || self.names_left(&hash);
             if waits {
                 self.motw.lock().push(hash);
                 continue;

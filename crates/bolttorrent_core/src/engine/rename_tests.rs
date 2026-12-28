@@ -342,6 +342,10 @@ async fn a_look_never_loses_a_stuck_file() {
     assert_eq!(w.sh().seed_errors.lock().get(&w.hash), None);
     assert_eq!(layout.on_disk(0).as_ref(), Some(&known));
     assert_eq!(w.have().await, [true; 4]);
+    // Its Mark-of-the-Web is written once it has its name.
+    w.sh().motw.lock().push(w.hash.clone());
+    w.sh().run_motw();
+    assert!(w.sh().motw.lock().contains(&w.hash));
     // Not known to the session any more, by whatever way: it is on the disk all the same.
     layout.found_already(&[(0, None)]);
     sync(&w).await;
