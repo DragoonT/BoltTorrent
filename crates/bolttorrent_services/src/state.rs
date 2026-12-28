@@ -317,6 +317,7 @@ pub struct AppState {
     /// Feeds, Torznab, plugin downloads and DynDNS go over the regular network with this
     /// client, never Air's (`http`).
     http_client: crate::route::Client,
+    plugins_client: crate::route::Client,
     feeds_client: crate::route::Client,
     pub rss: crate::rss::Rss,
     pub indexers: crate::search::Indexers,
@@ -461,6 +462,7 @@ impl AppState {
             playing: std::sync::atomic::AtomicUsize::new(0),
             api_task: Mutex::new(None),
             http_client: crate::route::Client::new(route.clone(), crate::feed::client),
+            plugins_client: crate::route::Client::new(route.clone(), crate::plugins::client),
             feeds_client: crate::route::Client::new(of_feeds, crate::feed::client),
             rss: crate::rss::Rss::load(&data_dir),
             indexers: crate::search::Indexers::load(&data_dir),
@@ -497,10 +499,15 @@ impl AppState {
         update_window_json(&self.settings_file, edit)
     }
 
-    /// The client for plugin downloads and DynDNS: the regular network, the way of BoltTorrent's
+    /// The client for DynDNS: the regular network, the way of BoltTorrent's
     /// own requests (`route`), never Air's.
     pub fn http(&self) -> reqwest::Client {
         self.http_client.get()
+    }
+
+    /// The one that brings search plugins: the same way, never over plain http (issue #184).
+    pub fn plugins_http(&self) -> reqwest::Client {
+        self.plugins_client.get()
     }
 
     /// The one for feeds, Torznab and the search of archive.org, which can go through the downloads'

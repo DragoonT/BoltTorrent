@@ -41,6 +41,8 @@ items into the signed update file. -->
 - **Run external program**: a torrent can no longer choose which program is started. `%N`, `%F`, `%R` and `%T` are refused in the path of the program itself; in its arguments
   nothing changes. `%D` there is now the folder you chose for the download, without the torrent's own folder, so `"%D\tools\done.exe"` finds your program
   for torrents of several files too. A program that came with a torrent in your list is not started. The journal says the reason once.
+- Installing and updating search plugins never asks a plain `http://` address, also when an `https://` link redirects to one on its way. Until now such a request was sent
+  first and refused after, or not noticed when the way ended at `https://` again.
 
 ## 2.9.2 — 2026-12-28
 

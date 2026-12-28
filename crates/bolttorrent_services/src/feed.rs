@@ -509,7 +509,16 @@ fn on_text(
 /// (`route`): straight out, through the environment's proxies with "Use the system proxy", or through
 /// the SOCKS5 proxy of the downloads. One made for that proxy never goes without it.
 pub fn client(way: &HttpRoute) -> reqwest::Client {
+    client_following(way, reqwest::redirect::Policy::default)
+}
+
+/// `client` that follows redirects as `policy` says, whichever client it comes to.
+pub(crate) fn client_following(
+    way: &HttpRoute,
+    policy: fn() -> reqwest::redirect::Policy,
+) -> reqwest::Client {
     let builder = reqwest::Client::builder()
+        .redirect(policy())
         .user_agent(bolttorrent_core::identity::NAME)
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(45));
@@ -517,7 +526,10 @@ pub fn client(way: &HttpRoute) -> reqwest::Client {
         .and_then(|b| Ok(b.build()?))
         .unwrap_or_else(|_| match way {
             HttpRoute::Own(_) | HttpRoute::OwnOutside(_) => nowhere(),
-            HttpRoute::Direct | HttpRoute::Env(_) => straight(),
+            HttpRoute::Direct | HttpRoute::Env(_) => {
+                let plain = reqwest::Client::builder().no_proxy().redirect(policy());
+                plain.build().expect("a plain client")
+            }
         })
 }
 
