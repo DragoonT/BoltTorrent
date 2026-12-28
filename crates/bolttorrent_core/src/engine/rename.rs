@@ -230,9 +230,12 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
     let mut there: HashMap<String, Option<Stamp>> = HashMap::new();
     let mut at: Vec<Option<PathBuf>> = vec![None; steps.len()];
     let mut taken: HashSet<String> = HashSet::new();
-    let mut volumes: HashMap<&Path, Option<u64>> = HashMap::new();
+    let mut volumes: HashMap<&Path, u64> = HashMap::new();
     for step in steps {
-        volumes.entry(&step.folder).or_insert_with(|| volume(&step.folder).ok());
+        if let std::collections::hash_map::Entry::Vacant(entry) = volumes.entry(&step.folder) {
+            // A share that does not answer takes its time for every name asked of it.
+            entry.insert(volume(&step.folder).map_err(|_| away(&step.folder))?);
+        }
     }
     let names: Vec<Vec<&PathBuf>> = steps
         .iter()
@@ -270,8 +273,8 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
             let mut changed = false;
             for (step, stamp) in steps.iter().zip(&mut stamps) {
                 let folder = step.folder.as_path();
-                if let Some(now) = volumes[folder].filter(|now| *now != step.volume && proven.contains(folder)) {
-                    *stamp = stamp.on_volume(step.volume, now);
+                if volumes[folder] != step.volume && proven.contains(folder) {
+                    *stamp = stamp.on_volume(step.volume, volumes[folder]);
                     changed = true;
                 }
             }
@@ -317,7 +320,7 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
             continue;
         }
         let folder = step.folder.as_path();
-        if volumes[folder] != Some(step.volume) && !proven.contains(folder) {
+        if volumes[folder] != step.volume && !proven.contains(folder) {
             return Err(away(&step.folder));
         }
         let strange = names[i].iter().any(|n| {
