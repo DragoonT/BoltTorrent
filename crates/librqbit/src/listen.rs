@@ -270,9 +270,9 @@ mod tests {
                 also_ipv6: true,
                 ..Default::default()
             };
-            opts.start(None, CancellationToken::new(), Some(&device)).await.unwrap()
+            opts.start(None, CancellationToken::new(), Some(&device)).await
         };
-        let both = start(0).await;
+        let both = start(0).await.unwrap();
         let port = both.addr.port();
         assert_eq!(both.addr, SocketAddr::new(v4.into(), port));
         let (tcp, tcp6) = (both.tcp_socket.unwrap(), both.tcp_socket_v6.unwrap());
@@ -287,9 +287,18 @@ mod tests {
         }
 
         // Somebody else has the port over IPv6: IPv4 goes on alone.
-        let other = tokio::net::TcpListener::bind((v6, 0)).await.unwrap();
-        let port = other.local_addr().unwrap().port();
-        let one = start(port).await;
+        // Windows keeps some ports for itself, over UDP others than over TCP: one that is free for both is looked for.
+        let mut found = None;
+        for _ in 0..50 {
+            let other = tokio::net::TcpListener::bind((v6, 0)).await.unwrap();
+            let port = other.local_addr().unwrap().port();
+            match start(port).await {
+                Ok(one) => found = Some((other, port, one)),
+                Err(_) => continue,
+            }
+            break;
+        }
+        let (_other, port, one) = found.expect("a port that is free over IPv4");
         assert!(one.tcp_socket_v6.is_none());
         assert_eq!(one.addr, SocketAddr::new(v4.into(), port));
         assert_eq!(one.utp_socket.unwrap().bind_addr(), one.addr);

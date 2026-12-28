@@ -676,6 +676,11 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
+        // The last one is on its way to the router when the task ends.
+        let began = std::time::Instant::now();
+        while map_requests(&seen) < 4 && began.elapsed() < Duration::from_secs(20) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         assert!(map_requests(&seen) >= 4, "{:?}", seen.lock().unwrap());
     }
 

@@ -465,7 +465,10 @@ async fn test_tcp_from_fd_wrong_socket() {
 #[test]
 fn a_port_is_free_as_soon_as_nobody_listens_on_it() {
     use std::io::Read as _;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    // Windows keeps some ports for itself, over UDP others than over TCP.
+    let mut listeners = (0..50).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+    let is_free = |l: &std::net::TcpListener| std::net::UdpSocket::bind(l.local_addr().unwrap()).is_ok();
+    let listener = listeners.find(is_free).unwrap();
     let addr = listener.local_addr().unwrap();
     let mut client = std::net::TcpStream::connect(addr).unwrap();
     let (served, _) = listener.accept().unwrap();

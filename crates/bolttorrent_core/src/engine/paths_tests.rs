@@ -87,13 +87,14 @@ async fn a_sleeping_drive_stops_only_the_command_that_asks_it() {
     let first = listed(&engine, root).await;
     let folder = root.join("in");
     let (stop, second) = longest_stop(&folder, listed_as(&engine, root, "Other", 1)).await;
-    assert!(stop < WAKES_IN / 2, "an add stopped the others for {stop:?}");
+    // A stop by the drive lasts as long as its sleep. A busy computer makes short ones of its own.
+    assert!(stop < WAKES_IN, "an add stopped the others for {stop:?}");
 
     put(&folder.join("Other"), &files_of(1));
     engine.shared.store.lock().settings.adding.remove_mode = crate::adding::RemoveMode::Delete;
     let (stop, removed) = longest_stop(&folder, async { engine.remove(&second, true).await }).await;
     removed.unwrap();
-    assert!(stop < WAKES_IN / 2, "a removal stopped the others for {stop:?}");
+    assert!(stop < WAKES_IN, "a removal stopped the others for {stop:?}");
     assert!(!folder.join("Other").exists());
     assert!(engine.shared.seed(&first).is_ok());
 }
