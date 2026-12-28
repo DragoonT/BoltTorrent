@@ -269,7 +269,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        share: [1/2, 2/2]
+        # All six languages at once took more than an hour in halves.
+        share: [1/4, 2/4, 3/4, 4/4]
     runs-on: windows-2025
     timeout-minutes: 90
     continue-on-error: true
@@ -284,8 +285,13 @@ jobs:
       - name: Which languages changed
         id: changed
         shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          list=$(git diff --name-only HEAD^ HEAD -- 'languages/*.po' | sed 's|languages/||; s|\.po$||' | paste -sd, -)
+          # A push may bring many commits: what all of them changed counts, not the last one alone.
+          base=HEAD^
+          if [[ "$BEFORE" =~ ^[0-9a-f]*[1-9a-f][0-9a-f]*$ ]] && git fetch --quiet --depth=1 origin "$BEFORE"; then base=FETCH_HEAD; fi
+          list=$(git diff --name-only $base HEAD -- 'languages/*.po' | sed 's|languages/||; s|\.po$||' | paste -sd, -)
           echo "languages=$list" >> "$GITHUB_OUTPUT"
           echo "Changed: ${list:-none}"
 
