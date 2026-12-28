@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use super::{Choice, Episode, FileOf, How, Kind, Renaming, Why, parts};
+use super::{Choice, Episode, FileOf, How, Kind, Renaming, Shift, Why, parts};
 
 /// Places in the typed name that are told already, with what stands there in a pattern.
 #[derive(Default)]
@@ -115,6 +115,7 @@ impl Renaming {
         next.typed.remove(&file.index);
 
         // The numbers of the new name.
+        let mut season = None;
         let mut in_episode = numbers(stem, at.clone());
         if let Some((n, place)) = &read.season {
             let written = match *place == at {
@@ -127,8 +128,9 @@ impl Renaming {
             }
             told.pieces.push((written.0.clone(), Some(field("season", &stem[written.0]))));
             match file.parts.season {
-                Some(found) if found.n != *n => return None,
-                Some(_) => {}
+                // The files of one season are another one's. The specials are none of them.
+                Some(found) if found.n != *n && (found.n == 0 || *n == 0) => return None,
+                Some(found) => season = (found.n != *n).then_some(*n),
                 None => next.season = *n,
             }
         }
@@ -146,7 +148,14 @@ impl Renaming {
 
         let by_hand = match file.parts.episode {
             Episode::Found { first: had, last: until, span } => {
-                next.subtract = self.shift(file, (had, until), (first, last), span.range(), choice)?;
+                let by = shift(file, (had, until), (first, last), span.range())?;
+                // Of this season's files only: the others may be counted otherwise.
+                let found = file.parts.season.map(|s| s.n);
+                let shift = Shift { season, by };
+                let had_one = choice.numbers(found).1 != 0 || next.seasons.contains_key(&found);
+                if shift != Shift::default() || had_one {
+                    next.seasons.insert(found, shift);
+                }
                 None
             }
             _ if first != last => return None,
@@ -174,7 +183,13 @@ impl Renaming {
             [] => {}
             [one] if !named && one.start == 0 => {
                 let text = stem[one.clone()].trim_end_matches(|c: char| !c.is_alphanumeric() && !")]!?".contains(c));
-                // A word of this file's own name would be given to all.
+                // A word of this file's own name would be given to all, and so would a new title of its own:
+                // the old one has to be there still, else it may be what was changed.
+                let titled = file.parts.title.is_some() || by_hand.as_ref().is_some_and(|(_, rest)| !rest.is_empty());
+                let kept = told.pieces.iter().any(|(_, f)| matches!(f.as_deref(), Some("{rest}" | "{title}")));
+                if titled && !kept {
+                    return None;
+                }
                 if file.name()[..file.ending].to_lowercase().contains(&text.to_lowercase()) {
                     return None;
                 }
@@ -209,32 +224,13 @@ impl Renaming {
             && (matches!(next.how, How::Auto { .. }) || others() > 0)
     }
 
-    /// What is taken off the numbers. None when the typed one stands somewhere else in the old name:
-    /// then either the wrong number was found, or the episodes are counted anew.
-    fn shift(
-        &self,
-        file: &FileOf,
-        had: (u32, u32),
-        now: (u32, u32),
-        place: Range<usize>,
-        choice: &Choice,
-    ) -> Option<u32> {
-        if had == now {
-            return Some(0);
-        }
-        let by = had.0.checked_sub(now.0).filter(|by| had.1.checked_sub(now.1) == Some(*by))?;
-        if by == choice.subtract {
-            return Some(by);
-        }
-        let mut others = numbers(file.name(), 0..file.ending).into_iter();
-        let elsewhere = others.any(|(r, n)| n == now.0 && (r.end <= place.start || r.start >= place.end));
-        (!elsewhere).then_some(by)
-    }
-
     /// A mask around the number `n` of the old name, when it stands there once, and what is behind it.
     fn around(&self, file: &FileOf, n: u32) -> Option<(String, String)> {
         let name = &file.name()[..file.ending];
-        let mut places = numbers(name, 0..name.len()).into_iter().filter(|(_, m)| *m == n);
+        let dates = parts::dates(name);
+        let mut places = numbers(name, 0..name.len())
+            .into_iter()
+            .filter(|(r, m)| *m == n && dates.iter().all(|d| r.end <= d.start || r.start >= d.end));
         let (place, _) = places.next()?;
         if places.next().is_some() || name.contains(['{', '}']) {
             return None;
@@ -262,4 +258,22 @@ impl Renaming {
         now += ".{ext}";
         Some((now, super::spaced(rest, !name.contains(' ')).into_owned()))
     }
+}
+
+/// What is added to the numbers. None when the typed one stands somewhere else in the old name: then either
+/// the wrong number was found, or the episodes are counted anew. A date has no numbers of episodes.
+fn shift(file: &FileOf, had: (u32, u32), now: (u32, u32), place: Range<usize>) -> Option<i32> {
+    let by = i32::try_from(i64::from(now.0) - i64::from(had.0)).ok()?;
+    if had.1.checked_add_signed(by) != Some(now.1) {
+        return None;
+    }
+    if by == 0 {
+        return Some(0);
+    }
+    let dates = parts::dates(&file.name()[..file.ending]);
+    let elsewhere = numbers(file.name(), 0..file.ending).into_iter().any(|(r, n)| {
+        let apart = |other: &Range<usize>| r.end <= other.start || r.start >= other.end;
+        n == now.0 && apart(&place) && dates.iter().all(apart)
+    });
+    (!elsewhere).then_some(by)
 }

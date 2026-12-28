@@ -166,19 +166,32 @@ pub struct Choice {
     pub season: u32,
     /// Taken off every episode but the specials: season 2 begins with 13.
     pub subtract: u32,
+    /// What becomes of the numbers of one season, instead of `subtract`. By the season the files say, None for
+    /// those that say none.
+    pub seasons: BTreeMap<Option<u32>, Shift>,
     /// Names typed for single files.
     pub typed: BTreeMap<usize, String>,
     /// Ticks set by hand: a file left out, or a sample taken along.
     pub ticked: BTreeMap<usize, bool>,
 }
 
+/// Another number for the episodes of a season.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Shift {
+    /// The season they are in, when it is another one.
+    pub season: Option<u32>,
+    /// Added to each episode; taken off when it is less than 0.
+    pub by: i32,
+}
+
 impl Choice {
     /// The season of a file that says this one, and what is added to its episodes.
     fn numbers(&self, found: Option<u32>) -> (u32, i32) {
         let season = found.unwrap_or(self.season);
-        match found {
-            Some(0) => (season, 0),
-            _ => (season, -i32::try_from(self.subtract).unwrap_or(i32::MAX)),
+        match self.seasons.get(&found) {
+            Some(shift) => (shift.season.unwrap_or(season), shift.by),
+            None if found == Some(0) => (season, 0),
+            None => (season, -i32::try_from(self.subtract).unwrap_or(i32::MAX)),
         }
     }
 }
@@ -190,6 +203,7 @@ impl Default for Choice {
             show: None,
             season: 1,
             subtract: 0,
+            seasons: BTreeMap::new(),
             typed: BTreeMap::new(),
             ticked: BTreeMap::new(),
         }
