@@ -449,14 +449,18 @@ pub(super) fn kept_apart(seed: &Seed) -> impl Iterator<Item = (usize, KeptEnds)>
 }
 
 /// The folder of the parts of `seed` when its files were found in `folder`: they are not where the list has them, and
-/// they are beside the files there. The person moved it all together.
+/// they are beside the files there, or among them when the torrent had no folder of its own before. The person moved it
+/// all together. One among them goes beside it with the next round (`Shared::aim`).
 pub(super) fn came_along(seed: &Seed, folder: &Path, multi_file: bool) -> Option<PathBuf> {
     use crate::adding::Root;
     let was = seed.parts.as_ref().filter(|p| !p.files.is_empty() && is_beside(&p.folder))?;
     let root = Some(if multi_file { Root::Found } else { Root::None });
-    let there = Seed { folder: folder.to_owned(), root, ..seed.clone() }.parts_beside(multi_file);
+    let beside = Seed { folder: folder.to_owned(), root, ..seed.clone() }.parts_beside(multi_file);
     let has = |parts: &Path| !is_name_taken(parts) && parts.join(&seed.info_hash).is_dir();
-    (!has(&was.folder) && has(&there)).then_some(there)
+    if has(&was.folder) {
+        return None;
+    }
+    [beside, crate::disk::parts_beside(folder)].into_iter().find(|parts| has(parts))
 }
 
 impl Engine {

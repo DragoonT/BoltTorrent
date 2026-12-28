@@ -802,6 +802,35 @@ async fn found_elsewhere_with_the_parts_beside() {
     }
 }
 
+/// The same of a torrent whose files were put straight into the folder: the hidden one is in it, with the files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn found_elsewhere_with_the_parts_among_the_files() {
+    let mut case = new_download().await;
+    case.sh().edit_seed(&case.w.hash, |s| {
+        s.root = Some(crate::adding::Root::None);
+        s.parts.as_mut().unwrap().folder = s.parts_beside(true);
+        Ok(())
+    })
+    .await
+    .unwrap();
+    case.folder = case.w.home().join(HIDDEN);
+    case.put_beside().await;
+    case.w.close().await;
+    let home = case.w.home();
+    let to = case.goes_to();
+    fs::create_dir_all(&to).unwrap();
+    fs::rename(home, to.join("Pack")).unwrap();
+    case.w.open().await;
+    let found = case.w.engine().use_folder(&case.w.hash, to.join("Pack")).await.unwrap();
+    assert!(found.is_complete(), "{found:?}");
+    assert_eq!(case.told(), Some(to.join("Pack").join(HIDDEN)));
+    case.round().await;
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    assert_eq!(tree(&to.join("Pack")), ["a.bin", "c.bin"]);
+    case.whole().await;
+    case.w.close().await;
+}
+
 /// Brought in with a copy of the settings, from here or from another system: the parts belong beside the download where
 /// it is now, and those that did not come along are downloaded again. Nobody is told of a folder that is missing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
