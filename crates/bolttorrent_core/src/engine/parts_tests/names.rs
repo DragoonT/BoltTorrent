@@ -68,6 +68,10 @@ async fn a_torrent_cannot_reach_the_parts_of_others() {
     given.sort();
     assert_eq!(given, ["_.bolttorrent-parts/".to_owned() + &theirs, "_.bolttorrent/0-1.kept".into(), "sub/_.bolttorrent".into()]);
 
+    // Their part is a file of the very length: "Use existing folder" does not take it for its own either.
+    let shown = e.use_folder(&second, dl.clone()).await;
+    assert!(shown.is_err() && case.sh().seed(&second).unwrap().renames.len() == 3);
+
     // By hand, all at once, and back to the names of the torrent.
     let path = |p: &str| p.split('/').map(str::to_owned).collect::<Vec<_>>();
     for name in [".bolttorrent-parts", ".BOLTTORRENT-PARTS", ".bolttorrent"] {

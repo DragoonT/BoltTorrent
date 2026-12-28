@@ -98,7 +98,9 @@ fn candidate(seed: &Seed) -> anyhow::Result<Candidate> {
         meta.files.iter().map(|f| (f.index, f.path.clone())).collect();
     crate::disk::apply_renames(&mut meta, &seed.renames);
     let mut others: HashMap<usize, Vec<Vec<String>>> = HashMap::new();
-    for file in meta.files.iter().filter(|f| own[&f.index] != f.path) {
+    // A name that was put out of the way of ours is not looked for: what lies there is not this torrent's.
+    let is_other = |f: &&PreviewFile| own[&f.index] != f.path && !own[&f.index].iter().any(|n| crate::disk::is_ours(n));
+    for file in meta.files.iter().filter(is_other) {
         others.entry(file.index).or_default().push(own[&file.index].clone());
     }
     // Air seeds files under the torrent's own names only.
