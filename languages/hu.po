@@ -11018,6 +11018,11 @@ msgstr "Memóriából kiszolgálva"
 msgid "Disk reads"
 msgstr "Lemezolvasások"
 
+#. Russian: Прочитано для проверки перед отдачей
+#: crates/bolttorrent_desktop/src/views/dialogs/session_stats.rs
+msgid "Read to check before the upload"
+msgstr "Beolvasva a feltöltés előtti ellenőrzéshez"
+
 #. Russian: Прочитано зря
 #: crates/bolttorrent_desktop/src/views/dialogs/session_stats.rs
 msgid "Read in vain"
@@ -17331,10 +17336,21 @@ msgstr "Hány torrent olvassa egyszerre a fájljait ellenőrzéskor"
 msgid "Seed at once, check each piece on its first upload"
 msgstr "Azonnali seedelés, szelet ellenőrzése az első feltöltéskor"
 
-#. Russian: Загрузки с сохранёнными данными проверки начинают раздачу, не читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не отправляется, а раздача проверяется заново целиком. Действует со следующего запуска.
+#. Russian: Загрузки с сохранёнными данными проверки начинают раздачу, не читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не отправляется, а раздача проверяется заново целиком. На жёстких дисках при больших кусках и медленных пирах так читается во много раз больше, чем отдаётся. Действует со следующего запуска.
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
-msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. Applies from the next start."
-msgstr "A mentett ellenőrzési adatokkal rendelkező letöltések a fájlok beolvasása nélkül kezdenek seedelni. Minden szeletet az első elküldés előtt ellenőriz; a sérültet sosem küldi el, a torrentjét pedig teljesen újraellenőrzi. A következő indítástól érvényes."
+msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. On hard disks, with big pieces and slow peers, this can read many times what is sent. Applies from the next start."
+msgstr "A mentett ellenőrzési adatokkal rendelkező letöltések a fájlok beolvasása nélkül kezdenek seedelni. Minden szeletet az első elküldés előtt ellenőriz; a sérültet sosem küldi el, a torrentjét pedig teljesen újraellenőrzi. Merevlemezen, nagy szeleteknél és lassú peereknél ez sokszorosát olvashatja be annak, amit elküld. A következő indítástól érvényes."
+
+#. Russian: Проверять только несколько кусков каждой раздачи
+#: crates/bolttorrent_desktop/src/views/settings/advanced.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "Check only a few pieces of each torrent"
+msgstr "Torrentenként csak néhány szelet ellenőrzése"
+
+#. Russian: Когда несколько кусков раздачи и хотя бы один в каждом файле оказались верными, остальные отправляются без чтения целиком. На жёстких дисках при больших кусках и медленных пирах это убирает почти всё лишнее чтение. Цена: незаметно повреждённый кусок может уйти пиру, и тот его выбросит. Файл, у которого изменились размер или время, проверяется снова.
+#: crates/bolttorrent_desktop/src/views/settings/advanced.rs
+msgid "Once a few pieces of a torrent, and one of each file, turned out right, the rest are sent without being read whole first. This saves most of the reading on hard disks with big pieces and slow peers. The price: a piece damaged where nobody can see it may be sent; the other side throws it away. A file whose size or time changed is checked again."
+msgstr "Ha egy torrent néhány szelete, és minden fájlból legalább egy, jónak bizonyult, a többi előzetes teljes beolvasás nélkül megy el. Merevlemezen, nagy szeleteknél és lassú peereknél ez az olvasás nagy részét megtakarítja. Az ára: egy észrevétlenül sérült szelet is elmehet, a másik oldal pedig eldobja. Ha egy fájl mérete vagy ideje megváltozott, újra ellenőrzi."
 
 #. Russian: Начальные узлы DHT
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
@@ -35295,6 +35311,9 @@ msgstr "A torrentek várnak, és maguktól folytatódnak. Semmi sem kerüli meg 
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Hibás felhasználónév vagy jelszó"
+
+#~ msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. Applies from the next start."
+#~ msgstr "A mentett ellenőrzési adatokkal rendelkező letöltések a fájlok beolvasása nélkül kezdenek seedelni. Minden szeletet az első elküldés előtt ellenőriz; a sérültet sosem küldi el, a torrentjét pedig teljesen újraellenőrzi. A következő indítástól érvényes."
 
 #~ msgid "Close that program and check again"
 #~ msgstr "Zárd be azt a programot, és ellenőrizd újra"

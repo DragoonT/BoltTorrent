@@ -11018,6 +11018,11 @@ msgstr "Atendido pela memória"
 msgid "Disk reads"
 msgstr "Leituras do disco"
 
+#. Russian: Прочитано для проверки перед отдачей
+#: crates/bolttorrent_desktop/src/views/dialogs/session_stats.rs
+msgid "Read to check before the upload"
+msgstr "Lido para verificar antes do envio"
+
 #. Russian: Прочитано зря
 #: crates/bolttorrent_desktop/src/views/dialogs/session_stats.rs
 msgid "Read in vain"
@@ -17331,10 +17336,21 @@ msgstr "Quantos torrents leem os arquivos ao mesmo tempo para verificá-los"
 msgid "Seed at once, check each piece on its first upload"
 msgstr "Semear já e verificar cada parte no 1º envio"
 
-#. Russian: Загрузки с сохранёнными данными проверки начинают раздачу, не читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не отправляется, а раздача проверяется заново целиком. Действует со следующего запуска.
+#. Russian: Загрузки с сохранёнными данными проверки начинают раздачу, не читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не отправляется, а раздача проверяется заново целиком. На жёстких дисках при больших кусках и медленных пирах так читается во много раз больше, чем отдаётся. Действует со следующего запуска.
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
-msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. Applies from the next start."
-msgstr "Downloads com dados de verificação salvos começam a semear sem ler os arquivos. Cada parte é verificada antes do primeiro envio; uma parte danificada nunca é enviada, e o torrent dela é verificado de novo por inteiro. Vale a partir da próxima inicialização."
+msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. On hard disks, with big pieces and slow peers, this can read many times what is sent. Applies from the next start."
+msgstr "Downloads com dados de verificação salvos começam a semear sem ler os arquivos. Cada parte é verificada antes do primeiro envio; uma parte danificada nunca é enviada, e o torrent dela é verificado de novo por inteiro. Em discos rígidos, com partes grandes e peers lentos, isso pode ler muitas vezes mais do que envia. Vale a partir da próxima inicialização."
+
+#. Russian: Проверять только несколько кусков каждой раздачи
+#: crates/bolttorrent_desktop/src/views/settings/advanced.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "Check only a few pieces of each torrent"
+msgstr "Verificar só algumas partes de cada torrent"
+
+#. Russian: Когда несколько кусков раздачи и хотя бы один в каждом файле оказались верными, остальные отправляются без чтения целиком. На жёстких дисках при больших кусках и медленных пирах это убирает почти всё лишнее чтение. Цена: незаметно повреждённый кусок может уйти пиру, и тот его выбросит. Файл, у которого изменились размер или время, проверяется снова.
+#: crates/bolttorrent_desktop/src/views/settings/advanced.rs
+msgid "Once a few pieces of a torrent, and one of each file, turned out right, the rest are sent without being read whole first. This saves most of the reading on hard disks with big pieces and slow peers. The price: a piece damaged where nobody can see it may be sent; the other side throws it away. A file whose size or time changed is checked again."
+msgstr "Quando algumas partes de um torrent, e uma de cada arquivo, se mostram corretas, as demais são enviadas sem serem lidas por inteiro antes. Em discos rígidos, com partes grandes e peers lentos, isso evita a maior parte da leitura. O preço: uma parte danificada sem sinal visível pode ser enviada, e o outro lado a descarta. Um arquivo cujo tamanho ou data mudou é verificado de novo."
 
 #. Russian: Начальные узлы DHT
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
@@ -35295,6 +35311,9 @@ msgstr "Os torrents esperam e continuam sozinhos. Nada passa por fora da VPN"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Nome de usuário ou senha incorretos"
+
+#~ msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. Applies from the next start."
+#~ msgstr "Downloads com dados de verificação salvos começam a semear sem ler os arquivos. Cada parte é verificada antes do primeiro envio; uma parte danificada nunca é enviada, e o torrent dela é verificado de novo por inteiro. Vale a partir da próxima inicialização."
 
 #~ msgid "Close that program and check again"
 #~ msgstr "Feche esse programa e verifique novamente"

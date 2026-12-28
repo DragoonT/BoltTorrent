@@ -10980,6 +10980,11 @@ msgstr "内存命中"
 msgid "Disk reads"
 msgstr "磁盘读取次数"
 
+#. Russian: Прочитано для проверки перед отдачей
+#: crates/bolttorrent_desktop/src/views/dialogs/session_stats.rs
+msgid "Read to check before the upload"
+msgstr "上传前校验的读取"
+
 #. Russian: Прочитано зря
 #: crates/bolttorrent_desktop/src/views/dialogs/session_stats.rs
 msgid "Read in vain"
@@ -17278,10 +17283,21 @@ msgstr "同时有几个种子读取文件进行校验"
 msgid "Seed at once, check each piece on its first upload"
 msgstr "立即做种，区块首次上传时校验"
 
-#. Russian: Загрузки с сохранёнными данными проверки начинают раздачу, не читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не отправляется, а раздача проверяется заново целиком. Действует со следующего запуска.
+#. Russian: Загрузки с сохранёнными данными проверки начинают раздачу, не читая файлы. Каждый кусок проверяется перед первой отдачей; повреждённый не отправляется, а раздача проверяется заново целиком. На жёстких дисках при больших кусках и медленных пирах так читается во много раз больше, чем отдаётся. Действует со следующего запуска.
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
-msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. Applies from the next start."
-msgstr "存有校验数据的下载任务不读取文件就开始做种。每个区块在首次发送前校验；损坏的区块绝不发送，所在种子会整个重新校验。下次启动起生效。"
+msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. On hard disks, with big pieces and slow peers, this can read many times what is sent. Applies from the next start."
+msgstr "存有校验数据的下载任务不读取文件就开始做种。每个区块在首次发送前校验；损坏的区块绝不发送，所在种子会整个重新校验。在机械硬盘上，如果区块大、用户慢，读取量可能是发送量的许多倍。下次启动起生效。"
+
+#. Russian: Проверять только несколько кусков каждой раздачи
+#: crates/bolttorrent_desktop/src/views/settings/advanced.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "Check only a few pieces of each torrent"
+msgstr "每个种子只校验少数区块"
+
+#. Russian: Когда несколько кусков раздачи и хотя бы один в каждом файле оказались верными, остальные отправляются без чтения целиком. На жёстких дисках при больших кусках и медленных пирах это убирает почти всё лишнее чтение. Цена: незаметно повреждённый кусок может уйти пиру, и тот его выбросит. Файл, у которого изменились размер или время, проверяется снова.
+#: crates/bolttorrent_desktop/src/views/settings/advanced.rs
+msgid "Once a few pieces of a torrent, and one of each file, turned out right, the rest are sent without being read whole first. This saves most of the reading on hard disks with big pieces and slow peers. The price: a piece damaged where nobody can see it may be sent; the other side throws it away. A file whose size or time changed is checked again."
+msgstr "一个种子有少数区块校验无误，且每个文件至少有一个区块无误后，其余区块不再先整块读取就直接发送。在机械硬盘上，如果区块大、用户慢，这样能省去大部分读取。代价：看不出损坏的区块可能会被发送，对方会把它丢弃。大小或时间变了的文件会重新校验。"
 
 #. Russian: Начальные узлы DHT
 #: crates/bolttorrent_desktop/src/views/settings/advanced.rs
@@ -35226,6 +35242,9 @@ msgstr "种子会等待并自动继续。没有任何流量绕过 VPN"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "用户名或密码错误"
+
+#~ msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. Applies from the next start."
+#~ msgstr "存有校验数据的下载任务不读取文件就开始做种。每个区块在首次发送前校验；损坏的区块绝不发送，所在种子会整个重新校验。下次启动起生效。"
 
 #~ msgid "Close that program and check again"
 #~ msgstr "关闭那个程序后重新校验"
