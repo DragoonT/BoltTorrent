@@ -5,11 +5,11 @@
 //! and a file never leaves its folder.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, ensure};
+use anyhow::{Context, bail, ensure};
 
 use crate::{
     disk::{Endings, checked_suffix, names_of, validate_file_name_with},
@@ -70,28 +70,65 @@ fn moved(
 /// paths. As the drive compares names: without case.
 fn no_clash(files: &[(usize, &[String])], moved: &[(usize, Vec<String>)]) -> anyhow::Result<()> {
     let moved: HashMap<usize, &[String]> = moved.iter().map(|(i, p)| (*i, p.as_slice())).collect();
-    let paths = files.iter().map(|(i, path)| moved.get(i).copied().unwrap_or(path));
-    // No name has a "\": the parts of a path never run into one another.
-    let keyed: Vec<(String, &[String])> =
-        paths.map(|path| (path.join("\\").to_lowercase(), path)).collect();
-    let mut names: HashSet<&str> = HashSet::with_capacity(keyed.len());
-    for (key, path) in &keyed {
-        ensure!(
-            names.insert(key),
-            "The torrent already has a file named \"{}\"",
-            path.join("\\")
-        );
+    let paths: Vec<&[String]> =
+        files.iter().map(|(i, path)| moved.get(i).copied().unwrap_or(path)).collect();
+    let keyed: Vec<String> = paths.iter().map(|path| compared(path)).collect();
+    match meetings(&keyed).first() {
+        None => Ok(()),
+        Some(Meeting { second, folder: false, .. }) => {
+            bail!("The torrent already has a file named \"{}\"", paths[*second].join("\\"))
+        }
+        Some(Meeting { first, second, folder: true }) => bail!(
+            "\"{}\" would be both a file and a folder",
+            paths[*second][..paths[*first].len()].join("\\")
+        ),
     }
-    for (key, path) in &keyed {
-        for (depth, (end, _)) in key.match_indices('\\').enumerate() {
-            ensure!(
-                !names.contains(&key[..end]),
-                "\"{}\" would be both a file and a folder",
-                path[..=depth].join("\\")
-            );
+}
+
+/// A path in a torrent as two of them are compared: Windows and a Mac ignore case, and a torrent
+/// goes from one computer to another. No name has a "\": the parts of a path never run into one
+/// another.
+pub fn compared(path: &[String]) -> String {
+    path.join("\\").to_lowercase()
+}
+
+/// Two files that cannot both be there, by their places in the list `meetings` was asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Meeting {
+    pub first: usize,
+    pub second: usize,
+    /// `first` is a file where `second` needs a folder. False: they have one name.
+    pub folder: bool,
+}
+
+/// Every two of these paths (`compared`) that cannot both be, those of one name first.
+pub fn meetings<K: AsRef<str>>(paths: &[K]) -> Vec<Meeting> {
+    let mut names: HashMap<&str, usize> = HashMap::with_capacity(paths.len());
+    let mut met = Vec::new();
+    for (second, key) in paths.iter().enumerate() {
+        match names.entry(key.as_ref()) {
+            Entry::Occupied(first) => met.push(Meeting { first: *first.get(), second, folder: false }),
+            Entry::Vacant(free) => {
+                free.insert(second);
+            }
         }
     }
-    Ok(())
+    let mut last = None;
+    for (second, key) in paths.iter().map(AsRef::as_ref).enumerate() {
+        // Files of one folder mostly follow one another: its folders were asked about already.
+        let folder = key.rfind('\\').map(|end| &key[..end]);
+        if folder == last {
+            continue;
+        }
+        let before = met.len();
+        for (end, _) in key.match_indices('\\') {
+            if let Some(&first) = names.get(&key[..end]) {
+                met.push(Meeting { first, second, folder: true });
+            }
+        }
+        last = folder.filter(|_| met.len() == before);
+    }
+    met
 }
 
 /// The names of `AddOptions::renames` for the torrent `meta`, checked like a rename of one in the

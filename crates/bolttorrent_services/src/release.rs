@@ -90,36 +90,36 @@ pub struct Release {
     filtered: bool,
 }
 
-fn re(s: &str) -> Regex {
+pub(crate) fn re(s: &str) -> Regex {
     Regex::new(s).expect("a fixed pattern")
 }
 
 /// A letter or a figure cannot stand right before or after a mark.
-const L: &str = r"(?:^|[^\p{L}\p{N}])";
-const R: &str = r"(?:[^\p{L}\p{N}]|$)";
+pub(crate) const L: &str = r"(?:^|[^\p{L}\p{N}])";
+pub(crate) const R: &str = r"(?:[^\p{L}\p{N}]|$)";
 
-static EPISODE: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static EPISODE: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(r"(?i){L}(s(\d{{1,4}})[ ._-]?e(\d{{1,4}})(?:(?:[ ._-]{{0,2}}e|-)(\d{{1,4}}))*(?:v\d)?){R}"))
 });
-static CROSS: LazyLock<Regex> =
+pub(crate) static CROSS: LazyLock<Regex> =
     LazyLock::new(|| re(&format!(r"(?i){L}((\d{{1,2}})x(\d{{2,3}})(?:-(\d{{2,3}}))?){R}")));
-static SEASON: LazyLock<Regex> =
+pub(crate) static SEASON: LazyLock<Regex> =
     LazyLock::new(|| re(&format!(r"(?i){L}(s(\d{{2,3}})(?:\s?-\s?s?(\d{{2,3}}))?){R}")));
-static SEASON_WORD: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static SEASON_WORD: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
         r"(?i){L}((?:season|сезон)[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,3}})|(\d{{1,3}})(?:-?(?:ый|ой|й|st|nd|rd|th))?\s(?:season|сезон)){R}"
     ))
 });
-static EPISODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static EPISODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
     let what = r"(?:episodes?|сери[яиюй]|эпизоды?|выпуски?)";
     re(&format!(
         r"(?i){L}({what}[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?|(\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?(?:-?[яй])?\s{what}){R}"
     ))
 });
 /// "Name - 05 [1080p]", "Name - 05v2.mkv".
-static NUMBER: LazyLock<Regex> =
+pub(crate) static NUMBER: LazyLock<Regex> =
     LazyLock::new(|| re(r"\s[-–]\s(\d{2,4})(?:v\d)?\s*(?:[\[(]|$)"));
-static DATE: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static DATE: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
         r"{L}((?:19|20)\d\d[. _-](?:0?[1-9]|1[0-2])[. _-](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[._-](?:0?[1-9]|1[0-2])[._-](?:19|20)\d\d){R}"
     ))
@@ -209,7 +209,7 @@ fn mask_counted(text: &str) -> String {
 }
 
 /// The words of a name as two sources write it alike.
-fn words(name: &str) -> Vec<String> {
+pub(crate) fn words(name: &str) -> Vec<String> {
     let words = name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
     words.map(str::to_lowercase).collect()
 }
@@ -219,13 +219,13 @@ fn next(e: u32) -> u32 {
     (e + 1).min(9999)
 }
 
-fn number(c: &regex::Captures, i: usize) -> Option<u32> {
+pub(crate) fn number(c: &regex::Captures, i: usize) -> Option<u32> {
     c.get(i)?.as_str().parse().ok()
 }
 
 /// A name for people: dots and underscores that stand for spaces become spaces, what was left of
 /// brackets and dashes at its ends goes.
-fn tidy(name: &str) -> String {
+pub(crate) fn tidy(name: &str) -> String {
     let spaced = name.trim().contains(' ');
     let s: String = name
         .chars()
