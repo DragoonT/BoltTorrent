@@ -130,7 +130,8 @@ impl Shared {
         let carried = (req.kind == Kind::Intake)
             .then(|| req.opts.carried.take())
             .flatten();
-        let meta = match carried.as_ref().map_or(&renames, |c| &c.renames) {
+        let mut renames = renames;
+        let mut meta = match carried.as_ref().map_or(&renames, |c| &c.renames) {
             names if names.is_empty() => meta,
             names => {
                 let mut named = (*meta).clone();
@@ -138,6 +139,15 @@ impl Shared {
                 Arc::new(named)
             }
         };
+        if req.kind == Kind::Intake {
+            // Nothing of a torrent lies where the parts of others do (issue #180).
+            let off = crate::names::off_ours(&meta);
+            ensure!(off.is_empty() || carried.is_none(), "BoltTorrent keeps files of its own under a name this torrent has");
+            if !off.is_empty() {
+                crate::disk::apply_renames(Arc::make_mut(&mut meta), &off);
+                renames.extend(off);
+            }
+        }
         // The endings its unfinished files get and may have there already (issue #37).
         let meta = self.with_endings_of_new(meta, req.kind, carried.as_deref());
         // The folder of its own it gets in the chosen one, by the name asked for or the
@@ -146,7 +156,8 @@ impl Shared {
             plan.layout.unwrap_or_default(),
             &meta,
             plan.folder_name.as_deref(),
-        );
+        )
+        .map(|name| if req.kind == Kind::Intake && crate::disk::is_ours(&name) { format!("_{name}") } else { name });
         let content_in = |base: &Path| match &own_root {
             Some(name) => base.join(name),
             None => base.to_owned(),
@@ -186,7 +197,9 @@ impl Shared {
         };
         if req.kind == Kind::Intake {
             self.check_download_paths(&folder, &meta)?;
+            self.ensure_off_parts(&req.folder, &folder, &meta)?;
             if let Some(target) = &final_folder {
+                self.ensure_off_parts(target, &content_in(target), &meta)?;
                 // Where it moves when finished must not be Air's either.
                 let moved_to = content_in(target);
                 self.ensure_apart_from_air(&moved_to, &meta)?;

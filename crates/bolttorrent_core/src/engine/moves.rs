@@ -183,6 +183,9 @@ impl Shared {
             }
             self.check_seed_paths(&seed, &meta)?;
             self.check_download_paths(&new_folder, &meta)?;
+            if let Some(target) = &target {
+                self.ensure_off_parts(target, &new_folder, &meta)?;
+            }
             if seed.finished_unix.is_some() {
                 // An unplugged drive can look like an empty folder. Do not silently
                 // point a completed download at an empty destination or reuse its bits.

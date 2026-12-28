@@ -400,6 +400,18 @@ const SAYS: &[(&str, &str)] = &[
         "Не удалось сбросить сохранённые данные о кусках её прежней папки",
     ),
     (
+        "BoltTorrent keeps files of its own in {}. Choose another folder",
+        "В {} BoltTorrent хранит свои файлы. Выберите другую папку",
+    ),
+    (
+        "BoltTorrent keeps files of its own under a name its files have in {}",
+        "Имя одного из её файлов в {} BoltTorrent держит для своих файлов",
+    ),
+    (
+        "BoltTorrent keeps files of its own under a name this torrent has. Add it by hand to download it",
+        "В этой раздаче есть имя, под которым BoltTorrent хранит свои файлы. Чтобы скачать её, добавьте её вручную",
+    ),
+    (
         "{} is not a valid folder path",
         "{} — это не путь к папке",
     ),

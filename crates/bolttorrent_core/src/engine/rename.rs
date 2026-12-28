@@ -490,7 +490,13 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         let (seed, meta) = self.to_rename(hash).await?;
         let (named, own) = (named(&meta), original(&seed)?);
-        let paths = own_paths(&named, &own);
+        let mut paths = own_paths(&named, &own);
+        // One that was put out of the way of ours when it was added stays so.
+        for (index, path) in crate::names::off_ours(&own) {
+            if named.files.iter().any(|f| f.index == index && Some(&f.path) != paths.get(&index)) {
+                paths.insert(index, path);
+            }
+        }
         self.rename_all(&seed, &meta, &named, Some(&own), paths).await
     }
 

@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "names.rs"]
+mod names;
+
 const HIDDEN: &str = ".bolttorrent-parts";
 
 /// The files left out are b, as `Case` has it, and the ends of it lie among the torrent's files.

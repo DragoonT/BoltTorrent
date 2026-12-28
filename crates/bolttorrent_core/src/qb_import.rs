@@ -803,6 +803,11 @@ fn place(meta: &Metainfo, mapped: &[Option<Vec<String>>]) -> anyhow::Result<Plac
             }
         }
     }
+    // Its files stay where qBittorrent has them, so they cannot get other names as in any other download.
+    ensure!(
+        !now.iter().flat_map(|(_, _, path)| path).any(|part| crate::disk::is_ours(part)),
+        "BoltTorrent keeps files of its own under a name this torrent has. Add it by hand to download it"
+    );
     let differing = |strip: usize| -> BTreeMap<usize, Vec<String>> {
         now.iter()
             .filter(|(_, own, path)| path[strip..] != **own)

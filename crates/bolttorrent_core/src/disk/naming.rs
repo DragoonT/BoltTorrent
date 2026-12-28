@@ -222,6 +222,10 @@ pub fn validate_file_name_with(name: &str, suffix: &str) -> anyhow::Result<()> {
         !name.ends_with(['.', ' ']),
         "A name cannot end with a dot or a space"
     );
+    ensure!(
+        !is_ours(name),
+        "BoltTorrent keeps files of its own under this name. Choose another one"
+    );
     for ending in [INCOMPLETE_EXT, suffix] {
         ensure!(
             !ends_in(name, ending),
@@ -318,6 +322,36 @@ pub(crate) fn parts_beside(base: &Path) -> PathBuf {
 pub(crate) fn is_beside(folder: &Path) -> bool {
     let text = folder.to_string_lossy();
     text.rsplit(['/', '\\']).next() == Some(PARTS_FOLDER)
+}
+
+/// A name a drive may take for one of the folders BoltTorrent keeps its own small files in (`KEPT_FOLDER`,
+/// `PARTS_FOLDER`): a torrent with such a one in it could write into the parts of others, or read them. In any case, with
+/// what Windows drops at the end, the letters a Mac's drive passes over, and the short names Windows gives.
+pub(crate) fn is_ours(name: &str) -> bool {
+    let name = as_a_drive_reads(name);
+    // BOLTTO~1, and from the fifth of them on BO3F2A~1.
+    let is_short = name.split_once('~').is_some_and(|(stem, number)| {
+        let is_hashed = stem.len() == 6 && stem.starts_with("bo") && stem.bytes().skip(2).all(|b| b.is_ascii_hexdigit());
+        (stem == "boltto" || is_hashed) && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+    });
+    name == KEPT_FOLDER || name == PARTS_FOLDER || is_short
+}
+
+/// It is the name of the folder for parts beside a download, however it is written.
+pub(crate) fn is_parts_name(name: &str) -> bool {
+    as_a_drive_reads(name) == PARTS_FOLDER
+}
+
+fn as_a_drive_reads(name: &str) -> String {
+    let unseen = |c: &char| {
+        matches!(c, '\u{ad}' | '\u{34f}' | '\u{180b}'..='\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}')
+    };
+    // The long s is an s to a drive that ignores case.
+    let folded = name.chars().filter(|c| !unseen(c)).flat_map(char::to_lowercase);
+    let mut name: String = folded.map(|c| if c == 'ſ' { 's' } else { c }).collect();
+    name.truncate(name.trim_end_matches(['.', ' ']).len());
+    name
 }
 
 /// Something else has the name of the folder beside the downloads: a file, or a link, which is never followed.

@@ -38,6 +38,8 @@ items into the signed update file. -->
   needs it. This is for new downloads. Those already in your list stay as they are, and so does a folder you chose for such parts. **Settings → Downloads →
   Parts of unchosen files** has all three ways: beside the download, in a folder, or among the torrent's files as before. To tidy up the old downloads too,
   choose another way there and then **Beside the download** again.
+- A torrent can no longer have a folder or a file called `.bolttorrent` or `.bolttorrent-parts`, where BoltTorrent keeps files of its own. A new download
+  gets such a name with `_` in front. Torrents already in your list keep their names and files
 - RSS feeds and indexers can go through the SOCKS5 proxy of your downloads: **Settings → Privacy → RSS and indexers through the proxy**, or on the **VPN** page
   when a program's proxy was chosen there. It is off until you turn it on. If the proxy doesn't answer, the feed says so and nothing goes around it. An indexer on this
   computer, such as Jackett or Prowlarr, is still asked directly. Search plugins and updates go as before. In the Web API it is qBittorrent's `proxy_rss`.

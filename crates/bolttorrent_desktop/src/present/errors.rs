@@ -456,6 +456,10 @@ fn part_text(s: &str) -> Option<String> {
             "В имени не может быть управляющих символов",
         ),
         (
+            "BoltTorrent keeps files of its own under this name. Choose another one",
+            "Под таким именем BoltTorrent хранит свои файлы. Выберите другое",
+        ),
+        (
             "A name cannot end with a dot or a space",
             "Имя не может кончаться точкой или пробелом",
         ),

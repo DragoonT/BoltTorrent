@@ -529,6 +529,19 @@ impl Shared {
                 folder.display()
             );
             self.check_place(&now, &folder, &meta)?;
+            if now.kind == Kind::Intake {
+                // By the name it has already it may be ours: of a torrent from before that was looked at.
+                let is_named_so = folder.file_name() == now.folder.file_name();
+                let base = folder.parent().filter(|_| is_named_so).unwrap_or(&folder);
+                self.ensure_off_parts(base, &folder, &meta)?;
+                let before = self.metainfo(hash).ok();
+                let had = |f: &PreviewFile| before.iter().flat_map(|m| &m.files).any(|b| b.index == f.index && b.path == f.path);
+                ensure!(
+                    crate::names::off_ours(&meta).keys().all(|i| meta.files.iter().any(|f| f.index == *i && had(f))),
+                    "BoltTorrent keeps files of its own under a name its files have in {}",
+                    folder.display()
+                );
+            }
             self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
             self.file_checks.forget(hash);
             if let Some(session) = self.session(now.kind) {

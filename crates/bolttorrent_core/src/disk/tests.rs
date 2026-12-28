@@ -74,6 +74,16 @@ fn endings_of_unfinished_files_are_checked() {
 /// A name may not end in the download's own ending, and must leave room for it.
 #[test]
 fn names_leave_room_for_the_downloads_ending() {
+    for ours in [
+        ".bolttorrent", ".bolttorrent-parts", ".BoltTorrent-Parts", ".bolttorrent-parts. .", ".bolt\u{200c}torrent-parts",
+        ".bolttorrent-part\u{17f}", "BOLTTO~1", "boltto~12", "BO3F2A~1",
+    ] {
+        assert!(is_ours(ours), "{ours:?}");
+        assert!(validate_file_name(ours).is_err(), "{ours:?}");
+    }
+    for other in ["bolttorrent", ".bolttorrent-part", "_.bolttorrent-parts", ".bolttorrents", "BOLTON~1", "boltto~", "bo~1", "жжж~1", "~"] {
+        assert!(!is_ours(other), "{other:?}");
+    }
     validate_file_name_with("film.mkv", ".part").unwrap();
     assert!(validate_file_name_with("film.part", ".part").is_err());
     assert!(validate_file_name_with("film.PART", ".part").is_err());
@@ -976,4 +986,12 @@ fn a_file_with_the_wrong_case_gets_its_name() {
     assert_eq!((layout.on_disk(0), layout.on_disk(1)), (at("a"), at("x")));
     let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert!(names.iter().any(|n| n == "a"), "{names:?}");
+}
+
+/// Issue #180: the names of a torrent that are ours get a mark no other name of it has already.
+#[test]
+fn a_name_out_of_the_way_of_ours_is_free() {
+    assert!(crate::names::off_ours(&meta(&["a/b", ".bolt"])).is_empty());
+    let off = crate::names::off_ours(&meta(&[".bolttorrent/a", "_.Bolttorrent/a", "c"]));
+    assert_eq!(off, BTreeMap::from([(0, vec!["__.bolttorrent".to_owned(), "a".to_owned()])]));
 }

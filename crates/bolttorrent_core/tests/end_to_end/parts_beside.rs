@@ -107,6 +107,78 @@ async fn a_finished_download_brings_its_parts_home() {
     }
 }
 
+/// A torrent whose names are now kept for BoltTorrent itself was in the list before that: it is read and given from where it
+/// is, and moves with those names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_torrent_of_that_name_in_an_old_list_keeps_its_files() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let cfg = test_config(tmp.path());
+    let data = cfg.data_dir.clone().unwrap();
+    // Made under names as long, which are then written over: our own maker leaves such folders out.
+    let source = tmp.path().join("xbolttorrent-parts");
+    let files = [("a.bin", 40_000), ("xbolttorrent/b.bin", 50_000)];
+    for (i, (name, len)) in files.iter().enumerate() {
+        let path = source.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, noise(i as u64 + 900, *len)).unwrap();
+    }
+    let options = librqbit::CreateTorrentOptions {
+        trackers: vec![tracker.url()],
+        piece_length: Some(PIECE as u32),
+        ..Default::default()
+    };
+    let made = librqbit::create_torrent(&source, options, &librqbit::spawn_utils::BlockingSpawner::new(2)).await.unwrap();
+    let mut bytes = made.as_bytes().unwrap().to_vec();
+    for at in 0..bytes.len() - 5 {
+        if &bytes[at..at + 5] == b"xbolt" {
+            bytes[at] = b'.';
+        }
+    }
+    let hash = bolttorrent_core::qb_import::info_hash(&bytes).unwrap();
+    let torrent = data.join("torrents").join(format!("{hash}.torrent"));
+    std::fs::create_dir_all(torrent.parent().unwrap()).unwrap();
+    std::fs::write(&torrent, &bytes).unwrap();
+    let dl = tmp.path().join("dl");
+    let folder = dl.join(HIDDEN);
+    std::fs::create_dir_all(&dl).unwrap();
+    std::fs::rename(&source, &folder).unwrap();
+    std::fs::rename(folder.join("xbolttorrent"), folder.join(".bolttorrent")).unwrap();
+    let list = serde_json::json!({
+        "seeds": [{
+            "info_hash": hash, "name": HIDDEN, "total_bytes": 90_000, "folder": folder, "torrent_file": torrent,
+            "added_unix": 1_700_000_000, "uploaded_total": 5, "paused": false, "kind": "intake", "queue_pos": 0,
+            "downloaded_total": 90_000, "finished_unix": 1_700_000_100, "names": 1, "root": "own",
+        }],
+        "settings": { "intake_dht": false, "intake_lsd": false, "intake_upnp": false, "upload_limit_kib": null },
+    });
+    std::fs::write(data.join("seeds.json"), list.to_string()).unwrap();
+    let mut engine = started(&cfg).await;
+    let mut home = folder;
+    for round in 0..3 {
+        match round {
+            1 => {
+                engine.move_storage(&hash, tmp.path().join("moved")).await.unwrap();
+                home = tmp.path().join("moved").join(HIDDEN);
+            }
+            2 => {
+                engine.shutdown().await;
+                engine = started(&cfg).await;
+            }
+            _ => {}
+        }
+        seeding(&engine, &hash).await;
+        assert_eq!(names(&home), [".bolttorrent", "a.bin"], "{round}");
+        assert_eq!(std::fs::read(home.join("a.bin")).unwrap(), noise(900, 40_000));
+        assert_eq!(std::fs::read(home.join(".bolttorrent/b.bin")).unwrap(), noise(901, 50_000));
+        let mut peer = Peer::connect(&engine, &hash).await;
+        assert!((0..6).all(|p| peer.has(p)));
+        assert!(peer.ask(3, 0, PIECE).await.unwrap() == noise(901, 50_000)[3 * PIECE - 40_000..4 * PIECE - 40_000]);
+    }
+    engine.shutdown().await;
+}
+
 /// Two torrents of one folder have the hidden folder together: the one that is removed leaves the other's alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_parts_of_a_neighbour_stay() {
