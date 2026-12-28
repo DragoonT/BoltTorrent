@@ -131,10 +131,12 @@ pub struct Line<'a> {
     pub why: Option<Why>,
     /// As they were read for this name: by the mask, where that reads them.
     pub parts: Parts,
-    /// The season and the episodes, first and last, as the new name has them.
+    /// The season and the episodes, first and last, as the new name has them; the season its files are given
+    /// where the name says none.
     pub number: Option<(u32, u32, u32)>,
-    /// Another video has the same number, by its place in the list: `Disc 1/episode 1` and `Disc 2/episode 1`,
-    /// or two parts of one episode. Nothing stops for it, but a media server takes the two for one.
+    /// The new name of another video says the same episode, or one of the same, by its place in the list:
+    /// `Disc 1/episode 1` and `Disc 2/episode 1`, two parts of one episode, "E01-E02" and "E02". It is all one
+    /// how the names came about. Nothing stops for it, but a media server takes the two for one.
     pub same_number: Option<usize>,
 }
 
@@ -365,10 +367,14 @@ impl Renaming {
                 (Some(reader), written)
             }
         };
+        let words = parts::show_words(choice.show.as_deref().unwrap_or(&self.show));
+        // Whether the new name says a season.
+        let mut says_season = vec![written.has(&Field::Season); self.files.len()];
         let mut lines: Vec<Line> = self
             .files
             .iter()
-            .map(|file| {
+            .zip(&mut says_season)
+            .map(|(file, says_season)| {
                 let (folders, old) = (&file.path[..file.path.len() - 1], file.name());
                 let mut line = Line {
                     index: file.index,
@@ -392,11 +398,28 @@ impl Renaming {
                 if let Some(why) = left_out {
                     line.why = Some(why);
                 } else if let Some(typed) = choice.typed.get(&file.index) {
-                    line.new = Some(typed.trim().to_owned());
+                    let typed = typed.trim();
+                    let said = parts::read(&typed[..parts::ending_at(typed)], &words);
+                    let season = said.season.map(|(n, _)| n);
+                    *says_season = season.is_some();
+                    line.number = said.episode.map(|(first, last, _)| {
+                        let own = || choice.numbers(file.parts.season.map(|s| s.n)).0;
+                        (season.unwrap_or_else(own), first, last)
+                    });
+                    line.new = Some(typed.to_owned());
                 } else if file.follows.is_none() {
                     match self.made(file, choice, reader.as_ref(), &written, &mut line) {
                         Ok(new) => line.new = Some(new),
                         Err(why) => line.why = Some(why),
+                    }
+                    if !written.has(&Field::Episode) {
+                        line.number = None;
+                    }
+                    // The pattern may have the season in letters of its own: "S02E{episode}".
+                    if let (false, Some(number), Some(new)) = (*says_season, &mut line.number, &line.new)
+                        && let Some((n, _)) = parts::read(&new[..parts::ending_at(new)], &words).season
+                    {
+                        (number.0, *says_season) = (n, true);
                     }
                 }
                 line
@@ -423,6 +446,7 @@ impl Renaming {
             }
         }
         self.judge(&mut lines, choice);
+        self.tell_same_numbers(&mut lines, &says_season);
         Ok(lines)
     }
 
@@ -541,19 +565,6 @@ impl Renaming {
                 None => None,
             };
         }
-        let mut numbers: HashMap<(u32, u32, u32), usize> = HashMap::new();
-        for at in 0..lines.len() {
-            let Some(number) = lines[at].number.filter(|_| self.files[at].kind == Kind::Episode) else { continue };
-            match numbers.get(&number) {
-                None => {
-                    numbers.insert(number, at);
-                }
-                Some(&first) => {
-                    lines[at].same_number = Some(first);
-                    lines[first].same_number.get_or_insert(at);
-                }
-            }
-        }
         // All files of the torrent, as they will be.
         let keys: Vec<Cow<str>> = lines
             .iter()
@@ -568,6 +579,41 @@ impl Renaming {
                 let line = &mut lines[one];
                 if line.new.is_some() && line.why.is_none() {
                     line.why = Some(Why::Meets(other));
+                }
+            }
+        }
+    }
+}
+
+impl Renaming {
+    /// Marks the videos whose new names say one episode. Two names without a season may be of any two; one
+    /// without and one with it are compared by the season the file is in.
+    fn tell_same_numbers(&self, lines: &mut [Line], says_season: &[bool]) {
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        enum Said {
+            Season(u32),
+            Nothing,
+            NothingIn(u32),
+        }
+        let mut seen: HashMap<(Said, u32), usize> = HashMap::new();
+        for at in 0..lines.len() {
+            let Some((season, first, last)) = lines[at].number.filter(|_| self.files[at].kind == Kind::Episode)
+            else {
+                continue;
+            };
+            let (own, others) = match says_season[at] {
+                true => ([Said::Season(season); 2], [Said::Season(season), Said::NothingIn(season)]),
+                false => ([Said::Nothing, Said::NothingIn(season)], [Said::Nothing, Said::Season(season)]),
+            };
+            // Nobody means a thousand of them in one file.
+            for episode in first..=last.min(first.saturating_add(999)) {
+                let other = others.iter().find_map(|said| seen.get(&(*said, episode)).copied());
+                if let Some(other) = other.filter(|other| *other != at) {
+                    lines[at].same_number.get_or_insert(other);
+                    lines[other].same_number.get_or_insert(at);
+                }
+                for said in own {
+                    seen.entry((said, episode)).or_insert(at);
                 }
             }
         }

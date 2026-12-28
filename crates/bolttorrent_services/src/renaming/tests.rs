@@ -490,3 +490,37 @@ fn one_number_in_two_folders_is_said() {
     let apart = Choice { ticked: [(2, false)].into(), ..Choice::default() };
     assert_eq!(files.plan(&apart).unwrap()[0].same_number, None);
 }
+
+/// It is the new names that are compared, however they came about.
+#[test]
+fn one_number_is_said_by_what_the_new_names_say() {
+    let same = |files: &[&str], choice: &Choice| -> Vec<Option<usize>> {
+        of("Show", files).plan(choice).unwrap().iter().map(|l| l.same_number).collect()
+    };
+    let typed = |names: &[(usize, &str)], choice: Choice| Choice {
+        typed: names.iter().map(|(at, name)| (*at, (*name).to_owned())).collect(),
+        ..choice
+    };
+    let two = ["ep 1 - A.mkv", "ep 2 - B.mkv"];
+    // Typed for one, made for the other; the show under any name.
+    assert_eq!(same(&two, &typed(&[(0, "Show - S01E02 - A.mkv")], Choice::default())), [Some(1), Some(0)]);
+    assert_eq!(same(&two, &typed(&[(0, "S01E03.mkv"), (1, "Other 1x03.mkv")], Choice::default())), [Some(1), Some(0)]);
+    assert_eq!(same(&two, &typed(&[(0, "Show - S02E02 - A.mkv")], Choice::default())), [None, None]);
+    // Two episodes in one file, and one of the two beside it.
+    assert_eq!(
+        same(&["S01E01-E02 - A.mkv", "S01E02 - B.mkv", "S01E02-E03 - C.mkv", "S01E04.mkv"], &Choice::default()),
+        [Some(1), Some(0), Some(0), None]
+    );
+    // A pattern without the season: two seasons become one. With the season in letters of its own it says one.
+    let seasons = ["Season 1/ep 1.mkv", "Season 2/ep 1.mkv", "Season 2/ep 2.mkv"];
+    assert_eq!(same(&seasons, &pattern("{show} E{episode}.{ext}")), [Some(1), Some(0), None]);
+    assert_eq!(same(&seasons, &pattern("{show} S05E{episode}.{ext}")), [Some(1), Some(0), None]);
+    assert_eq!(same(&seasons, &Choice::default()), [None; 3]);
+    // One without a season beside one that has it: the folder says the rest.
+    assert_eq!(same(&seasons, &typed(&[(2, "Show E01 again.mkv")], Choice::default())), [None, Some(2), Some(1)]);
+    // No number in the new names, none to compare.
+    assert_eq!(same(&seasons, &pattern("{show} {rest}.{ext}")), [None; 3]);
+    let lines = of("Show", &two);
+    let lines = lines.plan(&typed(&[(1, "Show S03E07-E08.mkv")], Choice::default())).unwrap();
+    assert_eq!(lines[1].number, Some((3, 7, 8)));
+}
