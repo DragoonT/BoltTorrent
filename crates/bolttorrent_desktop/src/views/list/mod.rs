@@ -528,9 +528,9 @@ impl ListView {
                         s.select_all(window, cx);
                     });
                 }
+                UiEvent::NamesChanged(_) => {}
                 // The details panel's "More" button: the row's own menu, at the button. A
                 // press on the button while its menu is open only closes the menu.
-                UiEvent::NamesChanged(_) => {}
                 UiEvent::RowMenu(hash, at) => {
                     if popup::shut_by(at, window, cx) {
                         continue;
@@ -1201,10 +1201,8 @@ impl ListView {
             entries = menu::with_details_shown(entries);
         }
         let other_names = m.has_other_names(&hash);
-        if other_names {
-            entries = menu::with_other_names(entries);
-        }
-        let lines = menu_lines(entries, t, &cx.entity());
+        let many = actions::targets(m, Some(&hash)).len() > 1;
+        let lines = menu_lines(entries, t, many, other_names, &cx.entity());
         self.menu_of = Some(hash.clone());
         let view = cx.entity().downgrade();
         let closed = move |_: &mut Window, cx: &mut App| {
@@ -1833,7 +1831,13 @@ fn chip_list(scope: Option<Kind>, current: Filter, all: &[&Torrent]) -> Vec<(Fil
 
 /// The entries of a torrent's menu as lines of the window's (`views::popup`); its lists open beside
 /// it. The hash stays with them: the menu does what it says to the torrent it was opened for.
-fn menu_lines(entries: Vec<Entry>, t: &Torrent, view: &Entity<ListView>) -> Vec<popup::Line> {
+fn menu_lines(
+    entries: Vec<Entry>,
+    t: &Torrent,
+    many: bool,
+    other_names: bool,
+    view: &Entity<ListView>,
+) -> Vec<popup::Line> {
     let mut out = Vec::new();
     for e in entries {
         let it = match e {
@@ -1850,7 +1854,10 @@ fn menu_lines(entries: Vec<Entry>, t: &Torrent, view: &Entity<ListView>) -> Vec<
         let Pick::Row(act) = it.pick else { continue };
         let (id, g) = (format!("menu-{act:?}"), it.glyph.unwrap_or(glyph::MORE));
         let mut line = match menu::submenu(t, act) {
-            Some(list) => popup::list(id, g, it.label, menu_lines(list, t, view)),
+            Some(list) => {
+                let list = menu::with_names(list, many, other_names);
+                popup::list(id, g, it.label, menu_lines(list, t, many, other_names, view))
+            }
             None => {
                 let (view, hash) = (view.downgrade(), t.info_hash.clone());
                 popup::act(id, g, it.label, move |_, cx| {

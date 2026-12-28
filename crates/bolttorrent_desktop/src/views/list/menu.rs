@@ -331,6 +331,9 @@ fn more_menu(t: &Torrent) -> Vec<Entry> {
             RowAct::MarkComplete,
         )));
     }
+    if rename_files::can(t) {
+        items.push(Entry::Item(row(rename_files::label(), glyph::RENAME_FILES, RowAct::RenameFiles)));
+    }
     items.extend([
         hinted(
             L("Announce now", "Обновить трекеры"),
@@ -573,10 +576,14 @@ pub fn with_details_shown(mut menu: Vec<Entry>) -> Vec<Entry> {
     menu
 }
 
-/// The menu of a torrent whose files have other names than it gives them: they can have the former ones back.
-pub fn with_other_names(mut menu: Vec<Entry>) -> Vec<Entry> {
+/// "More ›" where `many` torrents are meant: no two have one season, so their files are not renamed together. And of one whose
+/// files have `other_names` than it gives them: they can have the former ones back.
+pub fn with_names(mut menu: Vec<Entry>, many: bool, other_names: bool) -> Vec<Entry> {
     let at = menu.iter().position(|e| matches!(e, Entry::Item(i) if i.pick == Pick::Row(RowAct::RenameFiles)));
-    if let Some(at) = at {
+    let Some(at) = at else { return menu };
+    if many {
+        menu.remove(at);
+    } else if other_names {
         menu.insert(
             at + 1,
             Entry::Item(row(rename_files::back_label(), glyph::FORMER_NAMES, RowAct::FormerNames)),
@@ -660,9 +667,6 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             "F2",
         ),
     ]);
-    if rename_files::can(t) {
-        items.push(Entry::Item(row(rename_files::label(), glyph::RENAME_FILES, RowAct::RenameFiles)));
-    }
     // A download's files are moved; Air's are seeded where they are, so its menu points it at
     // another folder in that place. A download has that once in a while, under "More".
     items.push(if kind == Kind::Intake {
@@ -1065,7 +1069,7 @@ mod tests {
         t.sequential = true;
         let more = submenu(&t, RowAct::MoreMenu).unwrap();
         assert_eq!(
-            labels(&more)[7..],
+            labels(&more)[8..],
             [
                 "—",
                 "Download in sequential order",

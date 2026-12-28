@@ -957,9 +957,6 @@ impl ClassicView {
             entries = menu::with_details_shown(entries);
         }
         let other_names = m.has_other_names(&hash);
-        if other_names {
-            entries = menu::with_other_names(entries);
-        }
         let targets = row_actions::targets(m, Some(&hash));
         // Here a category, a tag and a limit are one press each; the line with all of them
         // goes to the head of «Ещё ›».
@@ -975,7 +972,8 @@ impl ClassicView {
             [RowAct::QueueMenu, RowAct::CopyMenu, RowAct::MoreMenu]
                 .into_iter()
                 .filter_map(|act| {
-                    let mut list = menu::submenu(&t, act)?;
+                    let list = menu::submenu(&t, act)?;
+                    let mut list = menu::with_names(list, targets.len() > 1, other_names);
                     if act == RowAct::MoreMenu {
                         let all = entries.iter().find(|e| edit(e)).cloned();
                         list.splice(0..0, all.into_iter().chain([Entry::Sep]));
