@@ -114,8 +114,8 @@ def main() -> int:
 
     try:
         size = int(engine("image", "inspect", a.image, "--format", "{{.Size}}"))
-        # The same program is a tenth larger for ARM.
-        most = 100e6 if platform.machine() == "aarch64" else 90e6
+        # 90.2 MB in 2.9.2, a tenth more for ARM. It is here to find a sudden jump.
+        most = 105e6 if platform.machine() == "aarch64" else 95e6
         check(size < most, f"the image takes {size / 1e6:.1f} MB")
 
         # ---- as docker/compose.yaml starts it, with new volumes
