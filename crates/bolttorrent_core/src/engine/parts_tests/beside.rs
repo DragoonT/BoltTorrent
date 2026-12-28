@@ -153,6 +153,62 @@ async fn a_move_takes_the_parts_along() {
     }
 }
 
+/// Issue #178: every file is left out while the parts of one lie beside. They stay, go along when it is moved, over a start
+/// too, and are there when files are chosen again; b comes out of them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parts_outlast_a_time_without_files() {
+    for with_b in [false, true] {
+        let mut case = new_download().await;
+        case.put_beside().await;
+        let (old, hash) = (case.folder.clone(), case.w.hash.clone());
+        case.w.engine().set_only_files(&hash, vec![]).await.unwrap();
+        for _ in 0..2 {
+            case.sh().parts_round().await;
+        }
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        let to = case.goes_to();
+        case.w.engine().move_storage(&hash, to.clone()).await.unwrap();
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        assert!(!old.exists() && case.told() == Some(case.folder.clone()));
+        case.w.close().await;
+        case.w.open().await;
+        case.sh().parts_round().await;
+        assert!(case.sh().parts.due.lock().is_empty(), "nothing waits for it");
+        assert_eq!(tree(&to.join("Pack")), ["a.bin", "c.bin"]);
+
+        let files = if with_b { vec![0, 1, 2] } else { vec![0, 2] };
+        case.w.engine().set_only_files(&hash, files).await.unwrap();
+        assert_eq!(case.w.have().await, HAVE, "nothing was lost");
+        if with_b {
+            let b = fs::read(to.join("Pack").join("b.bin")).unwrap();
+            assert_eq!([&b[..HEAD], &b[40_000 - TAIL..]].concat(), case.ends());
+            assert!(!case.folder.exists());
+        } else {
+            case.whole().await;
+        }
+        case.w.close().await;
+    }
+}
+
+/// Removed while none of its files is chosen, with its files or without: the hidden folder goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removed_without_files_its_parts_go() {
+    for with_files in [false, true] {
+        let mut case = new_download().await;
+        case.put_beside().await;
+        case.w.engine().set_only_files(&case.w.hash, vec![]).await.unwrap();
+        case.w.engine().remove(&case.w.hash, with_files).await.unwrap();
+        for _ in 0..400 {
+            if !case.folder.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(!case.folder.exists() && case.w.home().exists() != with_files);
+        case.w.close().await;
+    }
+}
+
 /// Issue #181: the list of disk jobs says where the parts really go, in a move and in a round by itself.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_job_names_the_place_beside() {
