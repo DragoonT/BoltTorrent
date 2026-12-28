@@ -322,3 +322,15 @@ fn the_switch_on_and_off_names_nothing(cx: &mut TestAppContext) {
     assert!(w.read(|m| m.dialogs.rename_files.is_some()), "there is nothing to rename");
     assert_eq!(disk(&r.home), before);
 }
+
+/// The example of a program is its largest file, not the note beside it.
+#[gpui_kit::test]
+fn the_example_is_the_largest_file(cx: &mut TestAppContext) {
+    // `real` makes each file larger than the one before.
+    let r = real("largest", "Editor", &["readme.txt", "setup.exe"]);
+    let mut w = window(cx, &r);
+    ask(&mut w, &r.hash);
+    w.click_on("rf-example");
+    let b = w.box_in_focus().unwrap();
+    assert_eq!(b.value(&mut w.cx), "setup");
+}

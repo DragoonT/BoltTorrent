@@ -307,10 +307,10 @@ impl RenameFilesView {
     fn first_example(&mut self, cx: &mut Context<Self>) {
         let Some(job) = &mut self.job else { return };
         let Some(r) = job.reading.clone() else { return };
-        // Of a program or an image of a disc, not the note beside it.
-        let largest = r.extra.iter().max_by_key(|at| r.files[**at].length).filter(|_| r.main.is_empty());
-        if let Some(first) = pool(&r, &job.want, &job.out).first().or(largest).or(r.main.first()) {
-            job.example = *first;
+        let foremost = r.foremost().filter(|_| r.no_episodes);
+        let read = || pool(&r, &job.want, &job.out).first().or(r.main.first()).copied();
+        if let Some(first) = foremost.or_else(read) {
+            job.example = first;
         }
         job.sync = true;
         cx.notify();

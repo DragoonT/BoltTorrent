@@ -116,6 +116,17 @@ impl Reading {
         Self { files, main, extra, no_episodes, place, name, suffix, reader }
     }
 
+    /// The file the example shows where there are no episodes: the largest of those most alike, and not the note beside a
+    /// program or the clip beside an album. Of tracks the first.
+    pub fn foremost(&self) -> Option<usize> {
+        if self.main.is_empty() {
+            return self.extra.iter().copied().max_by_key(|at| self.files[*at].length);
+        }
+        let alike = |at: usize| self.main.iter().filter(|i| self.files[**i].ending().eq_ignore_ascii_case(self.files[at].ending())).count();
+        let most = self.main.iter().map(|at| alike(*at)).max()?;
+        self.main.iter().copied().find(|at| alike(*at) == most)
+    }
+
     /// The files names are for: all of them where there is no episode or track among them.
     pub fn named(&self) -> &[usize] {
         if self.main.is_empty() { &self.extra } else { &self.main }

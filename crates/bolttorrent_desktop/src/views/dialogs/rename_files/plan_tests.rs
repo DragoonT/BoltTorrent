@@ -291,6 +291,9 @@ fn where_there_are_no_episodes_it_is_said_once() {
     // A series whose numbers are missing is asked about.
     assert!(!reading(&["Alien.mkv", "Brazil.mkv"]).no_episodes && !reading(&SEASON).no_episodes);
 
+    // The example is one of the tracks and not the clip, whose folder comes first.
+    assert_eq!(reading(&["Bonus/Making of.mkv", "01 - Intro.flac", "02 - Song.flac"]).foremost(), Some(1));
+
     // One corrected name teaches the other tracks, and stays alone where it tells nothing.
     let r = reading(&album);
     let out = work(&r, &Want { example: Some((0, "Band - 01 - Intro.flac".into())), ..Want::default() });
