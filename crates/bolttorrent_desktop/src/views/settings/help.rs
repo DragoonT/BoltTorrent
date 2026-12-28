@@ -42,6 +42,7 @@ pub enum Term {
     Reach,
     Anonymous,
     Proxy,
+    FeedsProxy,
     SystemProxy,
     Blocklist,
     Cidr,
@@ -516,6 +517,18 @@ pub fn help(t: Term) -> Help {
             )),
             None,
         ),
+        FeedsProxy => h(
+            L("RSS and indexers through the proxy", "RSS и\u{a0}индексаторы через прокси"),
+            L(
+                "Without it your provider sees which sites the feeds and the search ask, though the torrents go through a proxy. If the proxy doesn't answer, the feed or the search says so, and nothing goes around it.",
+                "Без этого провайдер видит, к\u{a0}каким сайтам обращаются ленты и\u{a0}поиск, хотя торренты идут через прокси. Если прокси не отвечает, лента или поиск так и\u{a0}скажут, а\u{a0}в\u{a0}обход ничего не уйдёт.",
+            ),
+            None,
+            Some(L(
+                "Search plugins are programs of their own and go as usual, and so do updates. Jackett or Prowlarr on this computer is asked directly.",
+                "Плагины поиска — отдельные программы, они идут как обычно, и\u{a0}обновления тоже. Jackett или Prowlarr на этом компьютере опрашивается напрямую.",
+            )),
+        ),
         SystemProxy => h(
             L("System proxy", "Системный прокси"),
             L(
@@ -955,7 +968,7 @@ mod tests {
         let all = [
             Peer, Seed, Piece, Availability, Slot, Requests, Slow, Rotation, Ratio, Miles, SeedTime, SuperSeed, Tracker, Tiers, Announce,
             AnnounceAddr, Dht, Pex, DhtNodes, Lsd, Utp, LanPeers, Overhead, Port, Upnp,
-            Encryption, Adapter, Networks, Reach, Anonymous, Proxy, SystemProxy, Blocklist, Cidr,
+            Encryption, Adapter, Networks, Reach, Anonymous, Proxy, FeedsProxy, SystemProxy, Blocklist, Cidr,
             Prealloc, QbExt, Watch, Torznab, Jackett, ApiKey, Plugins, RssRules, Repack, EpisodeFilter,
             WebUi, HttpApi, Https, DynDns, Csrf, Clickjacking, HostHeader, ReverseProxy, Magnet,
             Metadata, Tmm, Layout, Masks, Motw, I2p, Sam, Tunnels, I2pMixed, Smtp, Tls, Quiet,

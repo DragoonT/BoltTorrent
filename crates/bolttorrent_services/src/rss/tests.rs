@@ -599,6 +599,67 @@ async fn many_feeds_of_one_site_are_read_two_at_a_time() {
     assert!(state.rss.under_way.lock().is_empty());
 }
 
+/// Issue #175: feeds and indexers through the downloads' SOCKS5 proxy, a real one, when that is asked for:
+/// never around it, and never for a program of this computer. The far name is one that nobody can look
+/// up (`.invalid`), so only the proxy finds the server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn feeds_go_through_the_proxy_only_when_told() {
+    use crate::testserver::{Reply, free_port, offline_state, serve, socks};
+    let body = "<rss><channel><item><title>a</title><link>magnet:?xt=urn:btih:0a</link></item></channel></rss>";
+    let site = serve(move |_| Reply::ok(body)).await;
+    let (at, asked) = socks(&site).await;
+    let dir = tempfile::tempdir().unwrap();
+    let state = offline_state(dir.path());
+    let services = crate::Services { state: state.clone() };
+    let options = |proxy: Option<String>| bolttorrent_core::EngineOptions { intake_proxy: proxy, ..Default::default() };
+    let switch = async |on: bool| {
+        let mut net = state.engine.net_extras().settings;
+        net.feeds_by_proxy = on;
+        state.engine.set_net_extras(net).await.unwrap();
+    };
+    let look = async |url: &str| services.rss_look(url).await.map(|items| items.len()).map_err(|e| format!("{e:#}"));
+    let far = "http://feeds.invalid/rss";
+
+    // As it always was: the proxy is the torrents' alone.
+    state.engine.set_engine_options(options(Some(format!("socks5h://{at}")))).await.unwrap();
+    assert!(look(far).await.is_err());
+    assert!(asked.lock().is_empty());
+
+    switch(true).await;
+    assert_eq!(look(far).await, Ok(1));
+    assert_eq!(*asked.lock(), ["feeds.invalid"], "the proxy looks the name up");
+    // Jackett or Prowlarr on this computer.
+    assert_eq!(look(&format!("{site}/rss")).await, Ok(1));
+    assert_eq!(look(&format!("{}/rss", site.replace("127.0.0.1", "localhost"))).await, Ok(1));
+    assert_eq!(asked.lock().len(), 1);
+    // An indexer goes the same way; updates, search plugins and DynDNS do not.
+    let url = "http://indexer.invalid/api".to_owned();
+    let indexer = crate::Indexer { name: "Far".into(), url, api_key: String::new(), enabled: true };
+    services.set_indexers(vec![indexer]).unwrap();
+    services.search("a", None).await.unwrap();
+    assert_eq!(asked.lock().last().unwrap(), "indexer.invalid");
+    assert_eq!(state.engine.app_http_route(), bolttorrent_core::HttpRoute::Direct);
+
+    // Dead: it says so, and a server that could be reached without it hears nothing.
+    let heard = asked.lock().len();
+    state.engine.set_engine_options(options(Some(format!("socks5h://127.0.0.1:{}", free_port())))).await.unwrap();
+    let why = look(far).await.unwrap_err();
+    assert!(why.starts_with("the SOCKS5 proxy does not answer"), "{why}");
+    assert_eq!(asked.lock().len(), heard);
+
+    // The proxy that was chosen on the VPN page, without one in the settings.
+    state.engine.set_engine_options(options(None)).await.unwrap();
+    assert!(look(far).await.unwrap_err().starts_with("could not connect"), "without a proxy they go straight");
+    let way = state.vpns.add_proxy(&at.to_string()).await.unwrap();
+    state.engine.set_intake_adapter(Some(way)).await.unwrap();
+    assert_eq!(look(far).await, Ok(1));
+    assert_eq!(asked.lock().last().unwrap(), "feeds.invalid");
+    switch(false).await;
+    let heard = asked.lock().len();
+    assert!(look(far).await.is_err());
+    assert_eq!(asked.lock().len(), heard);
+}
+
 /// A server that wants to be left alone for an hour is, also by the quick tries and after a restart.
 #[tokio::test]
 async fn a_feed_waits_as_long_as_its_server_says() {

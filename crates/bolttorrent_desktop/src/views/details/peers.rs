@@ -5,11 +5,56 @@ use std::{
     net::{IpAddr, SocketAddr},
 };
 
-use gpui_kit::{AnyElement, Context, Div, Window};
+use gpui_kit::{
+    AnyElement, App, Context, Div, Focusable as _, InteractiveElement as _, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window,
+};
 
-use crate::{api::PeerDetail, format::duration, i18n::Lf, views::list::viewport::{Lines, line_key}};
+use crate::{
+    api::PeerDetail,
+    format::duration,
+    i18n::{L, Lf},
+    theme::Palette,
+    views::list::viewport::{Lines, line_key},
+};
 
-use super::DetailsView;
+use super::{DetailsView, peers_picked::Peers, pick_list::PickList as _, ui};
+
+/// Fewer than these are read faster than a word is typed.
+const FIND_FROM: usize = 10;
+
+/// The letters a peer's flags are written with (`peer_extra::flags_legend`).
+const FLAGS: &str = "DdUuK?IEHXLP";
+
+/// What is looked for among the peers (issue #175): every word has to be in the address, the host's
+/// name or the client, or be the country. A letter alone is a flag, as the table writes them.
+#[derive(Default)]
+pub struct Ask(Vec<String>);
+
+impl Ask {
+    pub fn of(text: &str) -> Self {
+        let word = |w: &str| if FLAGS.contains(w) { w.to_owned() } else { w.to_lowercase() };
+        Self(text.split_whitespace().map(word).collect())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn finds(&self, x: &PeerDetail) -> bool {
+        let has = |text: Option<&str>, word: &str| text.is_some_and(|t| t.to_lowercase().contains(word));
+        self.0.iter().all(|word| {
+            if word.chars().count() == 1 && FLAGS.contains(word.as_str()) {
+                return x.flags.split(' ').any(|flag| flag == word);
+            }
+            has(Some(&x.addr), word)
+                || has(x.host.as_deref(), word)
+                || has(x.client.as_deref(), word)
+                || x.country.as_ref().is_some_and(|c| c.eq_ignore_ascii_case(word))
+        })
+    }
+}
+
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerSort {
@@ -66,7 +111,12 @@ impl Place {
 
 /// The peers in the table's order: the chosen column, biggest first for numbers; `back` turns
 /// it round. A value the peer has not told is last either way.
-pub fn sorted(rows: &[PeerDetail], key: PeerSort, back: bool, all: bool) -> Vec<&PeerDetail> {
+pub fn sorted<'a>(
+    rows: impl IntoIterator<Item = &'a PeerDetail>,
+    key: PeerSort,
+    back: bool,
+    all: bool,
+) -> Vec<&'a PeerDetail> {
     fn order<T>(
         a: &Option<T>,
         b: &Option<T>,
@@ -79,7 +129,7 @@ pub fn sorted(rows: &[PeerDetail], key: PeerSort, back: bool, all: bool) -> Vec<
             (a, b) => b.is_some().cmp(&a.is_some()),
         }
     }
-    let shown = rows.iter().filter(|p| all || p.state == "live");
+    let shown = rows.into_iter().filter(|p| all || p.state == "live");
     let text = |p: &PeerDetail| -> Option<String> {
         match key {
             PeerSort::Client => Some(p.client.as_deref().unwrap_or("").to_lowercase()),
@@ -139,6 +189,65 @@ impl DetailsView {
         self.peer_back = on && !self.peer_back;
         self.peer_sort = key;
         cx.notify();
+    }
+
+    /// What the Peers tab looks for now.
+    pub(super) fn peers_ask(&self, cx: &App) -> Ask {
+        self.inputs.as_ref().map(|i| Ask::of(&i.peers_q.read(cx).value())).unwrap_or_default()
+    }
+
+    /// The box to find a peer with; None where there are few and nothing is typed. Draw it before the
+    /// peers are read: another torrent's begins empty.
+    pub(super) fn peers_find(&mut self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.ensure_inputs(window, cx);
+        let q = self.inputs.as_ref()?.peers_q.clone();
+        if std::mem::take(&mut self.clear_peers_q) {
+            q.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+        }
+        let focused = q.focus_handle(cx).is_focused(window);
+        let known = self.peers.as_ref().map_or(0, Vec::len);
+        let shows = focused || known >= FIND_FROM || !q.read(cx).value().is_empty();
+        shows.then(|| {
+            ui::input(&q, focused, p)
+                .id("peers-find")
+                .debug_selector(|| "peers-find".into())
+                .tooltip(ui::tip(L(
+                    "By address, client or country. A letter alone is a flag: D finds those we download from",
+                    "По адресу, клиенту или стране. Одна буква значит флаг: D найдёт тех, у кого мы качаем",
+                )))
+                // Esc is about what is typed here, not about the picked lines; then the list has the keys.
+                .on_action(cx.listener(move |this, _: &crate::app::CloseTop, window, cx| {
+                    if q.read(cx).value().is_empty() {
+                        window.focus(&this.peers_focus, cx);
+                    } else {
+                        q.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                    }
+                    cx.notify();
+                }))
+        })
+    }
+
+    /// A picked peer that is out of sight now is let go of: what is done next is done to those one sees.
+    pub(super) fn let_go_of_hidden_peers(&mut self, cx: &mut Context<Self>) {
+        if !self.extra.peers.lines.is_empty() {
+            let order = Peers::order(self, cx);
+            self.extra.peers.keep(&order);
+        }
+    }
+
+    /// Nobody in the list is what was asked for; of those left out of it, how many are.
+    pub(super) fn nobody_found(&self, ask: &Ask, p: &Palette, cx: &App) -> Div {
+        let q = self.inputs.as_ref().map(|i| i.peers_q.read(cx).value().trim().to_owned()).unwrap_or_default();
+        let more = self.peers.iter().flatten().filter(|x| ask.finds(x)).count();
+        let text = if more == 0 {
+            Lf!("No peer matches “{q}”.", "Пиров по запросу «{q}» нет.")
+        } else {
+            Lf!(
+                "Nobody connected matches “{q}”. Among all known peers: {more}.",
+                "На связи по запросу «{q}» никого нет. Среди всех известных: {more}.",
+            )
+        };
+        ui::note(text, p).mt_0().debug_selector(|| "peers-nobody".into())
     }
 
     /// The rows of a peer table that are in sight, with the room of the others.
@@ -236,6 +345,45 @@ mod tests {
             assert_eq!(back(key), ["1.1.1.1:1", "2.2.2.2:2", "3.3.3.3:3"]);
         }
         assert_eq!(back(PeerSort::Addr)[0], "3.3.3.3:3");
+    }
+
+    #[test]
+    fn a_peer_is_found_by_what_the_table_says_of_it() {
+        let mut a = peer("93.184.216.34:51413", "live", 0);
+        a.client = Some("qBittorrent 5.1.2".into());
+        a.country = Some("DE".into());
+        a.flags = "D U E".into();
+        let mut b = peer("[2001:db8::9]:6881", "live", 0);
+        b.client = Some("Deluge 2.1.1".into());
+        b.host = Some("host-7.example.net".into());
+        b.country = Some("SE".into());
+        b.flags = "d K".into();
+        let rows = [a, b];
+        let found = |q: &str| -> Vec<usize> {
+            let ask = Ask::of(q);
+            (0..2).filter(|i| ask.finds(&rows[*i])).collect()
+        };
+        for (q, of) in [
+            ("", vec![0, 1]),
+            ("  ", vec![0, 1]),
+            ("184.216", vec![0]),
+            ("51413", vec![0]),
+            ("2001:DB8", vec![1]),
+            ("EXAMPLE", vec![1]),
+            ("QBitTorrent", vec![0]),
+            ("se", vec![1]),
+            // The country, and the beginning of a client's name.
+            ("de", vec![0, 1]),
+            ("D", vec![0]),
+            ("d", vec![1]),
+            ("K", vec![1]),
+            ("X", vec![]),
+            ("de qbit E", vec![0]),
+            ("de qbit K", vec![]),
+        ] {
+            assert_eq!(found(q), of, "{q:?}");
+        }
+        assert!(Ask::of(" ").is_empty() && !Ask::of("x").is_empty());
     }
 
     #[test]

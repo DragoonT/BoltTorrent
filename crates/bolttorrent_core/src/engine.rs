@@ -28,7 +28,6 @@ use std::{
 use anyhow::{Context, anyhow, bail, ensure};
 use bytes::Bytes;
 use futures::future::BoxFuture;
-pub use librqbit::FileStream;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, CreateTorrentProgress, DhtSessionConfig,
     Id20, IpRanges, Magnet, ManagedTorrent, ManagedTorrentState, Session, SessionOptions,
@@ -132,8 +131,10 @@ mod carry;
 mod batch;
 
 // What a torrent has.
-/// Its .torrent file, its magnet link, its files as streams.
+/// Its .torrent file and its magnet link.
 mod info;
+/// What a player reads of a torrent, and a download started for it.
+mod play;
 /// Its files, and which of them a download fetches.
 mod file_list;
 /// Its trackers.
@@ -204,6 +205,7 @@ pub use batch::{Batch, TorrentMeta};
 pub use program_values::ProgramValues;
 mod parts;
 pub use paths::InUse;
+pub use play::FileStream;
 pub use drop_files::{DeletedFiles, FileDeletion};
 pub use trust::{CompleteFile, CompleteReport};
 pub(crate) use journal_api::tell_event;

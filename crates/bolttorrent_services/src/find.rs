@@ -196,7 +196,7 @@ impl crate::Services {
         let (id, job) = st.plugins.open_job(waiting, plugins.errors());
 
         for ix in indexers {
-            let (http, query, job2) = (st.http(), query.to_owned(), job.clone());
+            let (http, query, job2) = (st.feeds_http(), query.to_owned(), job.clone());
             let cat = torznab.map(str::to_owned);
             let name = ix.name.clone();
             let task = tokio::spawn(async move {
@@ -207,7 +207,7 @@ impl crate::Services {
         }
         plugins.ask(&job, cat, query);
         if archive_too {
-            let (http, query, site, job2) = (st.http(), query.to_owned(), site.to_owned(), job.clone());
+            let (http, query, site, job2) = (st.feeds_http(), query.to_owned(), site.to_owned(), job.clone());
             let task = tokio::spawn(async move {
                 let res = archive(&http, &site, &query, cat).await;
                 job2.lock().answered(ARCHIVE, res);

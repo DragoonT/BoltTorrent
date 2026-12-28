@@ -115,3 +115,36 @@ pub async fn serve_heads(handler: impl Fn(&str) -> Reply + Send + Sync + 'static
     });
     base
 }
+
+/// A SOCKS5 proxy on 127.0.0.1 that leads everybody to `site`, whatever name was asked for. Its
+/// address, and the names it was asked for so far.
+pub async fn socks(site: &str) -> (std::net::SocketAddr, Arc<parking_lot::Mutex<Vec<String>>>) {
+    let site = site.trim_start_matches("http://").trim_end_matches('/').to_owned();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap();
+    let asked = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let names = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            let (site, names) = (site.clone(), names.clone());
+            tokio::spawn(async move {
+                let mut hello = [0; 2];
+                s.read_exact(&mut hello).await?;
+                s.read_exact(&mut vec![0; hello[1].into()]).await?;
+                s.write_all(&[5, 0]).await?;
+                // Version, connect, nothing, a name and its length: socks5h sends no address.
+                let mut ask = [0; 5];
+                s.read_exact(&mut ask).await?;
+                assert_eq!(ask[..4], [5, 1, 0, 3], "the proxy looks the name up");
+                let mut name = vec![0; ask[4].into()];
+                s.read_exact(&mut name).await?;
+                s.read_u16().await?;
+                names.lock().push(String::from_utf8_lossy(&name).into_owned());
+                let mut to = tokio::net::TcpStream::connect(site).await?;
+                s.write_all(&[5, 0, 0, 1, 127, 0, 0, 1, 0, 0]).await?;
+                tokio::io::copy_bidirectional(&mut s, &mut to).await
+            });
+        }
+    });
+    (at, asked)
+}

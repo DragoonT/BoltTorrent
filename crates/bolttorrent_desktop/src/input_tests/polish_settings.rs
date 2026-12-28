@@ -379,6 +379,23 @@ fn a_proxy_says_once_what_it_turns_off(cx: &mut TestAppContext) {
     w.frames(4);
     assert_eq!(w.read(|m| m.dialogs.settings_section), SettingsSection::Privacy);
     assert!(w.drawn("set-proxy"));
+    // Issue #175: with a proxy, the feeds can go through it.
+    let by_proxy = |w: &mut Win| {
+        w.read(|m| futures::executor::block_on(m.backend().network().net_extras())).unwrap().settings.feeds_by_proxy
+    };
+    w.scroll_to("set-net-feeds");
+    assert!(!by_proxy(&mut w), "off until somebody turns it on");
+    w.click_at("set-net-feeds");
+    w.tick_until("the engine has it", by_proxy);
+}
+
+/// Without a proxy there is nothing to send the feeds through.
+#[gpui_kit::test]
+fn the_feeds_switch_stands_only_beside_a_proxy(cx: &mut TestAppContext) {
+    let mut w = open_with(cx, Look::Tablo, Scenario::Plain, Prefs::default(), StartOptions::default());
+    w.section(SettingsSection::Privacy);
+    w.tick_until("the page", |w| w.drawn("set-net-sysproxy"));
+    assert!(!w.drawn("set-net-feeds"));
 }
 
 /// «Сначала самые редкие» without a limit: the button puts the caret where the number goes.

@@ -99,11 +99,24 @@ impl Engine {
         }
     }
 
-    /// The way of BoltTorrent's own web requests (feeds, indexers, search plugins, updates,
-    /// DynDNS): straight out, or through the environment's proxies with "Use the system proxy".
+    /// The way of BoltTorrent's own web requests (search plugins, updates, DynDNS): straight out, or through the environment's proxies with "Use the system proxy".
     /// Read at each request, so a change needs no restart.
     pub fn app_http_route(&self) -> HttpRoute {
         self.shared.app_http_route()
+    }
+
+    /// The way of feeds and indexers: as `app_http_route`, or with "RSS and indexers through the
+    /// proxy" through the SOCKS5 proxy of the downloads: the settings' one, else the one of the VPN
+    /// they go through (`vpn`, which the engine does not know as a proxy). A proxy that is dead stays
+    /// their way: they fail, they never go around it.
+    pub fn feeds_http_route(&self, vpn: impl FnOnce(&str) -> Option<String>) -> HttpRoute {
+        let (by_proxy, system, proxy, adapter) = {
+            let store = self.shared.store.lock();
+            let s = &store.settings;
+            (s.net.feeds_by_proxy, s.net.system_proxy, s.intake_proxy.clone(), s.intake_adapter.clone())
+        };
+        let own = if by_proxy { proxy.or_else(|| vpn(&adapter?)) } else { None };
+        http_route(HttpUser::Feeds, system, own.as_deref(), &EnvProxy::from_process())
     }
 
     /// Saves the extras. What Intake's session is built with restarts it (downloads go on
@@ -252,7 +265,7 @@ impl Shared {
         let own = settings.intake_proxy.as_deref();
         opts.env_proxy = match http_route(user, net.system_proxy, own, &EnvProxy::from_process()) {
             HttpRoute::Env(env) => Some(env),
-            HttpRoute::Direct | HttpRoute::Own(_) => None,
+            HttpRoute::Direct | HttpRoute::Own(_) | HttpRoute::OwnOutside(_) => None,
         };
         // Reported to trackers and the DHT only (libtorrent's `announce_port`); UPnP, NAT-PMP
         // and local discovery keep the port Intake really listens on.

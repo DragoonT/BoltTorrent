@@ -226,7 +226,7 @@ impl Engine {
         self.run(|sh| async move {
             match sh.link_to_a_file(req.kind, &req.source).await? {
                 Some(looked) => sh.add_direct(req, looked).await,
-                None => Ok(sh.add_request(req).await?.0),
+                None => Ok(sh.add_request(req).await?.hash),
             }
         })
     }

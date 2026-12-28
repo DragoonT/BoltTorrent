@@ -506,7 +506,8 @@ fn on_text(
 }
 
 /// A plain client on the regular network for feeds, indexers and nothing of Air's, going `way`
-/// (`route`): straight out, or through the environment's proxies with "Use the system proxy".
+/// (`route`): straight out, through the environment's proxies with "Use the system proxy", or through
+/// the SOCKS5 proxy of the downloads. One made for that proxy never goes without it.
 pub fn client(way: &HttpRoute) -> reqwest::Client {
     let builder = reqwest::Client::builder()
         .user_agent(bolttorrent_core::identity::NAME)
@@ -514,7 +515,16 @@ pub fn client(way: &HttpRoute) -> reqwest::Client {
         .timeout(Duration::from_secs(45));
     way.apply(builder)
         .and_then(|b| Ok(b.build()?))
-        .unwrap_or_else(|_| straight())
+        .unwrap_or_else(|_| match way {
+            HttpRoute::Own(_) | HttpRoute::OwnOutside(_) => nowhere(),
+            HttpRoute::Direct | HttpRoute::Env(_) => straight(),
+        })
+}
+
+/// For a proxy that is no address: nothing gets out.
+fn nowhere() -> reqwest::Client {
+    let proxy = reqwest::Proxy::all(crate::route::NOWHERE).expect("a fixed address");
+    reqwest::Client::builder().no_proxy().proxy(proxy).build().expect("a plain client")
 }
 
 /// The plainest client, never through a proxy.
@@ -584,11 +594,27 @@ impl Failure {
     }
 }
 
+/// What is wrong with the SOCKS5 proxy, when it is that: its client says so first in one of the
+/// error's causes.
+fn proxy_error(e: &reqwest::Error) -> Option<&'static str> {
+    let causes = std::iter::successors(std::error::Error::source(e), |e| e.source());
+    let said = causes.map(ToString::to_string).find(|s| s.starts_with("SOCKS error"))?;
+    Some(if ["authentication", "credentials"].iter().any(|w| said.contains(w)) {
+        "the SOCKS5 proxy does not accept the name and password"
+    } else if ["underlying connection", "io error", "parsing"].iter().any(|w| said.contains(w)) {
+        "the SOCKS5 proxy does not answer"
+    } else {
+        "the SOCKS5 proxy could not reach the server"
+    })
+}
+
 /// An error of the HTTP client in plain words, without the address: feed and indexer addresses
 /// carry passkeys and API keys that must not reach the log or the window.
 pub fn http_error(e: reqwest::Error) -> anyhow::Error {
     let passes = !(e.is_redirect() || e.is_builder());
-    let kind = if e.is_timeout() {
+    let kind = if let Some(why) = proxy_error(&e) {
+        why
+    } else if e.is_timeout() {
         "the server did not answer in time"
     } else if e.is_connect() {
         "could not connect to the server"
@@ -750,6 +776,17 @@ mod tests {
         let (head, answer) = tokio::join!(head, client.get(url).send());
         answer.unwrap();
         assert!(head.contains(&format!("user-agent: {}\r\n", name.to_ascii_lowercase())), "{head}");
+    }
+
+    /// Whatever stands there for a proxy, what was to go through it never goes straight.
+    #[tokio::test]
+    async fn a_client_of_a_damaged_proxy_goes_nowhere() {
+        let site = crate::testserver::serve(|_| crate::testserver::Reply::ok("here")).await;
+        assert!(client(&HttpRoute::Direct).get(&site).send().await.is_ok());
+        for way in [HttpRoute::Own("socks5h://[".into()), HttpRoute::OwnOutside("socks5h://[".into())] {
+            let e = client(&way).get(&site).send().await.unwrap_err();
+            assert_eq!(proxy_error(&e), Some("the SOCKS5 proxy does not answer"), "{e:?}");
+        }
     }
 
     /// 2026-12-07 10:00 UTC, a Monday.

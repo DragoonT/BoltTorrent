@@ -390,6 +390,19 @@ impl SettingsView {
             window,
             cx,
         );
+        let delete_manual = self.adding_switch(
+            "set-dl-delete-manual",
+            L("Delete the original .torrent", "Удалять исходный файл .torrent"),
+            L(
+                "Permanently delete a file you open or drop only after adding a new download. Watch folders have their own setting.",
+                "Удалять открытый или перетащенный файл безвозвратно, только если добавлена новая загрузка. У папок слежения своя настройка.",
+            ),
+            |a| &mut a.delete_manual_torrent,
+            &a,
+            p,
+            window,
+            cx,
+        );
         let paused = self.adding_switch(
             "set-dl-paused",
             L("Add paused", "Добавлять на паузе"),
@@ -484,6 +497,7 @@ impl SettingsView {
                 "Что происходит, когда вы открываете .torrent или magnet-ссылку",
             ))
             .row(dialog)
+            .row(delete_manual)
             .row(paused)
             .row(top)
             .rows([order, ends, stop, merge]);

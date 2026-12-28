@@ -173,8 +173,15 @@ impl FilesApi for DemoCalls {
         })
     }
 
-    fn open_in_player(&self, _hash: &str, _file_index: Option<u32>) -> Call<()> {
-        ready(Ok(()))
+    /// No player opens; a download that stands is started, as the engine starts it.
+    fn open_in_player(&self, hash: &str, _file_index: Option<u32>) -> Call<()> {
+        self.now(|s| {
+            let t = &s.find(hash)?.t;
+            if t.kind == Kind::Intake && t.state == StateName::Paused && !t.finished {
+                s.set_paused(hash, false)?;
+            }
+            Ok(())
+        })
     }
 
     fn move_storage(&self, hash: &str, folder: String) -> Call<()> {
