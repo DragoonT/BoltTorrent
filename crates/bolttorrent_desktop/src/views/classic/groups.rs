@@ -72,7 +72,7 @@ pub fn group_of(by: GroupBy, t: &Torrent, now: u64) -> (u8, String) {
         GroupBy::None => (0, String::new()),
         GroupBy::Status => {
             let (i, name) = match t.state {
-                S::Downloading => (0, L("Downloading", "Качаются")),
+                S::Downloading | S::Reserving => (0, L("Downloading", "Качаются")),
                 S::Seeding => (1, L("Seeding", "Раздаются")),
                 S::Checking | S::Moving => (2, L("Checking and moving", "Проверка и перенос")),
                 S::Queued => (3, L("Queued", "В очереди")),

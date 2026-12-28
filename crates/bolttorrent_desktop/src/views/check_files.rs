@@ -50,6 +50,7 @@ fn failed() -> &'static str {
 pub fn can_check(t: &Torrent) -> bool {
     match t.state {
         StateName::Moving
+        | StateName::Reserving
         | StateName::Loading
         | StateName::WaitingAdapter
         | StateName::WaitingNetwork => false,

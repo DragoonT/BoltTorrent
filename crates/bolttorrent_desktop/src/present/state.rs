@@ -44,6 +44,7 @@ pub fn state_word(t: &Torrent) -> &'static str {
         StateName::Seeding => L("sharing", "отдаёт"),
         StateName::Checking if t.check_waits() => L("waiting for check", "ждёт проверки"),
         StateName::Checking => L("checking", "проверка"),
+        StateName::Reserving => L("reserving disk space", "занимает место на диске"),
         StateName::Moving => L("moving files", "перенос файлов"),
         StateName::Downloading => L("downloading", "качается"),
         StateName::Queued => L("queued", "в очереди"),
@@ -325,7 +326,7 @@ pub fn all_done_in<'a>(list: impl IntoIterator<Item = &'a Torrent>) -> Option<u6
                 rate += u128::from(t.down_bps);
                 slowest = slowest.max(t.eta_secs.filter(|_| t.down_bps > 0).unwrap_or(0));
             }
-            StateName::Queued => {}
+            StateName::Queued | StateName::Reserving => {}
             _ => continue,
         }
         left += u128::from(t.selected_bytes.saturating_sub(t.progress_bytes));
@@ -433,6 +434,10 @@ pub fn line(t: &Torrent, queue_no: Option<u32>, left: TimeLeft) -> String {
             )
             .to_owned();
         }
+        StateName::Reserving => {
+            let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
+            return Lf!("reserving disk space · {p}", "занимает место на диске · {p}");
+        }
         StateName::Moving => {
             let p = percent(t.check_fraction.unwrap_or(0.0) as f64);
             return Lf!("moving files · {p}", "перенос файлов · {p}");
@@ -521,7 +526,7 @@ pub fn line(t: &Torrent, queue_no: Option<u32>, left: TimeLeft) -> String {
                 of(t.progress_bytes, t.selected_bytes)
             })
         }
-        StateName::Error | StateName::Checking | StateName::Moving => {}
+        StateName::Error | StateName::Checking | StateName::Reserving | StateName::Moving => {}
     }
     if t.note.is_some() {
         // The details say which file and why.

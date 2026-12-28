@@ -65,6 +65,9 @@ pub enum Scenario {
     /// Downloads on the regular network, one held back by each cause «Почему медленно?» names
     /// (`demo/slow.rs`).
     Slow,
+    /// Two downloads whose files get their room on a slow disk, before anything comes (issue #176,
+    /// `demo/slow.rs`).
+    Reserving,
     /// Chosen files of a download checked, each with another result, and such a check under way
     /// (issue #42, `demo/check_files.rs`).
     Chosen,
@@ -160,6 +163,7 @@ impl Scenario {
             "trackers" => Some(Scenario::Trackers),
             "stops" => Some(Scenario::Stops),
             "slow" => Some(Scenario::Slow),
+            "reserving" => Some(Scenario::Reserving),
             "chosen" => Some(Scenario::Chosen),
             "unticked" => Some(Scenario::Unticked),
             "bans" => Some(Scenario::Bans),

@@ -418,6 +418,7 @@ impl Now {
                 word(L("Quick check", "Быстрая проверка"))
             }
             StateName::Checking => word(L("Checking", "Проверяется")),
+            StateName::Reserving => word(L("Reserving space", "Занимает место")),
             StateName::Moving => word(L("Moving", "Перенос")),
             StateName::Paused | StateName::Done => word(Stop::of(t).map_or("", Stop::word)),
             StateName::WaitingAdapter | StateName::WaitingNetwork | StateName::Loading | StateName::Error => {
@@ -540,6 +541,7 @@ mod tests {
         t.check_fraction = Some(0.4);
         assert_eq!((now(&t).as_str(), why(&t), figure(&t).0.as_str()), ("Checking", None, "40"));
         for (state, word) in [
+            (StateName::Reserving, "Reserving space"),
             (StateName::Moving, "Moving"),
             (StateName::WaitingAdapter, "Waiting for adapter"),
             (StateName::WaitingNetwork, "Waiting for network"),

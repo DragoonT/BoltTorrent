@@ -190,6 +190,8 @@ mod names_tests;
 mod port_tests;
 #[cfg(test)]
 mod rest_tests;
+#[cfg(test)]
+mod reserving_tests;
 
 pub use supervisor::RestartHold;
 pub use options::{EngineOptions, validate_proxy};

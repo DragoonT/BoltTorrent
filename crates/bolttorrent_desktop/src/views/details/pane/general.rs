@@ -91,9 +91,9 @@ pub(in crate::views::details) fn cell_bar(cells: Vec<f32>, color: Hsla, track: H
 }
 
 /// How much of the pieces is here. The files on their way to another folder are all still the
-/// torrent's: how far the move is stands in the list.
+/// torrent's: how far the move is stands in the list, and so does how much room is taken.
 pub(super) fn pieces_share(t: &Torrent) -> f64 {
-    if t.state == StateName::Moving {
+    if matches!(t.state, StateName::Moving | StateName::Reserving) {
         sort::have_of(t)
     } else {
         sort::share_of(t).0
@@ -188,7 +188,7 @@ impl DetailsView {
         let track = p.piece_miss;
         let fill_c = match t.state {
             StateName::Seeding | StateName::Done => p.green,
-            StateName::Checking | StateName::Moving => p.amber,
+            StateName::Checking | StateName::Reserving | StateName::Moving => p.amber,
             StateName::Error => p.red,
             StateName::Paused | StateName::Queued if !t.finished => p.gray,
             _ => p.blue,

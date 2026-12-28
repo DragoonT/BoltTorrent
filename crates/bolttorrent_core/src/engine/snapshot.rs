@@ -315,7 +315,10 @@ impl Shared {
         // Asked of the session only for a record that says so (`row_of_record`).
         row.ours_to_bin = row.ours_to_bin
             && !row.finished
-            && matches!(row.state, SeedState::Downloading | SeedState::Queued | SeedState::Paused)
+            && matches!(
+                row.state,
+                SeedState::Downloading | SeedState::Reserving { .. } | SeedState::Queued | SeedState::Paused
+            )
             && row.rest.is_none()
             && row.file_check.is_none()
             && handle.is_some_and(|h| {
@@ -598,9 +601,16 @@ fn row_in_session(
     row.running_secs = listed.running_secs;
     let rest = rest::row(&stats);
     row.rest = rest.as_ref().map(|(row, _)| *row);
+    let reserving = stats.reserving.filter(|_| !stats.finished && rest.is_none());
+    let reserving = reserving.map(|room| (room.done as f32 / room.total.max(1) as f32).min(1.0));
     row.state = match stats.state {
         TorrentStatsState::Error => SeedState::Error,
         state => stopped_state(row.pause_reason).unwrap_or_else(|| match state {
+            TorrentStatsState::Initializing { paused: false } | TorrentStatsState::Live
+                if reserving.is_some() =>
+            {
+                SeedState::Reserving { fraction: reserving.unwrap_or_default() }
+            }
             // Not paused by anyone: it waits for one of the few checks at once.
             TorrentStatsState::Initializing { paused: true } => SeedState::CheckWaiting,
             TorrentStatsState::Paused => SeedState::Paused,
@@ -639,7 +649,8 @@ fn row_in_session(
     row.check = stats
         .check
         .as_ref()
-        .filter(|c| checking::shows_check(c, paused))
+        // Its check is over when room is taken.
+        .filter(|c| stats.reserving.is_none() && checking::shows_check(c, paused))
         .map(|c| checking::check_row(c, files))
         .or_else(|| rest::check_row(&stats, files));
     // By its own name, not the one of what is kept of it (issue #34).

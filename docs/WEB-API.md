@@ -95,6 +95,7 @@ In `torrents/info` and `sync/maindata`, beside qBittorrent's own:
 | `bolttorrent_check_paused` | its check was paused midway and starts over when it is resumed |
 | `bolttorrent_unchecked` | bytes of a running download that are on the disk and not checked yet |
 | `bolttorrent_unchecked_progress` | how far that check is, from 0 to 1; null while it waits |
+| `bolttorrent_reserved` | in the state `allocating` (room for whole files is being taken on the disk): how much of it is taken, from 0 to 1; otherwise null |
 
 `torrents/stop`, `start`, `recheck`, `setForceStart` and `setComplete` answer within a second, also while the engine is busy with a long
 check or a big list. What it has not come to yet stands in `bolttorrent_asked`; `state` stays the true one. A refusal that comes

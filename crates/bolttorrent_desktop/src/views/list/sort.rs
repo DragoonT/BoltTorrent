@@ -22,7 +22,7 @@ fn order_of(s: StateName) -> u8 {
     match s {
         StateName::Error => 0,
         StateName::WaitingAdapter | StateName::WaitingNetwork => 1,
-        StateName::Checking | StateName::Moving => 2,
+        StateName::Checking | StateName::Reserving | StateName::Moving => 2,
         StateName::Downloading => 3,
         // Not loaded yet: with the others that run, not with what is wrong.
         StateName::Loading | StateName::Seeding => 4,
@@ -275,7 +275,7 @@ pub fn passes(kind: Kind, f: Filter, t: &Torrent) -> bool {
         // A finished one is not among the completed while its files are checked, or at a start
         // before it is opened (issue #24): it is with the others that are, as in Classic.
         (Kind::Intake, Filter::Active) => {
-            t.state == S::Checking || !t.finished && matches!(t.state, S::Downloading | S::Moving)
+            t.state == S::Checking || !t.finished && matches!(t.state, S::Downloading | S::Reserving | S::Moving)
         }
         (Kind::Intake, Filter::Waiting) => {
             t.state == S::Loading

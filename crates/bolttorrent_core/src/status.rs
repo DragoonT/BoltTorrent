@@ -72,6 +72,11 @@ pub enum SeedState {
     /// Its files wait for their check: only a few are checked at once, downloads and Air
     /// together (`Behaviour::max_checking`), the ones the user asked for first, then Air's.
     CheckWaiting,
+    /// Room for its whole files is being taken on their drive (`EngineSettings::preallocate`), before
+    /// anything is downloaded into them: on a slow drive that lasts (issue #176). `fraction` is 0.0..=1.0.
+    Reserving {
+        fraction: f32,
+    },
     /// The files are on their way to another folder: neither seeding nor downloading
     /// meanwhile. `fraction` is 0.0..=1.0.
     Moving {

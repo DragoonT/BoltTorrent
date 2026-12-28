@@ -242,6 +242,8 @@ pub enum RemoteStatus {
     Completed,
     Queued,
     Checking,
+    /// Room for its files is taken on the disk.
+    Reserving,
     /// Getting the metadata of a magnet link.
     Metadata,
     Moving,
@@ -262,7 +264,8 @@ impl RemoteStatus {
             "pausedDL" | "stoppedDL" => Self::Stopped,
             "pausedUP" | "stoppedUP" => Self::Completed,
             "queuedDL" | "queuedUP" | "queuedForChecking" => Self::Queued,
-            "checkingDL" | "checkingUP" | "checkingResumeData" | "allocating" => Self::Checking,
+            "checkingDL" | "checkingUP" | "checkingResumeData" => Self::Checking,
+            "allocating" => Self::Reserving,
             "metaDL" | "forcedMetaDL" => Self::Metadata,
             "moving" => Self::Moving,
             "missingFiles" => Self::Missing,

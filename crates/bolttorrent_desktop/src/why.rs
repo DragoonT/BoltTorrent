@@ -67,6 +67,8 @@ pub enum Why {
     LowDisk { disk: String, gb: u32 },
     /// Its files are checked first, or wait for that: so many are checked at once.
     Checking,
+    /// Room for its whole files is being taken.
+    Reserving,
     CheckWaits { at_once: u32 },
     /// It waits its turn: how many are before it (None: not known), how many run at once, and
     /// whether that is the limit of all torrents rather than of downloads.
@@ -156,6 +158,7 @@ pub fn why(t: &Torrent, s: &Snapshot, w: &World) -> Option<Why> {
             Some(Why::CheckWaits { at_once: s.settings.behaviour.max_checking })
         }
         StateName::Checking => Some(Why::Checking),
+        StateName::Reserving => Some(Why::Reserving),
         StateName::Queued => Some(queue(s, w)),
         StateName::Downloading => running(t, s, w),
         _ => None,
@@ -167,7 +170,7 @@ fn queue(s: &Snapshot, w: &World) -> Why {
     let running = s
         .torrents
         .iter()
-        .filter(|x| x.kind == Kind::Intake && !x.finished && x.state == StateName::Downloading)
+        .filter(|x| x.kind == Kind::Intake && !x.finished && matches!(x.state, StateName::Downloading | StateName::Reserving))
         .count();
     // There is a place among the downloads, so the limit of all torrents holds it.
     let all = s.settings.share.max_active_torrents.filter(|_| running < at_once as usize);
@@ -286,6 +289,11 @@ impl Why {
             Why::Checking => L(
                 "Its files are checked first; the download goes on by itself after that.",
                 "Сначала проверяются её файлы, потом загрузка продолжится сама.",
+            )
+            .to_owned(),
+            Why::Reserving => L(
+                "Disk space for its files is reserved first, as set in Settings; the download goes on by itself after that. On a hard disk this can take minutes.",
+                "Сначала занимает на диске место под файлы: так задано в настройках. Потом загрузка продолжится сама. На жёстком диске это может длиться минуты.",
             )
             .to_owned(),
             Why::CheckWaits { at_once } => {
@@ -414,7 +422,7 @@ impl Why {
                 Mark::Silent { .. } => Act::AskTrackers,
                 Mark::Stands { .. } | Mark::Few { .. } => return None,
             },
-            Why::Checking | Why::Searching { .. } | Why::Disk { .. } => return None,
+            Why::Checking | Why::Reserving | Why::Searching { .. } | Why::Disk { .. } => return None,
         })
     }
 
@@ -423,7 +431,7 @@ impl Why {
             Why::NoVpn(_) => "shield-x",
             Why::NoNetwork(_) => "server",
             Why::PausedAll | Why::PausedSession => "circle-pause",
-            Why::LowDisk { .. } | Why::Disk { .. } => "hard-drive",
+            Why::LowDisk { .. } | Why::Reserving | Why::Disk { .. } => "hard-drive",
             Why::Checking | Why::CheckWaits { .. } => "scan-search",
             Why::Queue { .. } => "clock",
             Why::Limit { .. } => "gauge",

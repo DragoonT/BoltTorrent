@@ -11,6 +11,14 @@ items into the signed update file. -->
 
 ## Next
 
+- A torrent removed with its files can be added again at once, also when BoltTorrent was busy with the removal for long. Until now it could answer that
+  the files were still being deleted.
+- With **Reserve disk space for whole files** on, a download that is getting its space says so, **Reserving disk space**, and how far it is. Until now it
+  said "Checking 100%" for as long as that took. The browser page and the Web API (`allocating`) say it too.
+- Pausing or removing a download stops the reserving within moments. What is reserved stays, and resuming goes on from there. A file
+  you unselect gets no more space.
+- On a Mac, a big download into reserved space no longer stands still after its first pieces while macOS fills the whole file with zeros. That is now done
+  as the space is reserved, so the list shows how far it is.
 - **Rename files…** gives a whole season names that Plex, Jellyfin and your TV understand, all at once. You see one name
   as an example and correct it like any text, and the others follow. BoltTorrent asks only where it is not sure: a file
   without a number, two files that would get one name, a name that is too long. Subtitles go with their video, and the

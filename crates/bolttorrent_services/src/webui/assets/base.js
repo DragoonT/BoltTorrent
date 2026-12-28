@@ -116,6 +116,8 @@ function limitHint(x) {
 // Issue #32: it downloads what is missing while its files on the disk wait for their check, or
 // while they are read: how much of them, or how far the check is.
 function restLabel(x) {
+  // Issue #176: how much of the room for its files is taken.
+  if (x.state === "allocating") return typeof x.bolttorrent_reserved === "number" ? ` ${num(x.bolttorrent_reserved * 100, 0)} %` : "";
   if (!(x.bolttorrent_unchecked > 0)) return "";
   const read = x.bolttorrent_unchecked_progress;
   if (typeof read === "number") {

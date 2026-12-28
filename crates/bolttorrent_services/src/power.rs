@@ -87,7 +87,9 @@ impl Drop for Awake {
 use crate::linux::power::Awake;
 
 fn downloading(t: &TorrentRow) -> bool {
-    t.kind == Kind::Intake && !t.finished && t.state == SeedState::Downloading
+    t.kind == Kind::Intake
+        && !t.finished
+        && matches!(t.state, SeedState::Downloading | SeedState::Reserving { .. })
 }
 
 /// qBittorrent's power management: no sleep while downloading (`down`) and, if asked, while
@@ -278,6 +280,15 @@ mod tests {
         assert_eq!(disk_decision(true, true, Some(3 * GB + 1), 2), Some(false));
         assert_eq!(disk_decision(true, true, None, 2), None);
         assert_eq!(disk_decision(true, false, None, 2), Some(false));
+    }
+
+    /// Issue #176: one that gets its room on the disk downloads on after that.
+    #[test]
+    fn a_download_that_gets_its_room_keeps_the_computer_awake() {
+        let row = |state| TorrentRow { kind: Kind::Intake, state, ..TorrentRow::default() };
+        let takes = [row(SeedState::Reserving { fraction: 0.5 })];
+        assert!(stay_awake(true, false, &takes) && !stay_awake(false, true, &takes));
+        assert!(!stay_awake(true, true, &[row(SeedState::Paused)]));
     }
 
     #[test]

@@ -45,7 +45,7 @@ impl Queue {
                 continue;
             }
             match t.state {
-                StateName::Downloading => q.running += 1,
+                StateName::Downloading | StateName::Reserving => q.running += 1,
                 StateName::Queued => q.waiting += 1,
                 StateName::Paused => {
                     q.paused += 1;

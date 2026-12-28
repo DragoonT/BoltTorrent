@@ -48,6 +48,8 @@ pub enum StateName {
     /// to be loaded (issue #12).
     Loading,
     Checking,
+    /// Room for its whole files is being taken on their drive (issue #176).
+    Reserving,
     /// Its files are on their way to another folder, or wait for their turn.
     Moving,
     Seeding,
@@ -59,9 +61,9 @@ pub enum StateName {
 }
 
 impl StateName {
-    /// Its files are checked or moved ([`Torrent::share_is_of_files`]: what its percent is of).
+    /// Its files are checked or moved, or get their room ([`Torrent::share_is_of_files`]: what its percent is of).
     pub fn on_files(self) -> bool {
-        matches!(self, StateName::Checking | StateName::Moving)
+        matches!(self, StateName::Checking | StateName::Reserving | StateName::Moving)
     }
 }
 
@@ -1268,11 +1270,11 @@ impl Torrent {
                 && self.rest.is_some_and(|r| r.fraction.is_none()))
     }
 
-    /// Its bar and its percent are of the check or the move of its files (`check_fraction`), not
+    /// Its bar and its percent are of the check, the room or the move of its files (`check_fraction`), not
     /// of what is here. A download that started before its check is over knows what is here for
     /// sure, and keeps that figure to the end of the check (issue #32).
     pub fn share_is_of_files(&self) -> bool {
-        self.state == StateName::Moving
+        matches!(self.state, StateName::Moving | StateName::Reserving)
             || (self.state == StateName::Checking && self.rest.is_none())
     }
 

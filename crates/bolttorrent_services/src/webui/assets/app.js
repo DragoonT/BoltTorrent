@@ -17,7 +17,7 @@ const grid = () => S.look === "classic" && !phone.matches;
 // ---- what a torrent does ------------------------------------------------------------------------------
 
 const bad = (x) => x.state === "error" || x.state === "missingFiles";
-const loads = (x) => ["downloading", "metaDL", "stalledDL", "checkingDL", "stoppedDL", "queuedDL", "forcedDL"].includes(x.state);
+const loads = (x) => ["downloading", "metaDL", "stalledDL", "checkingDL", "allocating", "stoppedDL", "queuedDL", "forcedDL"].includes(x.state);
 const seeds = (x) => ["uploading", "stalledUP", "queuedUP", "forcedUP", "stoppedUP"].includes(x.state) || (x.state === "moving" && x.progress >= 1);
 const peersOf = (x) => (x.num_seeds || 0) + (x.num_leechs || 0);
 const missing = (x) => (x.amount_left === undefined ? x.size * (1 - x.progress) : x.amount_left);
@@ -68,6 +68,7 @@ function told(x) {
   if (x.bolttorrent_check_paused === true) return say("circle-pause", "dim", word, t("paused"));
   if (x.state === "checkingResumeData") return say("hourglass", "dim", word);
   if (CHECKING.includes(x.state)) return say(S.look === "classic" ? "scan-search-fill" : "scan-search", "check", known === null ? word : `${word} · ${pct(known)}`);
+  if (x.state === "allocating") return say("hourglass", "", `${word} · ${all}`);
   if (x.state === "moving") return say("folder-sync", "", `${word} · ${all}`);
   if (x.state === "queuedUP") return say("clock", "dim", `${word} · ${sent}`);
   if (x.state === "queuedDL") return say("clock", "dim", x.bolttorrent_unchecked > 0 ? word : x.progress > 0 ? part : t("notStarted", { size: all }), x.priority > 0 ? t("place", { n: place(x) }) : "");

@@ -48,7 +48,9 @@ fn lies_in(t: &Torrent) -> &str {
 /// size at once, so one that began has its place already.
 fn still_needs(t: &Torrent, reserved: bool) -> u64 {
     let wants = match t.state {
-        StateName::Downloading | StateName::Queued | StateName::Loading | StateName::Checking => true,
+        StateName::Downloading | StateName::Queued | StateName::Loading | StateName::Checking | StateName::Reserving => {
+            true
+        }
         StateName::Paused => t.pause_reason == Some(PauseReason::DiskGuard),
         StateName::Error => disk_full(t),
         _ => false,

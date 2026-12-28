@@ -252,7 +252,7 @@ fn rank(s: RemoteStatus) -> u8 {
     match s {
         RemoteStatus::Error | RemoteStatus::Missing => 0,
         RemoteStatus::Downloading => 1,
-        RemoteStatus::Metadata => 2,
+        RemoteStatus::Metadata | RemoteStatus::Reserving => 2,
         RemoteStatus::Stalled => 3,
         RemoteStatus::Checking => 4,
         RemoteStatus::Moving => 5,

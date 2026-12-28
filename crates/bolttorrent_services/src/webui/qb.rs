@@ -131,6 +131,8 @@ pub fn state_name(t: &TorrentRow) -> &'static str {
         // Waits its turn for a check, or to be loaded at a start: qBittorrent's word for a
         // torrent not looked at yet, under the "Checking" filter. `bolttorrent_waits` tells which.
         SeedState::CheckWaiting | SeedState::LoadWaiting => "checkingResumeData",
+        // Issue #176.
+        SeedState::Reserving { .. } => "allocating",
         SeedState::Moving { .. } => "moving",
         SeedState::Paused | SeedState::Done => {
             // Paused midway in its check (issue #9), it is not known to be whole.
@@ -584,6 +586,12 @@ pub fn torrent_json(
         "bolttorrent_unchecked_progress",
         json!(t.rest.and_then(|r| r.fraction)),
     );
+    // Issue #176: how much of the room for its files is taken, in the state "allocating".
+    let reserved = match t.state {
+        SeedState::Reserving { fraction } => Some(fraction),
+        _ => None,
+    };
+    put("bolttorrent_reserved", json!(reserved));
     m
 }
 
@@ -613,6 +621,7 @@ pub fn filter_matches(filter: &str, obj: &Map<String, Value>) -> bool {
             | "forcedMetaDL"
             | "stalledDL"
             | "checkingDL"
+            | "allocating"
             | "stoppedDL"
             | "pausedDL"
             | "queuedDL"
@@ -798,6 +807,15 @@ mod tests {
             state_name(&row(SeedState::Moving { fraction: 0.5 })),
             "moving"
         );
+        let mut takes = row(SeedState::Reserving { fraction: 0.25 });
+        assert_eq!(state_name(&takes), "allocating");
+        // What is here, not how much room there is.
+        (takes.selected_bytes, takes.progress_bytes) = (1000, 100);
+        assert_eq!((progress(&takes), done_bytes(&takes)), (0.1, 100));
+        let shown = json!({ "state": "allocating" });
+        for (filter, passes) in [("downloading", true), ("running", true), ("inactive", true), ("checking", false), ("completed", false), ("stalled", false)] {
+            assert_eq!(filter_matches(filter, shown.as_object().unwrap()), passes, "{filter}");
+        }
         let mut e = row(SeedState::Error);
         e.error = Some("File not found: D:\\x".into());
         assert_eq!(state_name(&e), "missingFiles");

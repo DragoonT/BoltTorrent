@@ -9,6 +9,7 @@ mod metadata;
 pub(crate) mod on_disk;
 mod part_sums;
 pub mod paused;
+mod reserving;
 pub mod stats;
 mod streaming;
 mod trackers;
@@ -67,6 +68,7 @@ use self::paused::TorrentStatePaused;
 pub use self::stats::{
     CheckFiles, CheckPhase, CheckStats, CheckedFile, RestOfCheck, TorrentStats, TorrentStatsState,
 };
+pub use self::reserving::ReservedRoom;
 pub use self::streaming::FileStream;
 pub use self::upload_gate::UploadCheckFailure;
 
@@ -214,6 +216,8 @@ pub struct ManagedTorrentShared {
     /// BoltTorrent (issues #100 and #115): the files without their length, of a torrent that stands: a check
     /// changes none. They get it once, when the torrent goes on (`TorrentStateLive::size_left`).
     pub(crate) left_unsized: parking_lot::Mutex<Vec<usize>>,
+    /// BoltTorrent (issue #176): room for whole files is being taken.
+    pub(crate) reserving: reserving::Reserving,
     /// `AddTorrentOptions::ask_about_other_files`, until the word was given.
     pub(crate) asks_first: std::sync::atomic::AtomicBool,
     /// What it asks about. Until then it does not go live.
@@ -230,6 +234,25 @@ pub struct OtherFiles {
 }
 
 impl ManagedTorrentShared {
+    /// These get their length when the torrent goes on (`left_unsized`).
+    pub(crate) fn leave_unsized(&self, files: &[usize]) {
+        let mut left = self.left_unsized.lock();
+        for file in files {
+            if !left.contains(file) {
+                left.push(*file);
+            }
+        }
+    }
+
+    /// Issue #176: the others do not wait for their length any more, and what room they had begun to get
+    /// past their end goes back.
+    pub(crate) fn unchoose(&self, files: &dyn crate::storage::TorrentStorage, chosen: &HashSet<usize>) {
+        let gone: Vec<usize> = self.left_unsized.lock().extract_if(.., |i| !chosen.contains(i)).collect();
+        for file in gone {
+            files.give_room_back(file);
+        }
+    }
+
     /// Adds to the ones it asks about.
     pub(crate) fn note_other_files(&self, files: Vec<usize>, there: Vec<usize>) {
         let mut g = self.other_files.lock();
@@ -724,7 +747,7 @@ impl ManagedTorrent {
                             // read after all).
                             let concurrent_init_semaphore =
                                 session.concurrent_initialize_semaphore.clone();
-                            let _permit = if init.trusts_fastresume() {
+                            let slot = if init.trusts_fastresume() {
                                 None
                             } else if let Ok(permit) = concurrent_init_semaphore.try_acquire() {
                                 Some(permit)
@@ -739,7 +762,8 @@ impl ManagedTorrent {
                                 )
                             };
 
-                            let check_result = init.check(|| t.locked.read().paused).await;
+                            let chosen_now = |i: usize| t.locked.read().only_files.as_ref().is_none_or(|c| c.contains(&i));
+                            let check_result = init.check(|| t.locked.read().paused, chosen_now, slot).await;
                             let mut g = t.locked.write();
                             init.finish_check();
                             if !matches!(&g.state, ManagedTorrentState::Initializing(current) if Arc::ptr_eq(current, &init))
@@ -1068,6 +1092,21 @@ impl ManagedTorrent {
         }
     }
 
+    /// Issue #176: a chosen file lacks something, and does not wait for its room. `have`: of each file.
+    fn lacks_others(&self, have: &[u64], chosen: Option<&[usize]>) -> bool {
+        let Some(metadata) = self.metadata.load_full() else { return false };
+        let waiting = self.shared.left_unsized.lock();
+        let files = metadata.file_infos.iter().zip(have).enumerate();
+        let mut lacking = files.filter(|(_, (f, have))| !f.attrs.padding && **have < f.len).map(|(i, _)| i);
+        lacking.any(|i| chosen.is_none_or(|c| c.contains(&i)) && !waiting.contains(&i))
+    }
+
+    /// BoltTorrent (issue #176): room for its files is being taken, so its check, if it had one, reads
+    /// nothing any more.
+    pub fn is_reserving(&self) -> bool {
+        self.shared.reserving.is_on()
+    }
+
     /// Get stats.
     pub fn stats(&self) -> TorrentStats {
         use stats::TorrentStatsState as S;
@@ -1087,6 +1126,7 @@ impl ManagedTorrent {
             live: None,
             check: None,
             rest: None,
+            reserving: None,
         };
 
         {
@@ -1096,6 +1136,7 @@ impl ManagedTorrent {
                     resp.state = S::Initializing { paused: g.paused };
                     resp.progress_bytes = i.get_checked_bytes();
                     resp.check = Some(i.check_stats());
+                    resp.reserving = self.shared.reserving.told();
                 }
                 ManagedTorrentState::Paused(p) => {
                     resp.state = S::Paused;
@@ -1122,6 +1163,10 @@ impl ManagedTorrent {
                         .unwrap_or_default();
                     resp.live = Some(live_stats);
                     resp.rest = l.rest_of_check();
+                    // While other files are to be downloaded, that is what it does.
+                    let told = self.shared.reserving.told();
+                    resp.reserving =
+                        told.filter(|_| !self.lacks_others(&resp.file_progress, g.only_files.as_deref()));
                 }
                 ManagedTorrentState::Error(e) => {
                     resp.state = S::Error;
@@ -1243,12 +1288,12 @@ fn files_do_not_match(whole: u64, total: u64) -> anyhow::Error {
     )
 }
 
-/// The files of `now` that were not chosen before (None: every file was).
+/// The files of `now` that were not chosen before (None: every file was), in the torrent's order.
 fn newly_chosen(before: Option<&[usize]>, now: &HashSet<usize>) -> Vec<usize> {
-    match before {
-        None => Vec::new(),
-        Some(before) => now.iter().copied().filter(|f| !before.contains(f)).collect(),
-    }
+    let Some(before) = before else { return Vec::new() };
+    let mut new: Vec<usize> = now.iter().copied().filter(|f| !before.contains(f)).collect();
+    new.sort_unstable();
+    new
 }
 
 pub type ManagedTorrentHandle = Arc<ManagedTorrent>;

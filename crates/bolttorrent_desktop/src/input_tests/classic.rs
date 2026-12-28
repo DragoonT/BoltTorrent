@@ -189,10 +189,12 @@ fn the_waiting_words_read_whole_in_the_status_column(cx: &mut TestAppContext) {
     crate::i18n::set_lang(Lang::Ru);
     let loads = |t: &Torrent| t.state == StateName::Loading;
     let waits = |t: &Torrent| t.check_waits();
+    let reserves = |t: &Torrent| t.state == StateName::Reserving;
     for (scenario, like, word) in [
         (Scenario::Loading, loads as fn(&Torrent) -> bool, "Ещё не открыта"),
         (Scenario::Checks, waits, "Ждёт проверки"),
         (Scenario::Checks, crate::present::check_paused, "Пауза проверки"),
+        (Scenario::Reserving, reserves, "Занимает место"),
     ] {
         let mut w = open_with(cx, Look::Classic, scenario, Prefs::default(), StartOptions::default());
         w.cx.simulate_resize(gpui_kit::size(px(1480.), px(1000.)));

@@ -175,31 +175,9 @@ pub(super) fn send_to_drive(file: &File) -> std::io::Result<()> {
 pub(crate) fn set_len_with_room(file: &File, length: u64) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     {
-        use std::os::{fd::AsRawFd as _, unix::fs::MetadataExt as _};
+        use std::os::unix::fs::MetadataExt as _;
         let has = file.metadata()?.blocks() * 512;
-        if length > has {
-            let mut want = libc::fstore_t {
-                fst_flags: libc::F_ALLOCATECONTIG | libc::F_ALLOCATEALL,
-                fst_posmode: libc::F_PEOFPOSMODE,
-                fst_offset: 0,
-                fst_length: i64::try_from(length - has).unwrap_or(i64::MAX),
-                fst_bytesalloc: 0,
-            };
-            // SAFETY: the File owns the live descriptor and `want` outlives both calls.
-            let given = unsafe {
-                libc::fcntl(file.as_raw_fd(), libc::F_PREALLOCATE, &raw mut want) == 0 || {
-                    want.fst_flags = libc::F_ALLOCATEALL; // not in one piece
-                    libc::fcntl(file.as_raw_fd(), libc::F_PREALLOCATE, &raw mut want) == 0
-                }
-            };
-            if !given {
-                let e = std::io::Error::last_os_error();
-                // exFAT and network drives do not know it: the size alone, as before.
-                if e.kind() == std::io::ErrorKind::StorageFull {
-                    return Err(e);
-                }
-            }
-        }
+        take_room(file, length.saturating_sub(has))?;
     }
     #[cfg(target_os = "linux")]
     {
@@ -210,14 +188,7 @@ pub(crate) fn set_len_with_room(file: &File, length: u64) -> std::io::Result<()>
             let want = libc::off_t::try_from(length)
                 .map_err(|_| std::io::Error::from(std::io::ErrorKind::FileTooLarge))?;
             // Asked first: `fallocate` would take all there is before it says that it is too little.
-            // SAFETY: all zeros is a valid statvfs, and the File owns the live descriptor.
-            let mut drive: libc::statvfs = unsafe { std::mem::zeroed() };
-            if unsafe { libc::fstatvfs(file.as_raw_fd(), &raw mut drive) } == 0
-                && drive.f_blocks > 0
-                && length - has > drive.f_bavail.saturating_mul(drive.f_frsize)
-            {
-                return Err(std::io::Error::from_raw_os_error(libc::ENOSPC));
-            }
+            ensure_room(file, length - has)?;
             // What is written stays, the rest of the room is given and reads as zeros.
             // SAFETY: the File owns the live descriptor.
             while unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, want) } != 0 {
@@ -236,6 +207,52 @@ pub(crate) fn set_len_with_room(file: &File, length: u64) -> std::io::Result<()>
         }
     }
     file.set_len(length)
+}
+
+/// Takes `bytes` on the drive after what the file has of it.
+#[cfg(target_os = "macos")]
+pub(super) fn take_room(file: &File, bytes: u64) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    if bytes == 0 {
+        return Ok(());
+    }
+    let mut want = libc::fstore_t {
+        fst_flags: libc::F_ALLOCATECONTIG | libc::F_ALLOCATEALL,
+        fst_posmode: libc::F_PEOFPOSMODE,
+        fst_offset: 0,
+        fst_length: i64::try_from(bytes).unwrap_or(i64::MAX),
+        fst_bytesalloc: 0,
+    };
+    // SAFETY: the File owns the live descriptor and `want` outlives both calls.
+    let given = unsafe {
+        libc::fcntl(file.as_raw_fd(), libc::F_PREALLOCATE, &raw mut want) == 0 || {
+            want.fst_flags = libc::F_ALLOCATEALL; // not in one piece
+            libc::fcntl(file.as_raw_fd(), libc::F_PREALLOCATE, &raw mut want) == 0
+        }
+    };
+    if !given {
+        let e = std::io::Error::last_os_error();
+        // exFAT and network drives do not know it: the size alone, as before.
+        if e.kind() == std::io::ErrorKind::StorageFull {
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// An error when the drive of the file has less than `bytes` left. One that does not say has enough.
+#[cfg(target_os = "linux")]
+pub(super) fn ensure_room(file: &File, bytes: u64) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: all zeros is a valid statvfs, and the File owns the live descriptor.
+    let mut drive: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstatvfs(file.as_raw_fd(), &raw mut drive) } == 0
+        && drive.f_blocks > 0
+        && bytes > drive.f_bavail.saturating_mul(drive.f_frsize)
+    {
+        return Err(std::io::Error::from_raw_os_error(libc::ENOSPC));
+    }
+    Ok(())
 }
 
 /// Whether the file can have parts that were never written and take no room.

@@ -705,6 +705,17 @@ const checks = {
     assert.ok(q.app.querySelector(".status"), "and it begins once it is let in");
   },
 
+  async "a download that gets its room says so and how far that is"() {
+    const p = page({
+      h1: torrent("Takes", { state: "allocating", progress: 0, bolttorrent_reserved: 0.34 }),
+      h2: torrent("Elsewhere", { state: "allocating", progress: 0 }),
+    }, { prefs: { locale: "ru" } });
+    await p.settle();
+    const told = (name) => [p.rows()[name].progress, p.rows()[name].state];
+    assert.deepEqual(told("Takes"), ["0 %", "Занимает место на диске 34 %"]);
+    assert.deepEqual(told("Elsewhere"), ["0 %", "Занимает место на диске"], "qBittorrent says no more");
+  },
+
   async "a check says how far it read, one waiting for it says no percent"() {
     const p = page({
       h1: torrent("Waits", { state: "checkingResumeData", progress: 0, bolttorrent_waits: "check" }),

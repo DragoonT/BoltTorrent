@@ -364,6 +364,7 @@
     "queuedDL": ["Queued", "В очереди"],
     "stoppedDL": ["Stopped", "Остановлен"],
     "checkingDL": ["Checking", "Проверка"],
+    "allocating": ["Reserving disk space", "Занимает место на диске"],
     "uploading": ["Seeding", "Раздаётся"],
     "stalledUP": ["Seeding", "Раздаётся"],
     "forcedUP": ["Seeding (forced)", "Раздаётся вне очереди"],

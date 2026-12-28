@@ -2360,6 +2360,7 @@ impl Session {
                 journal: self.journal.clone(),
                 runs: Default::default(),
                 left_unsized: Default::default(),
+                reserving: Default::default(),
                 asks_first: std::sync::atomic::AtomicBool::new(opts.ask_about_other_files),
                 other_files: Default::default(),
                 upload_gate: Default::default(),
@@ -2504,6 +2505,10 @@ impl Session {
                     .create(removed.shared(), &metadata)
             });
 
+        if let Ok(files) = &storage {
+            // Issue #176: it does not go on with them.
+            removed.shared.unchoose(&**files, &HashSet::new());
+        }
         // Issue #72: before the file goes, and before anybody moves what it speaks of.
         if keep_fastresume {
             removed.shared.save_hashed(&self.bitv_factory).await;

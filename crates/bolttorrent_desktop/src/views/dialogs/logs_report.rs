@@ -141,6 +141,7 @@ fn list(s: &Snapshot) -> String {
         (of(StateName::Downloading), "downloading"),
         (of(StateName::Seeding), "seeding"),
         (of(StateName::Checking), "checking"),
+        (of(StateName::Reserving), "reserving disk space"),
         (of(StateName::Paused), "paused"),
         (of(StateName::Error), "with an error"),
     ];

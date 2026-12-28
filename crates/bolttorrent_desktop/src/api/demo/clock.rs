@@ -140,6 +140,13 @@ impl State {
                 }
                 t.sync_check();
             }
+            if t.t.state == StateName::Reserving && on {
+                let f = t.t.check_fraction.unwrap_or(0.0) + 0.004;
+                t.t.check_fraction = (f < 1.0).then_some(f);
+                if f >= 1.0 {
+                    t.t.state = StateName::Downloading;
+                }
+            }
             t.t.uploaded_bytes += t.t.up_bps;
             links::tick(t);
             if t.t.down_bps > 0 && t.t.direct.as_ref().is_some_and(|d| !d.size_known) {

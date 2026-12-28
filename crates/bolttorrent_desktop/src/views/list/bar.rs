@@ -50,7 +50,7 @@ impl Fill {
 /// It works now; the bar of one that stands is paler.
 fn runs(t: &Torrent) -> bool {
     match t.state {
-        StateName::Seeding | StateName::Downloading | StateName::Moving => true,
+        StateName::Seeding | StateName::Downloading | StateName::Reserving | StateName::Moving => true,
         StateName::Checking => !t.check_waits(),
         _ => false,
     }
