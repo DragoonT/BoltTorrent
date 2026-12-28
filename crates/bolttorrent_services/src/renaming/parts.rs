@@ -68,6 +68,9 @@ static GOES_ON: LazyLock<Regex> = LazyLock::new(|| re(r"^[ .](\p{L}+)"));
 static EPISODE_NEXT: LazyLock<Regex> =
     LazyLock::new(|| re(&format!(r"(?i)^(?:{EPISODES}|eps?|e|эп|сер|вып)$")));
 
+/// «ТВ-2», "TV-2": the season of an anime in Russian releases. "TV-14" is for whom it is.
+static SEASON_TV: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}((?:ТВ|TV)-([1-6])){R}")));
+
 /// "ep 5", "E05", "эп. 5", "#5": the short words.
 static SHORT: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
@@ -230,7 +233,7 @@ pub(super) fn season_in(text: &str, is_file: bool) -> Option<(u32, Range<usize>)
         }
         return Some((number(&c, 2)?, whole.start()..first.end()));
     }
-    let c = SEASON_SHORT.captures(text)?;
+    let c = SEASON_SHORT.captures(text).or_else(|| SEASON_TV.captures(text))?;
     one(c.get(1)?.range(), number(&c, 2)?)
 }
 
@@ -932,6 +935,17 @@ pub(super) fn show_of(name: &str) -> String {
         _ => release.name,
     };
     clean(&SPAN.replace(&show, ""))
+}
+
+/// "Kaze no Umi S2" is the second season of "Kaze no Umi": the season has its own place in a name.
+pub(super) fn without_season(show: &str) -> &str {
+    let is_word = |text: &str| text.contains(char::is_alphanumeric);
+    match season_in(show, false) {
+        Some((_, at)) if is_word(&show[..at.start]) && !is_word(&show[at.end..]) => {
+            show[..at.start].trim_end_matches(|c: char| c.is_whitespace() || "-–—,.:/([".contains(c))
+        }
+        _ => show,
+    }
 }
 
 /// Without what no name of a file can have.

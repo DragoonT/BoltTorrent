@@ -177,6 +177,39 @@ fn an_album_is_no_series() {
     );
 }
 
+/// The season at the end of the show's name has its own place in the new one.
+#[test]
+fn the_season_is_no_part_of_the_name_of_the_show() {
+    let table = [
+        ("[Group] Kaze no Umi S2", "[Group] Kaze no Umi S2 - 01.mkv", "Kaze no Umi - S02E01.mkv"),
+        ("[Group] Kaze no Umi S2 - 01.mkv", "[Group] Kaze no Umi S2 - 01.mkv", "Kaze no Umi - S02E01.mkv"),
+        ("Kaze.no.Umi.S2.1080p", "Kaze.no.Umi.S2.E03.mkv", "Kaze no Umi - S02E03.mkv"),
+        ("Kaze no Umi (S2)", "04.mkv", "Kaze no Umi - S02E04.mkv"),
+        ("Kaze no Umi Season 2", "Kaze no Umi - 01.mkv", "Kaze no Umi - S02E01.mkv"),
+        ("Kaze no Umi 2nd Season", "Kaze no Umi 2nd Season - 01.mkv", "Kaze no Umi - S02E01.mkv"),
+        ("Море ветра 2 сезон", "01.mkv", "Море ветра - S02E01.mkv"),
+        ("Море ветра ТВ-2", "Море ветра ТВ-2 - 01.mkv", "Море ветра - S02E01.mkv"),
+        ("Море ветра (ТВ-2) [1080p]", "Море ветра (ТВ-2) - 05.mkv", "Море ветра - S02E05.mkv"),
+        ("Mob Psycho 100 S2", "Mob Psycho 100 S2 - 06.mkv", "Mob Psycho 100 - S02E06.mkv"),
+        ("86 S2", "86 S2 - 03.mkv", "86 - S02E03.mkv"),
+        // A number is no season, and a name is never left empty.
+        ("Mob Psycho 100", "Mob Psycho 100 - 05.mkv", "Mob Psycho 100 - S01E05.mkv"),
+        ("Area 51", "Area 51 - 05.mkv", "Area 51 - S01E05.mkv"),
+        ("Studio 60", "Studio 60 - 05.mkv", "Studio 60 - S01E05.mkv"),
+        ("Метод 2", "Метод 2 - 05.mkv", "Метод 2 - S01E05.mkv"),
+        ("S2", "05.mkv", "S2 - S02E05.mkv"),
+        // Several seasons are the season of no file.
+        ("Kaze no Umi S1-S2", "Kaze no Umi S1 - 01.mkv", "Kaze no Umi S1-S2 - S01E01 - Kaze no Umi.mkv"),
+        ("Reality TV-14", "Reality TV-14 - 05.mkv", "Reality TV-14 - S01E05.mkv"),
+    ];
+    for (torrent, file, new) in table {
+        assert_eq!(auto(torrent, &[file]), [new], "{torrent}");
+    }
+    // With its folder in it, as torrents mostly have one.
+    let both = ["Kaze no Umi S2/01.mkv", "Kaze no Umi S2/02.mkv"];
+    assert_eq!(auto("Kaze no Umi S2", &both)[1], "Kaze no Umi - S02E02.mkv");
+}
+
 /// What one name leaves open the others of its folder may say.
 #[test]
 fn a_folder_says_more_than_a_name() {

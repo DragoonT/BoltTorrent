@@ -620,16 +620,16 @@ impl Renaming {
     }
 }
 
-/// The torrent's top folder, else its name, without the marks of the quality.
+/// The torrent's top folder, else its name, without the season and the marks of the quality.
 fn show(name: &str, files: &[FileOf]) -> String {
     let mut tops = files.iter().filter(|f| f.kind == Kind::Episode).map(|f| &f.path);
     let top = tops.next().filter(|p| p.len() > 1).map(|p| &p[0]);
     if let Some(top) = top.filter(|top| !parts::is_sorting(top))
         && tops.all(|p| p.len() > 1 && p[0] == *top)
     {
-        return parts::show_of(top);
+        return parts::without_season(&parts::show_of(top)).to_owned();
     }
-    parts::show_of(name)
+    parts::without_season(&parts::show_of(name)).to_owned()
 }
 
 /// Reads every name, then takes the parts with what the names beside each say.
