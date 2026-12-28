@@ -224,6 +224,10 @@ fn is_year(n: u32) -> bool {
     (1900..=2099).contains(&n)
 }
 
+fn is_resolution(n: u32) -> bool {
+    matches!(n, 360 | 480 | 540 | 576 | 720 | 1080 | 1440 | 2160 | 4320)
+}
+
 /// What one name says, before it is compared with the others.
 #[derive(Default)]
 pub(super) struct Read {
@@ -286,6 +290,27 @@ fn is_range(first: u32, last: u32, said: bool, ends: bool) -> bool {
     last > first && last - first <= if said { 30 } else if ends { 4 } else { 1 }
 }
 
+/// What a second number behind the first one says.
+enum Until {
+    /// It is none of an episode: the first one is alone.
+    One,
+    Last(u32),
+    /// The file has many of them, and which is not to be guessed: "S01E01-10".
+    Pack,
+}
+
+/// `is_range`, with `after`: what follows the last number.
+fn until(first: u32, last: u32, said: bool, after: &str) -> Until {
+    let ends = ends(after);
+    if is_range(first, last, said, ends) {
+        Until::Last(last)
+    } else if last > first && ends && !is_year(last) && !is_resolution(last) {
+        Until::Pack
+    } else {
+        Until::One
+    }
+}
+
 /// What follows is no word that the number before it could belong to.
 fn ends(after: &str) -> bool {
     let after = after.trim_start_matches([' ', '.']);
@@ -308,13 +333,21 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
 
     if let Some(c) = EPISODE.captures(&text) {
         let (whole, first) = (c.get(1).unwrap(), number(&c, 3).unwrap_or(0));
-        let before = |m: regex::Match| text[..m.start()].ends_with(['e', 'E']);
-        let last = c.get(4).filter(|m| {
-            m.as_str().parse().is_ok_and(|l| is_range(first, l, before(*m), ends(&text[whole.end()..])))
-        });
-        // "S01E05-2024": the year is no episode.
-        let mut end = if last.is_none() && c.get(4).is_some() { c.get(3).unwrap().end() } else { whole.end() };
-        let mut last = last.and_then(|m| m.as_str().parse().ok());
+        let mut end = whole.end();
+        let mut last = None;
+        if let Some((m, l)) = c.get(4).zip(number(&c, 4)) {
+            let said = text[..m.start()].ends_with(['e', 'E']);
+            match until(first, l, said, &text[whole.end()..]) {
+                Until::Last(l) => last = Some(l),
+                Until::Pack => {
+                    out.season = number(&c, 2).map(|s| (s, whole.range()));
+                    out.pack(first, whole.range());
+                    return out;
+                }
+                // "S01E05-2024": the year is no episode.
+                Until::One => end = c.get(3).unwrap().end(),
+            }
+        }
         while let Some(m) = MORE.captures(&text[end..]) {
             let next = number(&m, 2).unwrap_or(0);
             if number(&m, 1).is_some_and(|s| Some(s) != number(&c, 2)) || next != last.unwrap_or(first) + 1 {
@@ -329,10 +362,18 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
     }
     if let Some(c) = CROSS.captures(&text) {
         let (whole, first) = (c.get(1).unwrap(), number(&c, 3).unwrap_or(0));
-        let last = number(&c, 4).filter(|l| is_range(first, *l, false, ends(&text[whole.end()..])));
-        let end = if last.is_none() && c.get(4).is_some() { c.get(3).unwrap().end() } else { whole.end() };
+        let (last, end) = match number(&c, 4).map(|l| until(first, l, false, &text[whole.end()..])) {
+            None => (first, whole.end()),
+            Some(Until::Last(last)) => (last, whole.end()),
+            Some(Until::One) => (first, c.get(3).unwrap().end()),
+            Some(Until::Pack) => {
+                out.season = number(&c, 2).map(|s| (s, whole.range()));
+                out.pack(first, whole.range());
+                return out;
+            }
+        };
         out.season = number(&c, 2).map(|s| (s, whole.start()..end));
-        out.episode = Some((first, last.unwrap_or(first), whole.start()..end));
+        out.episode = Some((first, last, whole.start()..end));
         return out;
     }
     if let Some(c) = only(&SPECIAL, &text, 2) {
@@ -366,8 +407,17 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
         if !(c[2].eq_ignore_ascii_case("e") && first.len() < 2)
             && let Some(n) = number(&c, 3)
         {
-            let last = number(&c, 4).filter(|l| *l > n && *l < n + 200).unwrap_or(n);
-            out.episode = Some((n, last, whole.range()));
+            let said = c.get(4).is_some_and(|m| !text[first.end()..m.start()].ends_with('-'));
+            let (last, end) = match number(&c, 4).map(|l| until(n, l, said, &text[whole.end()..])) {
+                None => (n, whole.end()),
+                Some(Until::Last(last)) => (last, whole.end()),
+                Some(Until::One) => (n, first.end()),
+                Some(Until::Pack) => {
+                    out.pack(n, whole.range());
+                    return out;
+                }
+            };
+            out.episode = Some((n, last, whole.start()..end));
             return out;
         }
     }
@@ -398,10 +448,9 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
         let end = m.end() + if more { 2 } else { 0 };
         (!is_no_episode(&text[..m.start()])).then(|| (n, n, m.start()..end))
     };
-    let resolution = |n: u32| matches!(n, 360 | 480 | 540 | 576 | 720);
     out.episode = plain(&NUMBER)
         .or_else(|| plain(&BETWEEN))
-        .or_else(|| plain(&BRACKET).filter(|(n, ..)| !resolution(*n)));
+        .or_else(|| plain(&BRACKET).filter(|(n, ..)| !is_resolution(*n)));
     if out.episode.is_some() {
         out.bare = true;
         return out;
@@ -483,10 +532,15 @@ fn by_word(text: &str, show: &[String]) -> ByWord {
         if (said || !spaced) && is_range(first, last, said, ends(rest)) {
             return Some(((first, last, whole), a, false));
         }
-        // "episode 5 - 10" may be six of them, or the title is "10".
-        let doubt = spaced && last > first && !rest.contains(char::is_alphanumeric);
+        // "episode 5 - 10" may be six of them, or the title is "10". «выпуск 201-210» is a pack.
+        let doubt = match spaced {
+            true => last > first && !rest.contains(char::is_alphanumeric),
+            false => matches!(until(first, last, said, rest), Until::Pack),
+        };
         Some((one, a, doubt))
     });
+    // «201-210 выпуск»: many in one file.
+    let mut is_pack = false;
     let before = only(&NUMBER_FIRST, text, 2).and_then(|c| {
         let whole = c.get(1)?.range();
         let (a, b) = (c.get(2)?, c.get(3));
@@ -499,9 +553,16 @@ fn by_word(text: &str, show: &[String]) -> ByWord {
         if (said || !spaced) && is_range(first, last, said, true) {
             return Some(((first, last, whole), a, true));
         }
+        if last > first && (said || !spaced) {
+            is_pack = true;
+            return Some(((first, last, whole), a, true));
+        }
         // "Name 2 - 05 серия": the 2 is the name's.
         Some(((last, last, b.start()..whole.end), b, !c[4].is_empty()))
     });
+    if is_pack && let Some(((first, _, at), ..)) = before {
+        return ByWord::Unclear(first, at);
+    }
     let padded = |m: &regex::Match| m.len() > 1 && m.as_str().starts_with('0');
     // «05 серия (2020)»: the year is nobody's number.
     let after = match after {
@@ -601,6 +662,10 @@ pub(super) fn agree(reads: &mut [(&str, &mut Read)], season: Option<u32>) {
 }
 
 impl Read {
+    fn pack(&mut self, n: u32, at: Range<usize>) {
+        self.unclear = Some(Doubt { n, at, leads: false, padded: false, joined: true });
+    }
+
     /// Its number may be something else after all.
     fn doubt(&mut self) {
         if let Some((n, _, at)) = self.episode.take() {

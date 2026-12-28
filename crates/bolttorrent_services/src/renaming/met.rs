@@ -354,6 +354,18 @@ pub(super) const MET: &[Torrent] = &[
         ("episode 3-13 ghosts.mkv", "Meets(1) Show - S01E03 - 13 ghosts.mkv = 1"),
         ("серия 5-10 негритят.mkv", "Show - S01E05 - 10 негритят.mkv"),
     ]),
+    ("Show", &[
+        ("Show [s01e01-10].avi", "Unclear(1)"),
+        ("Show S02E01-10 1080p.mkv", "Unclear(1)"),
+        ("Show 3x01-12.mkv", "Unclear(1)"),
+        ("Show выпуск 201-210.avi", "Unclear(201)"),
+        ("Show 301-310 выпуск.avi", "Unclear(301)"),
+        ("Show ep 1-10.mkv", "Unclear(1)"),
+        ("Show 1-40 серии.avi", "Unclear(1)"),
+        ("Show S04E01-E05.mkv", "Show - S04E01-E05.mkv"),
+        ("Show ep 5-10 негритят.mkv", "Show - S01E05 - 10 негритят.mkv"),
+        ("Show S05E05-2160.mkv", "Show - S05E05 - 2160.mkv"),
+    ]),
     ("Pokemon", &[
         ("Pokemon 001 - I Choose You.mkv", "Pokemon - S01E01 - I Choose You.mkv"),
         ("Pokemon 002 - Emergency.mkv", "Pokemon - S01E02 - Emergency.mkv"),
