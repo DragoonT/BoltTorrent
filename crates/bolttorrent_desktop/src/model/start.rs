@@ -95,7 +95,8 @@ impl AppModel {
         let pick = match &o.pick {
             Some(p) => {
                 let p = p.to_lowercase();
-                list.iter().find(|t| t.name.to_lowercase().contains(&p))
+                let called = |name: &str| name.to_lowercase().contains(&p);
+                list.iter().find(|t| called(&t.name) || called(&t.original_name))
             }
             None => list.iter().find(|t| t.state != StateName::Error),
         }
