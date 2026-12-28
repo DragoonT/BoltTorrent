@@ -50,8 +50,17 @@ pub struct Created {
     pub seed_error: Option<String>,
 }
 
+/// The .torrent being made.
+pub(super) struct Creating {
+    pub(super) progress: Arc<CreateTorrentProgress>,
+    pub(super) since: Instant,
+    /// Of what it is made, and the file it becomes.
+    pub(super) path: PathBuf,
+    pub(super) output: PathBuf,
+}
+
 /// Clears the "torrent being created" slot when the creation ends, however it ends.
-struct CreatingSlot<'a>(&'a Mutex<Option<Arc<CreateTorrentProgress>>>);
+struct CreatingSlot<'a>(&'a Mutex<Option<Creating>>);
 
 impl Drop for CreatingSlot<'_> {
     fn drop(&mut self) {
@@ -69,14 +78,14 @@ impl Engine {
 
     /// (bytes hashed, bytes in total) while a torrent is being created.
     pub fn create_progress(&self) -> Option<(u64, u64)> {
-        self.shared.creating.lock().as_ref().map(|p| p.get())
+        self.shared.creating.lock().as_ref().map(|c| c.progress.get())
     }
 
     /// Stops the torrent being created; create_torrent then fails with "Torrent creation
     /// cancelled" and writes nothing.
     pub fn cancel_create(&self) {
-        if let Some(p) = self.shared.creating.lock().as_ref() {
-            p.cancel();
+        if let Some(c) = self.shared.creating.lock().as_ref() {
+            c.progress.cancel();
         }
     }
 }
@@ -159,7 +168,12 @@ impl Shared {
                 creating.is_none(),
                 "Another torrent is already being created"
             );
-            *creating = Some(progress.clone());
+            *creating = Some(Creating {
+                progress: progress.clone(),
+                since: Instant::now(),
+                path: path.clone(),
+                output: output.clone(),
+            });
         }
         let _slot = CreatingSlot(&self.creating);
         let created = create_torrent(

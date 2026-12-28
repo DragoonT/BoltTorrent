@@ -63,12 +63,42 @@ pub(in crate::engine) struct FileMoves {
     left: Mutex<HashMap<PathBuf, (String, Instant)>>,
     /// Those of `leftovers` (by download) and `left` (by manifest) being ended now, by one
     /// caller at a time.
-    settling: Mutex<HashSet<String>>,
+    settling: Mutex<Vec<String>>,
     /// What the rows say of a manifest left (`Shared::file_move_note`): its download, the text.
     notes: Mutex<HashMap<PathBuf, (String, String)>>,
     /// `path_key` of the folders compared, so that a tick does not ask the disk (a sleeping
     /// network drive) again and again.
     keys: Mutex<HashMap<PathBuf, PathBuf>>,
+}
+
+impl FileMoves {
+    /// Issue #181: the moves that failed and are tried again, each with its file when it goes by itself.
+    pub(in crate::engine) fn failed(&self, now: Instant) -> Vec<(String, Option<usize>, Instant)> {
+        let failures = self.failures.lock();
+        let later = failures.iter().filter(|(_, (at, _))| *at > now);
+        later.map(|((hash, file), (at, _))| (hash.clone(), *file, *at)).collect()
+    }
+
+    /// Issue #181: the downloads with originals that could not be deleted: when it is tried again, and
+    /// what their row says of it.
+    pub(in crate::engine) fn originals_left(&self) -> Vec<(String, Instant, Option<String>)> {
+        let mut all: HashMap<String, (Instant, Option<String>)> = HashMap::new();
+        for (hash, (at, _)) in &*self.leftovers.lock() {
+            all.insert(hash.clone(), (*at, None));
+        }
+        for (hash, at) in self.left.lock().values() {
+            let next = &mut all.entry(hash.clone()).or_insert((*at, None)).0;
+            *next = (*next).min(*at);
+        }
+        if !all.is_empty() {
+            for (hash, text) in self.notes.lock().values() {
+                if let Some((_, note)) = all.get_mut(hash) {
+                    *note = Some(text.clone());
+                }
+            }
+        }
+        all.into_iter().map(|(hash, (at, note))| (hash, at, note)).collect()
+    }
 }
 
 impl Shared {
@@ -385,10 +415,14 @@ impl Shared {
             job.to.clone(),
             job.files.clone(),
         );
+        let working = self.works.begin(What::MoveFiles, hash, None, Some(job.files.len()));
+        let share = working.pace();
+        share.goes(&job.from, &job.to);
         let (id, live) = (hash.to_owned(), layout.clone());
         let moved = tokio::task::spawn_blocking(move || {
             // Nothing is written or moved when this fails.
-            let journal = Journal::begin_with(&data, &id, &from, &to, &planned, Some(files))?;
+            let mut journal = Journal::begin_with(&data, &id, &from, &to, &planned, Some(files))?;
+            journal.share = share;
             let copied = journal.transfer_live(live.as_deref(), &name);
             if let (Ok(copies), Some(layout)) = (&copied, &live) {
                 // Read from the copies from now on.
@@ -625,8 +659,12 @@ impl Shared {
         // One at a time: the worker and the move of the finished download come in the same tick,
         // and a second would find the manifest half gone, or delete the next move's.
         let settling = &self.placing.files.settling;
-        if !settling.lock().insert(hash.to_owned()) {
-            return Err(busy());
+        {
+            let mut settling = settling.lock();
+            if settling.iter().any(|h| h == hash) {
+                return Err(busy());
+            }
+            settling.push(hash.to_owned());
         }
         let _turn = Turn(settling, hash.to_owned());
         let let_go = tries + 1 >= LEFTOVER_TRIES;
@@ -704,8 +742,12 @@ impl Shared {
         };
         let settling = &self.placing.files.settling;
         let key = path.display().to_string();
-        if !settling.lock().insert(key.clone()) {
-            return;
+        {
+            let mut settling = settling.lock();
+            if settling.contains(&key) {
+                return;
+            }
+            settling.push(key.clone());
         }
         let _turn = Turn(settling, key);
         let (sh, record) = (self.clone(), path.to_owned());

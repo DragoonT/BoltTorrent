@@ -713,6 +713,7 @@ impl Shared {
                 Err(settled) => return Ok(settled),
             }
         };
+        let _working = self.works.begin(What::MoveParts, hash, None, None);
         let (sh, look, to) = (self.clone(), seed.clone(), target.to_owned());
         let looked = tokio::task::spawn_blocking(move || {
             if !to.is_dir() {

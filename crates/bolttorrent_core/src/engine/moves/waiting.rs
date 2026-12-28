@@ -24,11 +24,11 @@ impl Drop for WorkerFlag<'_> {
 }
 
 /// A download's place in `moving_soon`, given up when its turn is over, however it ends.
-pub(super) struct Turn<'a>(pub(super) &'a Mutex<HashSet<String>>, pub(super) String);
+pub(super) struct Turn<'a>(pub(super) &'a Mutex<Vec<String>>, pub(super) String);
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
-        self.0.lock().remove(&self.1);
+        self.0.lock().retain(|h| *h != self.1);
     }
 }
 
@@ -171,7 +171,7 @@ impl Shared {
         // In the order `run_pending_moves` takes the two.
         let queue = self.pending_moves.lock();
         queue.iter().any(|p| p.hash == hash && p.finished_unix == finished_unix)
-            || self.moving_soon.lock().contains(hash)
+            || self.moving_soon.lock().iter().any(|h| h == hash)
     }
 
     /// The "Download complete" event that waited for the move, recorded now that the files are

@@ -52,10 +52,11 @@ struct Kept {
 
 /// One check of chosen files.
 pub(super) struct Job {
-    hash: String,
+    pub(super) hash: String,
     kind: Kind,
     /// The one asked for first goes first.
-    number: u64,
+    pub(super) number: u64,
+    asked_at: Instant,
     work: Mutex<Work>,
     /// Its turn came (`start_file_checks`), and it reads.
     reading: AtomicBool,
@@ -84,6 +85,16 @@ impl Job {
         self.over.cancelled().await;
         let told = self.told.lock().clone();
         told.unwrap_or_else(|| Err("The check was stopped".into())).map_err(|e| anyhow!(e))
+    }
+
+    /// How far it is while it reads; else since when it waits.
+    pub(super) fn disk_work(&self) -> Result<(u32, librqbit::DiskWork), (u32, Instant)> {
+        let work = self.work.lock();
+        let files = u32::try_from(work.files.len()).unwrap_or(u32::MAX);
+        if !self.reading.load(Ordering::Acquire) {
+            return Err((files, self.asked_at));
+        }
+        Ok((files, work.disk_work(self.asked_at)))
     }
 
     fn row(&self) -> FilesCheckRow {
@@ -136,6 +147,13 @@ impl Rows {
 impl FileChecks {
     pub(super) fn is_on(&self, hash: &str) -> bool {
         self.jobs.lock().contains_key(hash)
+    }
+
+    /// Those that wait or read, the first asked for first.
+    pub(super) fn all(&self) -> Vec<Arc<Job>> {
+        let mut jobs: Vec<_> = self.jobs.lock().values().cloned().collect();
+        jobs.sort_unstable_by_key(|j| j.number);
+        jobs
     }
 
     pub(super) fn is_reading(&self, hash: &str) -> bool {
@@ -273,6 +291,7 @@ impl Shared {
                     hash: hash.to_owned(),
                     kind: seed.kind,
                     number: self.file_checks.asked.fetch_add(1, Ordering::Relaxed),
+                    asked_at: Instant::now(),
                     work: Mutex::new(work),
                     reading: AtomicBool::new(false),
                     turn: tokio::sync::Notify::new(),

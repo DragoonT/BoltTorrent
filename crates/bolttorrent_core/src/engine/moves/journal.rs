@@ -197,7 +197,7 @@ pub(super) struct Journal {
     #[serde(skip)]
     path: PathBuf,
     #[serde(skip)]
-    pub(super) share: Arc<MoveShare>,
+    pub(super) share: Arc<Pace>,
 }
 
 pub(in crate::engine) fn path_of(data: &Path, hash: &str) -> PathBuf {
@@ -562,6 +562,7 @@ impl Journal {
             let index = self.entries[entry]
                 .file
                 .context("bug: a file move without its file")?;
+            self.share.file(&self.entries[entry].rel);
             ensure!(
                 Stamp::at(&src)?.is_some_and(|now| now.same_file(&stamp)),
                 "File changed: {}",
@@ -945,6 +946,7 @@ impl Journal {
                     dst,
                     stamp,
                 } => {
+                    self.share.file(&self.entries[entry].rel);
                     ensure!(
                         Stamp::at(&src)?.is_some_and(|now| now.same_file(&stamp)),
                         "File changed: {}",
@@ -1152,12 +1154,13 @@ impl Unfinished {
     }
 
     /// How far it is, for the rows.
-    pub(in crate::engine) fn share(&self) -> Arc<MoveShare> {
+    pub(in crate::engine) fn share(&self) -> Arc<Pace> {
         self.journal.share.clone()
     }
 
     /// Waits for the disks: not on an async thread.
     pub(in crate::engine) fn finish(self) -> anyhow::Result<()> {
+        self.journal.share.begin();
         self.journal.finish(self.steps, self.saved, &self.seed)
     }
 }
@@ -1186,6 +1189,10 @@ pub(super) fn recover(shared: &Shared, path: &Path) -> anyhow::Result<Option<Unf
         .lock()
         .insert(seed.info_hash.clone(), journal.other_folder(&seed));
     if journal.crosses_volumes() && steps.iter().any(|s| matches!(s, Step::Move { .. })) {
+        // Back to where it came from, or on to where it goes when the list has it there.
+        let (from, to) = (&journal.from, &journal.to);
+        if saved { journal.share.goes(from, to) } else { journal.share.goes(to, from) }
+        journal.share.recovers();
         return Ok(Some(Unfinished {
             journal,
             steps,

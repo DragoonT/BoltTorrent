@@ -231,7 +231,7 @@ impl Shared {
         let moves: HashMap<String, Option<f32>> = {
             let moving = self.moving.lock();
             let shares = self.move_shares.lock();
-            let of = |(hash, share): (&String, &Arc<moves::MoveShare>)| {
+            let of = |(hash, share): (&String, &Arc<Pace>)| {
                 let fraction = moving.contains_key(hash).then(|| share.fraction());
                 (hash.clone(), fraction)
             };

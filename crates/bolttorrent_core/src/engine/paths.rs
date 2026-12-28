@@ -499,7 +499,7 @@ impl Shared {
             return Ok(());
         }
         let wanted: HashSet<_> = download_names(&path_key(folder)?, meta).collect();
-        for (old, info) in deleting {
+        for placing::Going { folder: old, meta: info, .. } in deleting {
             if download_names(&path_key(&old)?, &info).any(|p| wanted.contains(&p)) {
                 return Err(MoveBusy(format!(
                     "The files of \"{}\" in this folder are still being deleted. Try again when that is done",

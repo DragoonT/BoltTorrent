@@ -539,6 +539,7 @@ impl Shared {
         self.check_seed_paths(seed, meta)?;
         self.check_seed_paths(seed, &renamed)?;
 
+        let _working = self.works.begin(What::Rename, hash, None, Some(changes.len()));
         // What the session has whole must be there: a file somebody deleted is none that has not begun yet.
         let handle = torrent_handle(self.session(Kind::Intake).as_ref(), hash);
         let have = handle.map(|h| h.stats().file_progress).unwrap_or_default();
