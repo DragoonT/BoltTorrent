@@ -4,6 +4,7 @@
 use super::{polish_settings::Finder, *};
 use crate::{
     api::{Source, StateName},
+    views::list::menu::playable,
     i18n::Lang,
 };
 
@@ -232,6 +233,37 @@ fn a_finished_one_on_pause_goes_on_from_the_panel(cx: &mut TestAppContext) {
     w.wait(|m| m.torrent(&hash).unwrap().state != StateName::Paused);
     w.frames(2);
     assert!(!w.drawn("panel-seed") && w.drawn("panel-pause"));
+}
+
+/// Issue #174: a film added on pause has not a byte yet, and Play is there in both looks and starts it.
+#[gpui_kit::test]
+fn a_film_on_pause_is_started_by_play(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let b = std::sync::Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+        let mut w = open_on(cx, look, b.clone(), Prefs::default(), StartOptions::default());
+        w.cx.simulate_resize(gpui_kit::size(px(1500.), px(900.)));
+        let hash = w.read(|m| {
+            let mut all = m.snap.as_ref().unwrap().torrents.iter();
+            let film = |t: &&crate::api::Torrent| t.kind == Kind::Intake && !t.finished && playable(t);
+            all.find(film).expect("a film that downloads").info_hash.clone()
+        });
+        b.change(&hash, |t| (t.state, t.progress_bytes, t.finished) = (StateName::Paused, 0, false));
+        w.wait(|m| m.torrent(&hash).unwrap().state == StateName::Paused);
+        let h = hash.clone();
+        w.update_model(|m, cx| {
+            m.set_mode(Kind::Intake, cx);
+            m.select(Some(h), cx);
+        });
+        w.frames(3);
+        if look == Look::Classic {
+            let row: &'static str = format!("torrent-row-{hash}").leak();
+            let at = w.cx.debug_bounds(row).expect("its row").center();
+            w.cx.simulate_mouse_move(at, None, gpui_kit::Modifiers::none());
+            w.frames(2);
+        }
+        w.click_at(if look == Look::Tablo { "panel-play" } else { "row-tool-play" });
+        w.wait(|m| m.torrent(&hash).unwrap().state != StateName::Paused);
+    }
 }
 
 /// One line and one page for a torrent, a link or several; the old keys still open it, and the

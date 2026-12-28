@@ -63,7 +63,7 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 ## While it downloads
 
 - Watch a video or listen to audio before it is complete: the pieces it needs come first, seeking works, and there is an
-  `.m3u8` playlist for VLC and similar players
+  `.m3u8` playlist for VLC and similar players. Play starts a paused download by itself; a complete file plays whatever state its torrent is in
 - Sequential order, or first and last pieces first: for one torrent, in the add dialog, or for every new download in Settings
   → Downloads
 - Each file can be skipped or have a normal or high priority

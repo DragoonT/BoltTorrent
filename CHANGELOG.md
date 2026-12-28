@@ -9,6 +9,12 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- **Play in your player** is there for every video or audio torrent, also for one that was added paused: it starts the download, within the
+  queue and its limits, and the player gets the beginning first. A file that is complete plays whatever state its torrent is in: paused, right after a
+  start, and one you seed through the VPN also while the VPN is off. Nothing is started or sent for that. When something cannot play yet, a message says why.
+
 ## 2.9.2 — 2026-12-28
 
 ![BoltTorrent 2.9.2: a limit is a limit](docs/media/releases/2.9.2/cover.png)

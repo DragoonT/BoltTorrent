@@ -811,6 +811,27 @@ const SAYS: &[(&str, &str)] = &[
         "в списке рабочего стола по-прежнему другая программа",
     ),
     ("Could not write playlist", "Не удалось записать плейлист"),
+    ("This file was deleted from the disk", "Этот файл удалён с\u{a0}диска"),
+    (
+        "The download waits in the queue. It plays when its turn comes, or at once with Force start",
+        "Загрузка ждёт в\u{a0}очереди. Смотреть можно, когда дойдёт её черёд, или сразу, если запустить вне очереди",
+    ),
+    (
+        "All downloads are paused. Resume them first",
+        "Все загрузки на паузе. Сначала продолжите их",
+    ),
+    (
+        "The download is stopped because its drive is almost full",
+        "Загрузка остановлена: на её диске почти нет места",
+    ),
+    (
+        "The download has not started yet. Try again in a moment",
+        "Загрузка ещё не началась. Попробуйте чуть позже",
+    ),
+    (
+        "None of the files chosen for download is a video or audio file",
+        "Среди выбранных файлов нет ни видео, ни музыки",
+    ),
     // ---- mail and passwords
     (
         "Write the address the mail comes from",
