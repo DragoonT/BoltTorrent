@@ -18,7 +18,21 @@ impl Shared {
             let base = parts.folder.parent().filter(|_| is_beside(&parts.folder) && !is_name_taken(&parts.folder));
             base.is_some_and(|base| seed.folder.starts_with(base))
         };
-        if is_here || is_to_come() { Vec::new() } else { parts.files.keys().copied().collect() }
+        if is_here {
+            return Vec::new();
+        }
+        if is_to_come() {
+            // Somebody deleted it, or it is a record from elsewhere. Not where a drive is away: that is no place of ours.
+            let is_mounted = seed.drive.as_deref().is_none_or(crate::disk::is_mounted);
+            if is_mounted
+                && parts.folder.parent().is_some_and(Path::is_dir)
+                && let Err(e) = make_parts_folder(&parts.folder)
+            {
+                tracing::debug!("{e:#}");
+            }
+            return Vec::new();
+        }
+        parts.files.keys().copied().collect()
     }
 
     pub(in crate::engine) fn parts_gone(&self) -> Option<PartsGone> {
@@ -111,7 +125,7 @@ impl Shared {
         }
         let look = move || {
             let cannot = |(folder, _, any_stopped): &(PathBuf, Vec<String>, bool)| {
-                is_name_taken(folder) || *any_stopped && can_hold_parts(folder).is_err()
+                is_name_taken(folder) || *any_stopped && make_parts_folder(folder).is_err()
             };
             beside.into_iter().filter(cannot).flat_map(|(_, hashes, _)| hashes).collect::<Vec<_>>()
         };

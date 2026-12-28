@@ -382,7 +382,8 @@ async fn a_folder_somebody_deletes_is_made_again() {
     case.w.close().await;
 }
 
-/// Two torrents saved in one folder have it together. What is not ours in it stays, and so does the folder then.
+/// Two torrents saved in one folder have it together: it stays while one of them names files in it. What is not ours in it
+/// stays, and so does the folder then.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_torrents_share_it() {
     let mut case = new_download().await;
@@ -395,8 +396,17 @@ async fn two_torrents_share_it() {
     fs::write(case.folder.join("note.txt"), b"mine").unwrap();
     sweep(&case.folder, &"0".repeat(40), |_| false);
     assert_eq!(tree(&case.folder), ["note.txt"]);
-    fs::remove_file(case.folder.join("note.txt")).unwrap();
     drop_parts_folder(&case.folder);
+    fs::remove_file(case.folder.join("note.txt")).unwrap();
+    case.sh().parts_folder_over(&case.folder);
+    assert!(case.folder.exists(), "the list names files in it, and an older version looks for the folder");
+    case.w.engine().remove(&case.w.hash, false).await.unwrap();
+    for _ in 0..400 {
+        if !case.folder.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     assert!(!case.folder.exists());
     case.w.close().await;
 }
@@ -442,7 +452,7 @@ async fn neighbours_do_not_get_in_each_others_way() {
             (0..500).filter(|_| {
                 let mut seed = Seed { parts: None, ..fresh.clone() };
                 sh.give_parts_a_place(&mut seed, &meta, &bytes, false);
-                can_hold_parts(&folder).is_err() || seed.parts.is_none()
+                crate::disk::make_parts_folder(&folder).is_err() || seed.parts.is_none()
             })
             .count()
         });
@@ -450,6 +460,9 @@ async fn neighbours_do_not_get_in_each_others_way() {
         is_over.store(true, Ordering::Release);
         assert_eq!(refused.unwrap(), 0);
     });
+    // Tried for nothing, it goes again.
+    sh.parts_folder_over(&folder);
+    assert!(!folder.exists());
     drop(sh);
     case.w.close().await;
 }

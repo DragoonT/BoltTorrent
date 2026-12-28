@@ -107,6 +107,44 @@ async fn a_finished_download_brings_its_parts_home() {
     }
 }
 
+/// Whether an older version, which knows nothing of this folder, would find it for each record that names files in it: one
+/// that is not there it takes for lost, and never asks anybody for the pieces with a part in it.
+fn older_version_finds_them(data: &Path) -> usize {
+    let list: serde_json::Value = serde_json::from_slice(&std::fs::read(data.join("seeds.json")).unwrap()).unwrap();
+    let all = list["seeds"].as_array().unwrap().iter().map(|s| &s["parts"]);
+    let named = all.filter(|p| p["files"].as_object().is_some_and(|f| !f.is_empty()));
+    named.inspect(|p| assert!(Path::new(p["folder"].as_str().unwrap()).is_dir(), "{p}")).count()
+}
+
+/// Back to an older version at any moment: before the first piece, after a start without the folder, after a move.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_folder_is_there_as_long_as_the_list_names_it() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let pack = Pack::make(tmp.path(), &FILES, &tracker).await;
+    let cfg = test_config(tmp.path());
+    let data = cfg.data_dir.clone().unwrap();
+    let engine = started(&cfg).await;
+    let dl = tmp.path().join("dl");
+    let add = AddRequest { start_paused: true, ..request(&pack, dl.clone()) };
+    let hash = engine.add_request(add).await.unwrap();
+    assert_eq!(older_version_finds_them(&data), 1);
+    engine.shutdown().await;
+    assert_eq!(older_version_finds_them(&data), 1);
+
+    std::fs::remove_dir_all(dl.join(HIDDEN)).unwrap();
+    let engine = started(&cfg).await;
+    wait_until("it is made again", 20, || dl.join(HIDDEN).is_dir()).await;
+    engine.move_storage(&hash, tmp.path().join("moved")).await.unwrap();
+    assert_eq!(older_version_finds_them(&data), 1);
+    assert!(!dl.join(HIDDEN).exists());
+    engine.set_only_files(&hash, vec![0, 1, 2]).await.unwrap();
+    assert_eq!(older_version_finds_them(&data), 0);
+    assert!(!tmp.path().join("moved").join(HIDDEN).exists());
+    engine.shutdown().await;
+}
+
 /// The hidden folder is deleted while the program is off, and its saved pieces say that all is there. The shared ones
 /// are offered to nobody and sent to nobody, whatever says how a start trusts them; nothing stops, and they are
 /// downloaded again as soon as somebody has them.

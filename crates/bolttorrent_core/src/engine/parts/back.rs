@@ -144,6 +144,7 @@ impl Shared {
         let still: BTreeMap<usize, KeptEnds> = now.parts.map(|p| p.files).unwrap_or_default();
         if let Some(parts) = seed.parts {
             sweep(&parts.folder, hash, |index| still.contains_key(&index));
+            self.parts_folder_over(&parts.folder);
         }
         // The folder they were put together in.
         drop_files::sweep_ends_but(&seed.folder, hash, &now.deleted_files.keys().copied().collect());

@@ -8,7 +8,8 @@
 //! (`disk::Place::apart`), so such a piece is checked and given to others like any.
 //!
 //! Beside each download, unless the person says otherwise (issue #180): `<where it is saved>/.bolttorrent-parts`, on
-//! the download's own drive and hidden, made with the first part and gone with the last. A download that was in the
+//! the download's own drive and hidden. It is there for as long as a record of the list names files in it, also before the
+//! first part comes: an older version would take it for lost. A download that was in the
 //! list before that stays as it was until the option is changed by hand (`EngineSettings::parts_place`), which
 //! `Seed::parts` tells: a new one names the folder beside it from the start, also with every file chosen. When its
 //! files move, the parts go along at the end of the move (`parts_go_along`); whatever way it got to another place,
@@ -37,7 +38,7 @@ use librqbit::{KeptEnds, ReadOnlyCheck, TorrentLayout};
 
 use super::{moves::journal::Stamp, *};
 use crate::{
-    disk::{Endings, INCOMPLETE_EXT, can_hold_parts, drop_parts_folder, is_beside, is_name_taken, part_path},
+    disk::{Endings, INCOMPLETE_EXT, drop_parts_folder, is_beside, is_name_taken, make_parts_folder, part_path},
     status::PartsGone,
     store::{Parts, PartsIn},
     unwanted::{inside, outside, the_one},
@@ -528,7 +529,9 @@ impl Shared {
         }
         if is_beside(&folder)
             && !files.is_empty()
-            && let Err(e) = can_hold_parts(&folder)
+            // A drive that is away says nothing of it. The download waits for it as well.
+            && crate::disk::volume_is_there(&crate::disk::volume_root(&folder))
+            && let Err(e) = make_parts_folder(&folder)
         {
             tracing::warn!("\"{}\": the parts of its files left out are made among its files: {e:#}", seed.shown_name());
             self.parts.due.lock().remove(&seed.info_hash);
@@ -732,7 +735,7 @@ impl Shared {
             let (bytes, meta) = read_seed_metainfo(&seed)?;
             let layout = TorrentLayout::of(bytes.clone(), seed.name_rules())?;
             let Some(items) = plan(&seed, &meta, &layout, &[], &aim, &|| false)? else { return Ok(None) };
-            can_hold_parts(&aim.folder)?;
+            make_parts_folder(&aim.folder)?;
             let work = Work { seed, bytes, meta, layout, have: Vec::new(), items };
             let record = write_parts(&work, &aim.folder, &data)?;
             anyhow::Ok(Some((record, work.items)))
@@ -746,6 +749,7 @@ impl Shared {
             Err(e) => Err(e),
         };
         if let Err(e) = done {
+            self.parts_folder_over(&target);
             tracing::warn!("\"{name}\": the parts of its files left out are not beside it yet: {e:#}");
         }
     }
@@ -778,7 +782,9 @@ impl Shared {
     /// `settle_parts_in`, with the folder an error is about.
     async fn settle_parts(self: &Arc<Self>, hash: &str, aim: Aim) -> Result<Settled, (PathBuf, anyhow::Error)> {
         let folder = aim.folder.clone();
-        self.settle_parts_in(hash, aim).await.map_err(|e| (folder, e))
+        let settled = self.settle_parts_in(hash, aim).await;
+        self.parts_folder_over(&folder);
+        settled.map_err(|e| (folder, e))
     }
 
     /// Brings one download in line with the settings: the parts of its files left out go where they
@@ -811,7 +817,7 @@ impl Shared {
             tests::reached(&look.info_hash, tests::At::Looked);
             let items = items.filter(|items| !items.is_empty());
             if items.is_some() && is_beside(&aim.folder) {
-                can_hold_parts(&aim.folder)?;
+                make_parts_folder(&aim.folder)?;
             }
             anyhow::Ok(Some((bytes, meta, layout, print, items)))
         });
@@ -961,6 +967,7 @@ impl Shared {
                 if let Ok(seed) = self.seed(&record.hash) {
                     record.undo(&self.data_dir, &seed);
                 }
+                self.parts_folder_over(target);
                 return Err(e);
             }
         };
@@ -970,7 +977,9 @@ impl Shared {
         }
         self.refresh_metainfo(&seed);
         let (record, data) = (record.clone(), self.data_dir.clone());
+        let before: BTreeSet<PathBuf> = record.files.iter().map(|f| f.root.clone()).collect();
         let gone = tokio::task::spawn_blocking(move || record.finish(&data)).await.unwrap_or(0);
+        before.iter().for_each(|folder| self.parts_folder_over(folder));
         tracing::info!(
             "\"{}\": the parts of {} files left out are in {}, {gone} files made for them are gone",
             seed.shown_name(),
@@ -983,6 +992,8 @@ impl Shared {
     /// What a crash or a power cut stopped is finished or undone, before any session opens a file.
     pub(super) fn recover_parts(&self) {
         for record in record::all(&self.data_dir) {
+            let folders: Vec<PathBuf> =
+                record.files.iter().map(|f| f.root.clone()).chain([record.target.clone()]).collect();
             match self.seed(&record.hash) {
                 Ok(seed) if record.is_listed(&seed) => drop(record.finish(&self.data_dir)),
                 Ok(seed) => record.undo(&self.data_dir, &seed),
@@ -991,6 +1002,7 @@ impl Shared {
                     record.forget(&self.data_dir);
                 }
             }
+            folders.iter().for_each(|folder| self.parts_folder_over(folder));
         }
     }
 

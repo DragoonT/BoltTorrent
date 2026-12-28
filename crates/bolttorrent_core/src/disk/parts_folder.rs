@@ -97,7 +97,8 @@ pub(crate) fn make_parts_dir(dir: &Path) -> std::io::Result<()> {
     })
 }
 
-/// The folder beside the downloads goes when nothing is left in it. Any other one is the person's own.
+/// The folder beside the downloads goes when nothing is left in it. Any other one is the person's own. Whether a record
+/// still needs it is for the caller to know (`Shared::parts_folder_over`).
 pub(crate) fn drop_parts_folder(folder: &Path) {
     if is_beside(folder) {
         with_folder(folder, || drop_if_empty(folder));
@@ -110,16 +111,16 @@ fn drop_if_empty(folder: &Path) {
     }
 }
 
-/// Whether parts can be written into the folder beside the downloads. It is there afterwards only if it was before.
-/// Where they are saved is made by the download itself: nothing is asked of a folder that is not there yet.
-pub(crate) fn can_hold_parts(folder: &Path) -> anyhow::Result<()> {
+/// Makes the folder beside the downloads and writes to it, to see that parts can be there. It stays: a record is to name
+/// files in it, and an older version takes a folder that is not there for one that is gone, and never asks anybody for the
+/// pieces with a part in it. On an error nothing of it is left.
+pub(crate) fn make_parts_folder(folder: &Path) -> anyhow::Result<()> {
     with_folder(folder, || {
         ensure!(!is_name_taken(folder), "{} is not a folder", folder.display());
-        if !folder.parent().is_some_and(Path::is_dir) {
-            return Ok(());
-        }
         let tried = try_folder(folder);
-        drop_if_empty(folder);
+        if tried.is_err() {
+            drop_if_empty(folder);
+        }
         // A full disk holds nothing now, the download's own files no more than these. It is no reason to give the folder up.
         let tried = if tried.as_ref().is_err_and(is_full) { Ok(()) } else { tried };
         tried.with_context(|| format!("Could not write to {}", folder.display()))

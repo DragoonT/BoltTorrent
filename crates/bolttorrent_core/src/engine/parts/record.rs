@@ -117,7 +117,6 @@ impl Record {
                 Ok(()) => {
                     gone += 1;
                     disk::remove_empty_parents(&file.root, std::slice::from_ref(&file.rel));
-                    disk::drop_parts_folder(&file.root);
                 }
                 Err(e) => tracing::info!("{} stays: {e}", from.display()),
             }

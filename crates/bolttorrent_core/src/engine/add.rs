@@ -334,6 +334,9 @@ impl Shared {
         });
         if let Err(e) = saved.await {
             let _ = std::fs::remove_file(&seed.torrent_file);
+            if let Some(parts) = &seed.parts {
+                self.parts_folder_over(&parts.folder);
+            }
             return Err(e);
         }
         self.forget_urls(&hash);

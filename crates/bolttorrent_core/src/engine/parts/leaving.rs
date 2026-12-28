@@ -3,7 +3,7 @@
 use super::*;
 
 /// Removes the small files of a torrent but those to `keep`, and its folder when nothing is left in
-/// it, with the one beside the downloads when it was the last there. Only what is named as such a file is touched.
+/// it. Only what is named as such a file is touched.
 pub(in crate::engine) fn sweep(folder: &Path, hash: &str, keep: impl Fn(usize) -> bool) {
     let dir = folder.join(hash);
     // Never through a link: the folder is made by this program, or it is not ours.
@@ -25,7 +25,6 @@ pub(in crate::engine) fn sweep(folder: &Path, hash: &str, keep: impl Fn(usize) -
         }
     }
     let _ = std::fs::remove_dir(&dir);
-    drop_parts_folder(folder);
 }
 
 impl Shared {
@@ -33,12 +32,32 @@ impl Shared {
     pub(in crate::engine) fn forget_parts(&self, seed: &Seed) {
         if let Some(parts) = seed.parts.clone().filter(|p| !p.files.is_empty()) {
             let (hash, leaving) = (seed.info_hash.clone(), self.parts.leaving.clone());
-            leaving.lock().insert(hash.clone(), (parts.folder, Arc::default()));
-            self.on_blocking(move || sweep_leaving(&leaving, &hash));
+            let folder = parts.folder;
+            leaving.lock().insert(hash.clone(), (folder.clone(), Arc::default()));
+            // It is off the list already.
+            let is_over = !self.names_parts_in(&folder);
+            self.on_blocking(move || {
+                sweep_leaving(&leaving, &hash);
+                if is_over {
+                    drop_parts_folder(&folder);
+                }
+            });
         }
         self.parts.due.lock().remove(&seed.info_hash);
         self.parts.again.lock().remove(&seed.info_hash);
         self.parts.refused.lock().remove(&seed.info_hash);
+    }
+
+    fn names_parts_in(&self, folder: &Path) -> bool {
+        let store = self.store.lock();
+        store.seeds.iter().filter_map(|s| s.parts.as_ref()).any(|p| p.folder == folder && !p.files.is_empty())
+    }
+
+    /// The folder beside the downloads goes once no record of the list names files in it, if nothing else is there.
+    pub(in crate::engine) fn parts_folder_over(&self, folder: &Path) {
+        if is_beside(folder) && !self.names_parts_in(folder) {
+            off_workers(|| drop_parts_folder(folder));
+        }
     }
 
     /// The torrent has its small files in `folder` from now on: what was to go from there when it left
