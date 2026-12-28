@@ -279,6 +279,8 @@ pub use bolttorrent_core::{
 
 /// The copy milestones the engine marks: 1, 2, 5, 10, 20, 50, … × without an end.
 pub use bolttorrent_core::copy_milestones;
+/// Issue #181: what is done with the disk now, and what waits.
+pub use bolttorrent_core::{DiskJob, JobCounts, JobKind, JobState, JobUnit, WaitsFor};
 
 /// A copy milestone a torrent reached: `copies` full copies given away. `at_unix` None: reached before
 /// BoltTorrent kept the dates (only "earlier" is known).

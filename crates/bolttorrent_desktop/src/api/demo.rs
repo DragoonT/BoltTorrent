@@ -70,6 +70,7 @@ mod checks;
 mod complete;
 pub mod remote;
 mod dirs;
+mod disk_jobs;
 pub use dirs::recent_folders;
 
 #[cfg(test)]

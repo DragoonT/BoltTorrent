@@ -446,6 +446,7 @@ impl State {
                 Scenario::Stops => stop_states::seeds(),
                 Scenario::Slow => slow::seeds(),
                 Scenario::Reserving => slow::reserving(),
+                Scenario::Jobs => disk_jobs::seeds(),
                 Scenario::Chosen => check_files::seeds(),
                 _ => seeds(),
             };
@@ -501,6 +502,7 @@ impl State {
             | Scenario::VpnProxy
             | Scenario::Waking
             | Scenario::Reserving
+            | Scenario::Jobs
             | Scenario::Slow => {
                 self.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
@@ -548,6 +550,9 @@ impl State {
             for (t, share) in taken.zip(room) {
                 t.t.check_fraction = Some(share);
             }
+        }
+        if scenario == Scenario::Jobs {
+            disk_jobs::set(self);
         }
         if scenario == Scenario::Chosen {
             check_files::set(self);
@@ -824,7 +829,7 @@ impl State {
         if scenario == Scenario::Lost {
             ev(self, 95, EventKind::AdapterLost, NO_ADAPTER, None);
         }
-        if scenario.plain() || matches!(scenario, Scenario::Waking | Scenario::Slow | Scenario::Reserving) {
+        if scenario.plain() || matches!(scenario, Scenario::Waking | Scenario::Slow | Scenario::Reserving | Scenario::Jobs) {
             self.log.retain(|e| e.scope != Some(Kind::Air));
         }
         if scenario == Scenario::Miles {

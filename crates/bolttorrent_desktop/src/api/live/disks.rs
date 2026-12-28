@@ -3,6 +3,14 @@
 use super::*;
 
 impl DisksApi for LiveCalls {
+    fn disk_jobs(&self) -> Call<Vec<DiskJob>> {
+        self.call(async move |s| Ok(s.disk_jobs()))
+    }
+
+    fn disk_job_counts(&self) -> Call<JobCounts> {
+        self.call(async move |s| Ok(s.disk_job_counts()))
+    }
+
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
         let path = PathBuf::from(path);
         self.call(async move |s| Ok(s.free_space(path).await))
