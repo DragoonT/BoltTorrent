@@ -68,6 +68,9 @@ pub enum Scenario {
     /// Two downloads whose files get their room on a slow disk, before anything comes (issue #176,
     /// `demo/slow.rs`).
     Reserving,
+    /// Everything the disk can be busy with, and everything that can wait for it (issue #181,
+    /// `demo/disk_jobs.rs`).
+    Jobs,
     /// Chosen files of a download checked, each with another result, and such a check under way
     /// (issue #42, `demo/check_files.rs`).
     Chosen,
@@ -164,6 +167,7 @@ impl Scenario {
             "stops" => Some(Scenario::Stops),
             "slow" => Some(Scenario::Slow),
             "reserving" => Some(Scenario::Reserving),
+            "jobs" => Some(Scenario::Jobs),
             "chosen" => Some(Scenario::Chosen),
             "unticked" => Some(Scenario::Unticked),
             "bans" => Some(Scenario::Bans),

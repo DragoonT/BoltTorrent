@@ -462,6 +462,15 @@ impl Services {
         Ok(created)
     }
 
+    /// What is done with the disk now, and what waits (issue #181).
+    pub fn disk_jobs(&self) -> Vec<bolttorrent_core::DiskJob> {
+        self.state.engine.disk_jobs()
+    }
+
+    pub fn disk_job_counts(&self) -> bolttorrent_core::JobCounts {
+        self.state.engine.disk_job_counts()
+    }
+
     pub fn create_progress(&self) -> Option<(u64, u64)> {
         self.state.engine.create_progress()
     }

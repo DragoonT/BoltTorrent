@@ -475,7 +475,7 @@ async fn recovery_rejects_replaced_destination_and_unrelated_manifest_entries() 
     journal.transfer("file").unwrap();
     fs::rename(to.join("file"), to.join("other")).unwrap();
     fs::write(to.join("file"), b"keep").unwrap();
-    let held = |engine: &Engine| engine.shared.held_moves.lock().get(&hash).cloned();
+    let held = |engine: &Engine| engine.shared.held_moves.lock().get(&hash).map(|h| h.text.clone());
     assert!(journal::recover_all(&engine.shared).is_empty());
     assert!(held(&engine).unwrap().contains("File changed"));
     assert_eq!(fs::read(to.join("file")).unwrap(), b"keep");
@@ -514,11 +514,16 @@ async fn an_undecidable_move_holds_only_its_download_until_the_user_decides() {
         engine.shared.moving.lock().contains_key(&hash),
         "both folders stay reserved"
     );
+    // Issue #181.
+    let jobs = engine.disk_jobs();
+    assert!(jobs.len() == 1 && jobs[0].state.needs_user(), "{jobs:?}");
+    assert_eq!((&jobs[0].folder, &jobs[0].to), (&Some(from.clone()), &Some(to.clone())));
     drop(engine);
     let engine = offline(dir.path());
     assert!(journal_file.exists(), "kept over another start");
     engine.remove(&hash, false).await.unwrap();
     assert!(!journal_file.exists());
+    assert_eq!(engine.disk_jobs(), []);
     assert!(engine.shared.moving.lock().is_empty() && engine.shared.held_moves.lock().is_empty());
     assert_eq!(fs::read_dir(engine.data_dir().join("moves")).unwrap().count(), 0);
 }

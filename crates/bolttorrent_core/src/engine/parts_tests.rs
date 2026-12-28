@@ -606,3 +606,18 @@ async fn a_torrent_that_is_back_at_once_keeps_its_parts() {
     drop(sh);
     case.w.close().await;
 }
+
+/// Issue #181.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parts_on_their_way_are_a_job() {
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (engine, told) = (case.w.engine().clone(), seen.clone());
+    once_looked(&case.w.hash, move || told.lock().extend(engine.disk_jobs()));
+    case.turn_on(&case.folder).await;
+    let jobs = std::mem::take(&mut *seen.lock());
+    assert_eq!(jobs.iter().map(|j| j.kind).collect::<Vec<_>>(), [crate::JobKind::MovingParts]);
+    assert_eq!(jobs[0].to.as_ref(), Some(&case.folder));
+    assert_eq!(case.w.engine().disk_jobs(), []);
+    case.w.close().await;
+}

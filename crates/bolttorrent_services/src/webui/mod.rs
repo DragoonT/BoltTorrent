@@ -25,6 +25,7 @@ pub(crate) mod auth;
 mod bencode;
 mod complete;
 mod delete_files;
+mod disk_jobs;
 mod recheck_files;
 mod dyndns;
 mod failed;

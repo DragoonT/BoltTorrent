@@ -19,6 +19,7 @@ use crate::{
     chunk_tracker::{Vouched, is_shared},
     peer_connection::WriterRequest,
     torrent_state::{
+        DiskWork,
         check_progress::{CheckProgress, files_in},
         initializing::pieces_to_sample,
         part_sums,
@@ -122,6 +123,19 @@ impl TorrentStateLive {
             rest.check = self.rest.progress.stats(&self.metadata.file_infos);
         }
         Some(rest)
+    }
+
+    /// Issue #181: how far the check of the rest is, while it reads.
+    pub(crate) fn rest_disk_work(&self) -> Option<DiskWork> {
+        let (since, moved) = self.rest.progress.times()?;
+        Some(DiskWork {
+            done: self.rest.progress.bytes(),
+            total: self.rest.total.load(Ordering::Relaxed),
+            file: self.rest.progress.stats(&self.metadata.file_infos).file.map(|f| f.index),
+            since,
+            moved,
+            at_once: false,
+        })
     }
 
     async fn read_the_rest(

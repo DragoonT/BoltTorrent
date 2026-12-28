@@ -4,6 +4,14 @@ use super::*;
 use crate::api::Shown;
 
 impl DisksApi for DemoCalls {
+    fn disk_jobs(&self) -> Call<Vec<DiskJob>> {
+        self.now(|s| Ok(s.disk_jobs()))
+    }
+
+    fn disk_job_counts(&self) -> Call<JobCounts> {
+        self.now(|s| Ok(JobCounts::of(s.disk_jobs().iter().map(|j| j.state))))
+    }
+
     fn free_space(&self, path: &str) -> Call<Option<u64>> {
         if unreached::on_the_drive_away(path) && self.state.lock().opts.scenario == Scenario::Unreached {
             return ready(Ok(None));

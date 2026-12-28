@@ -236,7 +236,7 @@ impl Plan {
     /// Deletes the files, the download being out of its session. An error: nothing was deleted,
     /// the disk is as it was. Else the record of it, for `Shared::finish_drop`, and why files
     /// stay that do. Blocks, and waits for the user when Windows asks him.
-    fn run(&self, data: &Path, have: &[u8], ask: bool) -> anyhow::Result<(Record, Vec<String>)> {
+    fn run(&self, data: &Path, have: &[u8], ask: bool, pace: &Pace) -> anyhow::Result<(Record, Vec<String>)> {
         let (_, there) = self.look(have)?;
         let mut stamps = Vec::new();
         for (_, path) in &there {
@@ -280,10 +280,7 @@ impl Plan {
         #[cfg(test)]
         tests::reached(&self.seed.info_hash, tests::At::BeforeDelete);
         let paths: Vec<PathBuf> = there.into_iter().map(|(_, path)| path).collect();
-        let kept = match self.mode {
-            RemoveMode::Delete => adding::delete(&paths),
-            RemoveMode::RecycleBin => adding::recycle(&paths, ask),
-        };
+        let kept = pace.delete(&paths, self.mode, ask);
         #[cfg(test)]
         tests::reached(&self.seed.info_hash, tests::At::AfterDelete);
         let kept = kept
@@ -547,7 +544,9 @@ impl Shared {
         };
         let data = self.data_dir.clone();
         let pieces = have.clone();
-        let done = tokio::task::spawn_blocking(move || plan.run(&data, &pieces, attended))
+        let working = self.works.begin(What::DeleteFiles, hash, None, Some(plan.files.len()));
+        let pace = working.pace();
+        let done = tokio::task::spawn_blocking(move || plan.run(&data, &pieces, attended, &pace))
             .await
             .map_err(|e| anyhow!("Internal error: {e}"));
 
