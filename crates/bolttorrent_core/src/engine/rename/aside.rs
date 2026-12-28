@@ -207,6 +207,7 @@ impl Shared {
             }
             let there = steps.iter().zip(&at).filter(|(_, at)| at.is_some()).map(|(s, _)| &s.from);
             let done = make_folders(there).and_then(|()| carry_back(&steps, &mut at));
+            flush_folders(&steps);
             let mut is_missing = false;
             for (i, step) in steps.iter().enumerate() {
                 let Some(at) = &at[i] else { continue };

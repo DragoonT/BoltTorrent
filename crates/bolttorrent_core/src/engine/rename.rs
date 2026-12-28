@@ -758,6 +758,7 @@ impl Shared {
         }
         clean(&record.files, |s| &s.to);
         if is_back(at) {
+            flush_folders(&record.files);
             self.forget_names(&record.hash);
         } else if let Some(e) = failed {
             tracing::warn!("{LEFT}: {e:#}. It is tried again");
@@ -810,14 +811,18 @@ impl Shared {
         let spots = layout.hold(|held| {
             record.files.iter().map(|s| held.spot(s.index).ok().zip(held.full(s.index))).collect::<Vec<_>>()
         });
-        record.files.iter().zip(spots).all(|(step, spot)| {
+        let all = record.files.iter().zip(spots).all(|(step, spot)| {
             !step.via.as_deref().is_some_and(is_there)
                 && spot.is_some_and(|(spot, own)| match spot {
                     Spot::Kept => true,
                     Spot::At(at) => disk::names_of(&own, &endings).contains(&at),
                     Spot::Nowhere => !disk::names_there(&own, &endings).is_empty(),
                 })
-        })
+        });
+        if all {
+            flush_folders(&record.files);
+        }
+        all
     }
 
     /// Gives the files of a rename that was cut off, or could not be taken back, the names the list has
