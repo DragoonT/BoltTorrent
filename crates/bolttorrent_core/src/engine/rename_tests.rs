@@ -892,6 +892,33 @@ async fn a_file_another_torrent_has_by_now_is_left_alone() {
     w.close().await;
 }
 
+/// Removed while one is held and brought back at once: "Check again" finds the file once it is let go of, and
+/// so does a removal with the files.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_brought_back_finds_what_was_set_aside() {
+    for remove in [false, true] {
+        let mut w = World::new(SEASON).await;
+        w.sh().store.lock().find_mut(&w.hash).unwrap().finished_unix = Some(5);
+        let held = stuck(&w).await;
+        w.engine().remove_many(vec![w.hash.clone()], false, true).await.unwrap();
+        assert_eq!(aside(&w).len(), 1);
+        let back = w.engine().bring_back(vec![w.hash.clone()]).await.unwrap();
+        assert!(back.failed.is_empty(), "{:?}", back.failed);
+        drop(held);
+        if remove {
+            w.engine().remove(&w.hash, true).await.unwrap();
+            assert!(!w.home().exists());
+        } else {
+            w.engine().recheck(&w.hash).await.unwrap();
+            assert_eq!(on_disk(&w), ALL);
+            w.sound(&[true; 4], &ALL).await;
+        }
+        assert!(aside(&w).is_empty());
+        w.close().await;
+    }
+}
+
 /// What cannot be is refused before anything is touched, and a strange file is never written over.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_cannot_be_is_refused_as_a_whole() {

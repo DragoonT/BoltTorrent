@@ -857,6 +857,9 @@ impl Shared {
     /// the record: before anything else is done with the files this is to be asked. Call with `op_lock` held.
     pub(super) fn settle_left_names(&self, hash: &str) -> anyhow::Result<()> {
         let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), hash).is_some();
+        if !is_open {
+            self.settle_names_aside(hash)?;
+        }
         if !self.names_left(hash) {
             return Ok(());
         }
@@ -968,7 +971,8 @@ impl Shared {
             Ok(wrong.collect())
         };
         off_workers(|| {
-            let records = self.names_left(hash).then(|| record_path(&self.data_dir, hash));
+            let mut records = self.names_set_aside(hash);
+            records.extend(self.names_left(hash).then(|| record_path(&self.data_dir, hash)));
             let mut wrong = Vec::new();
             for path in records {
                 match look(&path) {
