@@ -88,7 +88,7 @@ pub struct Parts {
 /// Why a file keeps its name, or why its new one cannot be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
-    /// No number of an episode in it.
+    /// No number of an episode in it, or it is a track of an album.
     NoNumber,
     /// This number may be something else than the episode's.
     Unclear(u32),
@@ -642,6 +642,18 @@ fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
         let folder = folders.iter().rev().find_map(|f| parts::season_of_folder(f));
         folder.map(|(n, _)| n).or(of_torrent.map(|s| s.n))
     };
+    let is_series = of_torrent.is_some() || parts::says_episodes(name);
+    if !is_series && !files.iter().any(|f| parts::is_video(f.name())) {
+        let mut folders: HashMap<&[String], Vec<&mut parts::Read>> = HashMap::new();
+        for (file, read) in files.iter().zip(&mut reads).filter(|(f, _)| f.kind == Kind::Episode) {
+            folders.entry(&file.path[..file.path.len() - 1]).or_default().push(read);
+        }
+        for (folders, mut reads) in folders {
+            if season_over(folders).is_none() && !folders.iter().any(|f| parts::says_episodes(f)) {
+                parts::tracks(&mut reads);
+            }
+        }
+    }
     for (file, read) in files.iter().zip(&mut reads).filter(|(_, read)| read.season_in_title) {
         // «4 сезон/08. Сезон 5 на носу»: the folder says it, and in the name it is a title.
         let said = read.season.as_ref().map(|(n, _)| *n);

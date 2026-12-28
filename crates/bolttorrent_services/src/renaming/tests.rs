@@ -138,6 +138,45 @@ fn torrents_as_they_are_met() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Tracks of an album are no episodes: their names stay. What says that it is a series is one, by sound too.
+#[test]
+fn an_album_is_no_series() {
+    let same = |name: &str, files: &[&str]| assert_eq!(auto(name, files), vec!["NoNumber"; files.len()], "{name}");
+    same("Band - Album (2020)", &["01 - Intro.flac", "02 - Song.flac", "03. Third.flac", "cd2/01 - Other.flac"]);
+    same("Band - Discography", &["1999 - First/Band - 01 - One.mp3", "2001 - Second/Band - 02 - Two.mp3"]);
+    same("Книга", &["01.mp3", "02.mp3", "Глава 03.mp3"]);
+    same("Band", &["1 One.mp3", "2 Two.mp3", "3 Three.mp3", "CD 1 of 2.mp3", "Nocturne #2.mp3"]);
+    // Songs with the word in their titles, in an album all the same.
+    same("Album", &["01 - Intro.mp3", "02 - Episode 3.mp3", "03 - Season 2.mp3", "04 - A.mp3", "05 - B.mp3"]);
+
+    assert_eq!(
+        auto("Audio", &["Show S01E02.mp3", "01 - Theme.mp3", "02 - Theme.mp3"]),
+        ["Audio - S01E02 - Show.mp3", "NoNumber", "NoNumber"]
+    );
+    assert_eq!(auto("Audio", &["episode 3.mp3", "intro.mp3"]), ["Audio - S01E03.mp3", "NoNumber"]);
+    assert_eq!(auto("Радио", &["Выпуск 4 - Гость.mp3", "выпуск 5.ogg"]), ["Радио - S01E04 - Гость.mp3", "Радио - S01E05.ogg"]);
+    assert_eq!(auto("Podcast", &["#101 - Guest.mp3", "#102 - Other.mp3"])[1], "Podcast - S01E102 - Other.mp3");
+    // The folder or the torrent says it for all of them.
+    assert_eq!(auto("Drama", &["Season 2/01 - Fire.mp3"]), ["Drama - S02E01 - Fire.mp3"]);
+    assert_eq!(auto("Радио. Выпуски 1-2", &["01.mp3", "02.mp3"])[1], "Радио - S01E02.mp3");
+    // Beside a video the same names are its sound, or nobody's.
+    assert_eq!(
+        auto("Show", &["01 - One.mkv", "01 - One.flac", "Music/02 - Theme.mp3"]),
+        ["Show - S01E01 - One.mkv", "Show - S01E01 - One.flac", "Other"]
+    );
+
+    // A corrected name is the rule of the others all the same.
+    let album = ["01 - Intro.flac", "02 - Song.flac"];
+    assert_eq!(
+        learned("Band", &album, "Band - S01E01 - Intro.flac").unwrap(),
+        ["Band - S01E01 - Intro.flac", "Band - S01E02 - Song.flac"]
+    );
+    assert_eq!(
+        learned("Band - Album", &album, "Band - 01 - Intro.flac").unwrap(),
+        ["Band - 01 - Intro.flac", "Band - 02 - Song.flac"]
+    );
+}
+
 /// What one name leaves open the others of its folder may say.
 #[test]
 fn a_folder_says_more_than_a_name() {
