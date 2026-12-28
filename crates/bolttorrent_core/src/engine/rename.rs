@@ -38,6 +38,20 @@ mod aside;
 /// Said when a rename that was cut off cannot be finished.
 const LEFT: &str = "The renaming of its files was interrupted";
 
+/// How long an open download with a record waits before its files are looked for again.
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
+
+/// The look for the files of an open download that a rename left with wrong names. Not under `op_lock`: a
+/// drive that sleeps is woken by it, and the names are settled once it has answered.
+#[derive(Default)]
+pub(super) struct NamesLook {
+    /// None: there was no look yet.
+    due: Option<Instant>,
+    task: Option<tokio::task::JoinHandle<bool>>,
+    /// No file was known to have a wrong name at the last tick.
+    was_named: bool,
+}
+
 /// The renames under way or cut off, in `renames/<hash>.json` of the data folder.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Record {
@@ -794,18 +808,61 @@ impl Shared {
         self.left_names.lock().contains(hash)
     }
 
-    /// `sync_disk_names` gave the last file its name: the record goes. Call with `op_lock` held.
-    pub(super) fn forget_mended_names(&self) {
-        let left: Vec<String> = self.left_names.lock().iter().cloned().collect();
+    /// The record of an open download goes when `sync_disk_names` gave the last file its name. What that
+    /// cannot do, or a file somebody deleted, is settled now and then (`NamesLook`). Call with `op_lock` held.
+    pub(super) async fn mend_left_names(&self) {
+        let left = self.left_names.lock().clone();
+        self.names_looks.lock().retain(|hash, _| left.contains(hash));
         for hash in left {
             let layout = self.layouts.lock().get(&hash).cloned();
             let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), &hash).is_some();
-            if let Some(layout) = layout.filter(|l| is_open && l.all_named())
-                && off_workers(|| self.all_have_names(&hash, &layout))
-            {
+            let Some(layout) = layout.filter(|_| is_open) else { continue };
+            let mut look = self.names_looks.lock().remove(&hash).unwrap_or_default();
+            let was_named = std::mem::replace(&mut look.was_named, layout.all_named());
+            if look.was_named && !was_named && off_workers(|| self.all_have_names(&hash, &layout)) {
                 self.forget_names(&hash);
+                continue;
+            }
+            let mut patience = Duration::ZERO;
+            if look.task.is_none() && look.due.is_none_or(|due| Instant::now() >= due) {
+                look.due = Some(Instant::now() + LOOK_AGAIN);
+                look.task = self.look_for_left_names(&hash, layout);
+                patience = Duration::from_millis(50);
+            }
+            let done = match &mut look.task {
+                Some(task) => tokio::time::timeout(patience, task).await.ok(),
+                None => None,
+            };
+            if let Some(done) = done {
+                look.task = None;
+                if matches!(done, Ok(true))
+                    && let Err(e) = self.settle_left_names(&hash)
+                {
+                    tracing::debug!("\"{hash}\": {e:#}");
+                }
+            }
+            if self.names_left(&hash) {
+                self.names_looks.lock().insert(hash, look);
             }
         }
+    }
+
+    /// Asks the disk for the files of a record. True: it answers, and by now it does so at once.
+    fn look_for_left_names(
+        &self,
+        hash: &str,
+        layout: Arc<DiskLayout>,
+    ) -> Option<tokio::task::JoinHandle<bool>> {
+        let seed = self.seed(hash).ok()?;
+        let path = record_path(&self.data_dir, hash);
+        Some(tokio::task::spawn_blocking(move || {
+            let look = || -> anyhow::Result<Located> {
+                let steps = read_record(&path)?.unwrap_or_default().files;
+                let (rels, goals) = wanted_names(&steps, &names_in_list(&seed)?);
+                locate_open(&layout, &steps, &goals, &rels)
+            };
+            look().is_ok()
+        }))
     }
 
     /// Takes the files out of `at` that lie under a name another torrent of the list or Air has by now: they
@@ -927,7 +984,15 @@ impl Shared {
                 let done = carry(&steps, &mut at, || ());
                 let files = steps.iter().zip(&rels).zip(&at);
                 held.renamed(files.map(|((s, rel), at)| (s.index, rel.clone(), at.clone())));
-                lost.iter().for_each(|i| held.lost(steps[*i].index));
+                let is_gone = |held: &disk::Held, step: &Step| {
+                    let own = held.full(step.index);
+                    matches!(held.spot(step.index), Ok(Spot::At(at)) if Some(&at) != own.as_ref() && !is_there(&at))
+                };
+                for (i, step) in steps.iter().enumerate() {
+                    if lost.contains(&i) || is_gone(held, step) {
+                        held.lost(step.index);
+                    }
+                }
                 done
             }),
         };

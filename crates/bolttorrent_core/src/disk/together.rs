@@ -50,7 +50,7 @@ impl DiskLayout {
     }
 
     /// The files that have a name another file may have by now: neither their own nor that
-    /// of an unfinished one, nor one in between. `sync_names_but` has to leave them (`Shared::settle_left_names`).
+    /// of an unfinished one, nor one in between. `sync_names_but` has to leave them (`Shared::mend_left_names`).
     pub(crate) fn strange_names(&self) -> BTreeSet<usize> {
         let places = self.places.lock();
         let endings = self.endings.lock();

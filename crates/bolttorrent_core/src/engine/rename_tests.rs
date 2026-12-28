@@ -919,6 +919,29 @@ async fn a_download_brought_back_finds_what_was_set_aside() {
     }
 }
 
+/// The stuck file is deleted by hand: the record goes by itself, and nothing waits for a restart.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stuck_file_that_was_deleted_keeps_no_record() {
+    let mut w = World::new(SEASON).await;
+    drop(stuck(&w).await);
+    let between = on_disk(&w).into_iter().find(|n| n.starts_with(disk::BETWEEN)).unwrap();
+    fs::remove_file(w.home().join(between)).unwrap();
+    for _ in 0..100 {
+        sync(&w).await;
+        if !w.sh().names_left(&w.hash) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!w.sh().names_left(&w.hash));
+    no_record(&w);
+    // As any file deleted by hand: the session knows its name, and makes no empty one in its place.
+    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
+    assert_eq!(layout.on_disk(0), Some(w.home().join("ep 1.mkv")));
+    w.close().await;
+}
+
 /// What cannot be is refused before anything is touched, and a strange file is never written over.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_cannot_be_is_refused_as_a_whole() {

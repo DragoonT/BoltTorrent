@@ -286,7 +286,7 @@ impl Shared {
         fn not_read(unread: &[u64]) -> impl Fn(usize) -> bool + '_ {
             |index| unread.get(index).is_some_and(|bytes| *bytes > 0)
         }
-        // A name a rename left may be another torrent's by now: `settle_left_names` asks.
+        // A name a rename left may be another torrent's by now: `mend_left_names` asks.
         let strange_names = |hash: &str, layout: &DiskLayout| match self.names_left(hash) {
             true => layout.strange_names(),
             false => BTreeSet::new(),
@@ -360,7 +360,7 @@ impl Shared {
                 changed |= self.forget_past_endings(&hash, &layout);
             }
         }
-        self.forget_mended_names();
+        self.mend_left_names().await;
         changed
     }
 
