@@ -3,7 +3,62 @@
 
 use super::*;
 
+/// How long the answer of a drive is waited for. One that is asleep takes seconds; a share whose server is gone, minutes.
+const ANSWER: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 15 });
+
+/// Drives that are being asked, by their roots. One that has not answered yet is not asked anew.
+pub(super) type Asked = Mutex<HashSet<PathBuf>>;
+
+/// Its root is noted as asked for as long as this is held, however the asking ends.
+struct Asking(Arc<Asked>, PathBuf);
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.0.lock().remove(&self.1);
+    }
+}
+
+/// Drives that do not answer before this is let go, for a test.
+#[cfg(test)]
+pub(super) static SILENT: Mutex<Vec<(PathBuf, Arc<Mutex<()>>)>> = Mutex::new(Vec::new());
+
 impl Shared {
+    /// Asks `ask` of each folder, the drives side by side. The answers that come in time.
+    async fn ask_drives<T: Send + 'static>(
+        &self,
+        folders: impl IntoIterator<Item = PathBuf>,
+        ask: impl Fn(&Path) -> T + Send + Sync + 'static,
+    ) -> Vec<(PathBuf, T)> {
+        let mut drives: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+        for folder in folders {
+            drives.entry(crate::disk::volume_root(&folder)).or_default().push(folder);
+        }
+        let ask = Arc::new(ask);
+        let looks = drives.into_iter().filter_map(|(root, folders)| {
+            if !self.parts.asked.lock().insert(root.clone()) {
+                return None;
+            }
+            let (asking, ask) = (Asking(self.parts.asked.clone(), root), ask.clone());
+            let look = tokio::task::spawn_blocking(move || {
+                #[cfg(test)]
+                {
+                    let wait = SILENT.lock().iter().find(|(d, _)| *d == asking.1).map(|(_, wait)| wait.clone());
+                    let _answers = wait.as_ref().map(|wait| wait.lock());
+                }
+                let answers = folders.into_iter().map(|f| (ask(&f), f)).map(|(t, f)| (f, t)).collect::<Vec<_>>();
+                drop(asking);
+                answers
+            });
+            Some(async move { tokio::time::timeout(ANSWER, look).await.ok().and_then(Result::ok).unwrap_or_default() })
+        });
+        futures::future::join_all(looks.collect::<Vec<_>>()).await.into_iter().flatten().collect()
+    }
+
+    /// The drive of the folder has not answered: nothing that waits for it is begun.
+    pub(super) fn is_silent(&self, folder: &Path) -> bool {
+        self.parts.asked.lock().contains(&crate::disk::volume_root(folder))
+    }
+
     /// The files of `seed` that cannot be written now, the folder of their parts being away.
     /// Remembers what was seen, so that a change of it is seen too.
     pub(in crate::engine) fn no_place_for(&self, seed: &Seed) -> Vec<usize> {
@@ -51,14 +106,12 @@ impl Shared {
         // Beside the downloads, the torrents that have a folder of their own in it.
         let of: HashMap<PathBuf, Vec<String>> =
             folders.iter().filter(|f| is_beside(f)).map(|f| (f.clone(), used[f].clone())).collect();
-        let look = move || {
-            let theirs = |f: &PathBuf| {
-                let hashes = of.get(f).into_iter().flatten();
-                hashes.filter(|hash| f.join(hash).is_dir()).cloned().collect::<HashSet<_>>()
-            };
-            folders.into_iter().map(|f| (f.is_dir(), theirs(&f), f)).collect::<Vec<_>>()
+        let ask = move |f: &Path| {
+            let hashes = of.get(f).into_iter().flatten();
+            (f.is_dir(), hashes.filter(|hash| f.join(hash).is_dir()).cloned().collect::<HashSet<_>>())
         };
-        let Ok(now) = tokio::task::spawn_blocking(look).await else { return };
+        let now = self.ask_drives(folders, ask).await;
+        let known = self.parts_gone();
         let mut gone: Option<(PathBuf, usize)> = None;
         let mut emptied: Vec<String> = Vec::new();
         {
@@ -67,7 +120,12 @@ impl Shared {
                 let of_torrent = || used.get(at.parent()?)?.iter().find(|hash| at.ends_with(hash));
                 used.contains_key(at) || of_torrent().is_some()
             });
-            for (is_here, theirs, folder) in now {
+            // What was said of a folder whose drive says nothing now stands.
+            let is_silent = |k: &PartsGone| !now.iter().any(|(f, _)| *f == k.folder);
+            if let Some(k) = known.as_ref().filter(|k| used.contains_key(&k.folder) && is_silent(k)) {
+                gone = Some((k.folder.clone(), used[&k.folder].len()));
+            }
+            for (folder, (is_here, theirs)) in now {
                 if is_beside(&folder) {
                     // The one of a torrent comes with its first part and goes with its last one: nobody is told. But when
                     // somebody deleted it, the pieces it had a part of are to be downloaded again. The one around it may
@@ -95,7 +153,6 @@ impl Shared {
                 self.parts.again.lock().insert(hash);
             }
         }
-        let known = self.parts_gone();
         let Some((folder, count)) = gone else {
             *self.parts.gone.lock() = None;
             return;
@@ -144,13 +201,14 @@ impl Shared {
         if beside.is_empty() {
             return Vec::new();
         }
-        let look = move || {
-            let cannot = |(folder, _, any_stopped): &(PathBuf, Vec<String>, bool)| {
-                is_name_taken(folder) || *any_stopped && make_parts_folder(folder).is_err()
-            };
-            beside.into_iter().filter(cannot).flat_map(|(_, hashes, _)| hashes).collect::<Vec<_>>()
+        let stopped: HashSet<PathBuf> = beside.iter().filter(|(_, _, any)| *any).map(|(f, _, _)| f.clone()).collect();
+        let cannot = move |folder: &Path| {
+            is_name_taken(folder) || stopped.contains(folder) && make_parts_folder(folder).is_err()
         };
-        let mut hashes = tokio::task::spawn_blocking(look).await.unwrap_or_default();
+        let asked = self.ask_drives(beside.iter().map(|(folder, _, _)| folder.clone()), cannot).await;
+        let unfit: HashSet<PathBuf> = asked.into_iter().filter(|(_, cannot)| *cannot).map(|(f, _)| f).collect();
+        let mut hashes: Vec<String> =
+            beside.into_iter().filter(|(f, _, _)| unfit.contains(f)).flat_map(|(_, hashes, _)| hashes).collect();
         hashes.retain(|hash| !self.parts.refused.lock().contains_key(hash));
         hashes
     }

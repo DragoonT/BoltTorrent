@@ -73,6 +73,7 @@ pub(super) struct PartsState {
     busy: AtomicBool,
     last: Mutex<Option<Instant>>,
     rounds: AtomicU32,
+    asked: Arc<look::Asked>,
     /// Whether each folder was there when its downloads went into their session.
     here: Mutex<HashMap<PathBuf, bool>>,
     /// Downloads to put into their session anew, a folder being back or gone.
@@ -641,7 +642,9 @@ impl Shared {
             if self.shutdown.is_cancelled() {
                 return;
             }
-            if self.attach_anew(&hash).await {
+            // Its files are beside its parts, or on the drive that waits for an answer.
+            let is_silent = self.seed(&hash).is_ok_and(|s| self.is_silent(&s.folder));
+            if !is_silent && self.attach_anew(&hash).await {
                 self.parts.again.lock().remove(&hash);
             }
         }
@@ -654,7 +657,12 @@ impl Shared {
                 return;
             }
             // None: what is there stays there.
-            if let Some(aim) = self.seed(&hash).ok().and_then(|s| self.aim(&s, &choice)) {
+            let seed = self.seed(&hash).ok();
+            if let Some((aim, seed)) = seed.and_then(|s| Some((self.aim(&s, &choice)?, s))) {
+                let was = seed.parts.as_ref().map(|p| &p.folder);
+                if [&aim.folder, &seed.folder].into_iter().chain(was).any(|f| self.is_silent(f)) {
+                    continue;
+                }
                 if is_beside(&aim.folder) {
                     self.name_folder_as(&aim.folder, Some(&hash)).await;
                 }

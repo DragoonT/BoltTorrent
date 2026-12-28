@@ -401,6 +401,43 @@ async fn a_neighbour_does_not_hide_that_it_was_deleted() {
     case.w.close().await;
 }
 
+/// A share whose server is gone keeps its answer for minutes: the folders on other drives are looked at all the same, what
+/// is on it is asked once and not again, and nothing is concluded about it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_drive_that_does_not_answer_holds_up_no_other() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    case.round().await;
+    let share = case.w.root().join("share");
+    crate::disk::MORE_DRIVES.lock().push(share.clone());
+    let answer = Arc::new(Mutex::new(()));
+    look::SILENT.lock().push((share.clone(), answer.clone()));
+    let is_silent = answer.lock();
+    let (gone, there) = (crate::disk::parts_beside(&share), case.folder.clone());
+    let used = HashMap::from([(gone.clone(), vec!["f".repeat(40)]), (there.clone(), vec![case.w.hash.clone()])]);
+    fs::remove_dir_all(&there).unwrap();
+    for _ in 0..2 {
+        let began = Instant::now();
+        case.sh().watch_folders(&used, true).await;
+        assert!(began.elapsed() < Duration::from_secs(20));
+        assert!(case.sh().parts.again.lock().contains(&case.w.hash));
+        assert!(case.sh().is_silent(&gone) && !case.sh().is_silent(&there));
+    }
+    assert!(case.sh().cannot_be_beside(&used, true).await.is_empty());
+    drop(is_silent);
+    for _ in 0..400 {
+        if !case.sh().is_silent(&gone) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!case.sh().is_silent(&gone), "asked again from now on");
+    look::SILENT.lock().retain(|(d, _)| *d != share);
+    crate::disk::MORE_DRIVES.lock().retain(|d| *d != share);
+    case.w.close().await;
+}
+
 /// Two torrents saved in one folder have it together: it stays while one of them names files in it. What is not ours in it
 /// stays, and so does the folder then.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
