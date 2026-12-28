@@ -13,10 +13,9 @@ use std::{
 use anyhow::{Context, ensure};
 use librqbit::{Session, TorrentStatsState, file_info::PieceOrder};
 
-use super::{Answer, Engine, Shared, again, endings, off_workers, path_key, paths, read_seed_metainfo, torrent_handle};
+use super::{Answer, Engine, Shared, again, endings, off_workers, path_key, paths, rename, torrent_handle};
 use crate::{
     disk::{self, DiskLayout},
-    file_found::FilesCheckEnd,
     preflight::Metainfo,
     store::{Kind, Seed},
 };
@@ -287,6 +286,11 @@ impl Shared {
         fn not_read(unread: &[u64]) -> impl Fn(usize) -> bool + '_ {
             |index| unread.get(index).is_some_and(|bytes| *bytes > 0)
         }
+        // A name a rename left may be another torrent's by now: `mend_left_names` asks.
+        let strange_names = |hash: &str, layout: &DiskLayout| match self.names_left(hash) {
+            true => layout.strange_names(),
+            false => BTreeSet::new(),
+        };
         let mut changed = false;
         let mut others: Vec<endings::Candidate> = Vec::new();
         let layouts: Vec<(String, Arc<DiskLayout>)> = self
@@ -333,7 +337,9 @@ impl Shared {
                 others.push((hash, layout, stats.file_progress, unread));
                 continue;
             }
-            for problem in off_workers(|| layout.sync_names_but(&stats.file_progress, not_read(&unread))) {
+            let strange = strange_names(&hash, &layout);
+            let keep = |index| not_read(&unread)(index) || strange.contains(&index);
+            for problem in off_workers(|| layout.sync_names_but(&stats.file_progress, keep)) {
                 tracing::debug!("{problem}");
             }
             changed |= self.forget_past_endings(&hash, &layout);
@@ -346,12 +352,15 @@ impl Shared {
         if !others.is_empty() {
             changed |= self.take_ending(&chosen, &others).await;
             for (hash, layout, progress, unread) in others {
-                for problem in off_workers(|| layout.sync_names_but(&progress, not_read(&unread))) {
+                let strange = strange_names(&hash, &layout);
+                let keep = |index| not_read(&unread)(index) || strange.contains(&index);
+                for problem in off_workers(|| layout.sync_names_but(&progress, keep)) {
                     tracing::debug!("{problem}");
                 }
                 changed |= self.forget_past_endings(&hash, &layout);
             }
         }
+        self.mend_left_names().await;
         changed
     }
 
@@ -392,184 +401,16 @@ impl Shared {
         // As `names::plan` takes it.
         let new_name = new_name.trim();
         let _guard = self.op_lock.lock().await;
-        let seed = self.seed(hash)?;
-        ensure!(
-            seed.kind == Kind::Intake,
-            "Files seeded in Air are never renamed. Air seeds your originals as they are"
-        );
-        self.ensure_not_moving(hash)?;
-        self.ensure_drop_over(hash)?;
-        self.ensure_no_leftover(hash)?;
-        self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
-        let meta = match self.metainfo(hash) {
-            Ok(meta) => meta,
-            Err(_) => Arc::new(read_seed_metainfo(&seed)?.1),
-        };
-        // By the names the list shows: a file deleted from the disk (issue #34) has only a small
-        // file there, which keeps its name. It gets the new one in the list, for when it is back.
-        let mut named = (*meta).clone();
-        for file in &mut named.files {
-            file.path = meta.own_path(file).to_vec();
-        }
-        let moved = disk::plan_rename(&named, &from, new_name)?;
-        if moved.is_empty() {
+        let (seed, meta) = self.to_rename(hash).await?;
+        let moved = disk::plan_rename(&rename::named(&meta), &from, new_name)?;
+        if !self.rename_moved(&seed, &meta, moved).await? {
             return Ok(());
         }
-        let mut renamed = (*meta).clone();
-        let mut changes = Vec::new();
-        for (index, path) in &moved {
-            if let Some(gone) = renamed.deleted.get_mut(index) {
-                gone.path.clone_from(path);
-                continue;
-            }
-            let file = renamed
-                .files
-                .iter_mut()
-                .find(|f| f.index == *index)
-                .context("No such file in the torrent")?;
-            let old: PathBuf = file.path.iter().collect();
-            file.path = path.clone();
-            changes.push((*index, old, path.iter().collect::<PathBuf>()));
-        }
-
-        // The new names must not be Air's files, nor any file already there.
-        self.check_seed_paths(&seed, &meta)?;
-        self.check_seed_paths(&seed, &renamed)?;
-        for (index, old, new) in &changes {
-            // In the folder the file is in now (`Seed::split`).
-            let folder = seed.file_folder(*index);
-            for (from, to) in disk::names_of(&folder.join(old), &meta.endings)
-                .into_iter()
-                .zip(disk::names_of(&folder.join(new), &meta.endings))
-            {
-                let to_key = path_key(&to)?;
-                ensure!(
-                    to_key == path_key(&from)? || !to.try_exists()?,
-                    "{} already exists. Choose a different name",
-                    to.display()
-                );
-            }
-        }
-
-        let layout = self.layouts.lock().get(hash).cloned();
-        let rename_one = |index: usize, from: &Path, to: &Path| -> anyhow::Result<()> {
-            match &layout {
-                Some(layout) => layout.rename(index, to).map(|_| ()),
-                None => {
-                    // Not open in the session: whichever name it has on disk.
-                    let folder = seed.file_folder(index);
-                    for (from, to) in disk::names_of(&folder.join(from), &meta.endings)
-                        .into_iter()
-                        .zip(disk::names_of(&folder.join(to), &meta.endings))
-                    {
-                        if std::fs::symlink_metadata(&from).is_ok() {
-                            disk::rename_file(&from, &to)?;
-                        }
-                    }
-                    Ok(())
-                }
-            }
-        };
-        // The folders a rename left empty, each in the folder of its file.
-        let clean = |which: fn(&(usize, PathBuf, PathBuf)) -> &PathBuf| {
-            for change in &changes {
-                let rel = which(change);
-                disk::remove_empty_parents(seed.file_folder(change.0), std::slice::from_ref(rel));
-            }
-        };
-        let undo = |done: &[&(usize, PathBuf, PathBuf)]| {
-            for (index, old, new) in done.iter().rev() {
-                if let Err(back) = rename_one(*index, new, old) {
-                    tracing::warn!("Could not rename {} back: {back:#}", new.display());
-                }
-            }
-            clean(|c| &c.2);
-        };
-        let mut done: Vec<&(usize, PathBuf, PathBuf)> = Vec::new();
-        for change in &changes {
-            let (index, old, new) = change;
-            if let Err(e) = rename_one(*index, old, new) {
-                undo(&done);
-                return Err(e);
-            }
-            done.push(change);
-        }
-        clean(|c| &c.1);
-
-        // Issue #146: with another case only, Windows and a Mac took the files for being there already, and
-        // the folder kept its name. It gets the new one itself, wherever files of it are.
-        let old_name = from.last().map_or("", String::as_str);
-        let above: PathBuf = from[..from.len() - 1].iter().collect();
-        let mut parents: Vec<PathBuf> = Vec::new();
-        if old_name.to_lowercase() == new_name.to_lowercase() {
-            for (index, old, _) in &changes {
-                let parent = seed.file_folder(*index).join(&above);
-                if old.components().count() > from.len() && !parents.contains(&parent) {
-                    parents.push(parent);
-                }
-            }
-        }
-        let name_folder = |parent: &Path, name: &str| {
-            off_workers(|| match &layout {
-                Some(layout) => layout.rename_folder(parent, name),
-                None => disk::rename_folder_case(parent, name),
-            })
-        };
-        let mut folders: Vec<(&PathBuf, String)> = Vec::new();
-        let undo_folders = |folders: &[(&PathBuf, String)]| {
-            for (parent, name) in folders {
-                if let Err(back) = name_folder(parent, name) {
-                    tracing::warn!("Could not name the folder {} again: {back:#}", parent.join(name).display());
-                }
-            }
-        };
-        for parent in &parents {
-            match name_folder(parent, new_name) {
-                Ok(had) => folders.extend(had.map(|had| (parent, had))),
-                Err(e) => {
-                    undo(&done);
-                    undo_folders(&folders);
-                    return Err(e);
-                }
-            }
-        }
-
-        // Kept in seeds.json against the .torrent's own names.
-        let original = std::fs::read(&seed.torrent_file)
-            .ok()
-            .and_then(|bytes| Metainfo::parse_with(&bytes, seed.name_rules()).ok());
-        let saved = self.edit_seed(hash, |s| {
-            for (index, path) in &moved {
-                let own = original.as_ref().and_then(|m| {
-                    m.files
-                        .iter()
-                        .find(|f| f.index == *index)
-                        .map(|f| f.path.clone())
-                });
-                if own.as_ref() == Some(path) {
-                    s.renames.remove(index);
-                } else {
-                    s.renames.insert(*index, path.clone());
-                }
-            }
-            Ok(())
-        })
-        .await;
-        if let Err(e) = saved {
-            // The list keeps the old names, so the files get them back.
-            undo(&done);
-            undo_folders(&folders);
-            return Err(e);
-        }
-        self.metadata
-            .lock()
-            .insert(hash.to_owned(), Arc::new(renamed));
         tracing::info!(
             "Renamed {} in \"{}\" to {new_name}",
             from.join("\\"),
             seed.shown_name()
         );
-        self.publish();
         Ok(())
     }
 }

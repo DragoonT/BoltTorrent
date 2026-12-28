@@ -171,11 +171,11 @@ impl NetworkApi for DemoCalls {
     }
 
     fn i2p(&self) -> Call<I2pView> {
-        ready(Ok(i2p::view()))
+        ready(Ok(self.state.lock().i2p.clone()))
     }
 
     fn set_i2p(&self, settings: I2pSettings) -> Call<()> {
-        ready(i2p::set(settings))
+        ready(i2p::set(&mut self.state.lock().i2p, settings))
     }
 
     fn webui(&self) -> Call<WebUiView> {

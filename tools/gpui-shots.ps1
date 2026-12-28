@@ -369,6 +369,11 @@ $views = [ordered]@{
     "classic-settings" = "mode=intake&look=classic&theme=dark&open=settings"
     # Commands for many torrents at once: "Add links", the bulk edit, the event journal.
     "links"          = "mode=intake&open=links"
+    # Issue #170: the files of a season renamed at once, and the button on the Files tab.
+    "rename-files"         = "mode=intake&scenario=season&open=renamefiles&pick=Keeper"
+    "rename-files-classic" = "look=classic&mode=intake&scenario=season&open=renamefiles&pick=Keeper&theme=light"
+    "rename-files-large"   = "mode=intake&scenario=season&open=renamefiles&pick=Keeper&appearance={'text_size':125}"
+    "rename-files-tab"     = "look=classic&mode=intake&scenario=season&open=details&pick=Keeper&tab=2"
     "classic-links"  = "mode=intake&look=classic&theme=dark&open=links"
     "edit"           = "mode=intake&open=edit&bulk=3"
     "classic-edit"   = "mode=intake&look=classic&theme=light&open=edit&pick=arch"

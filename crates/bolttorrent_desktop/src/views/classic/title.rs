@@ -34,7 +34,7 @@ use crate::{
     theme::{self, Palette},
     views::list::{
         actions::{
-            self as row_actions, AddPeersTo, AfterDoneNothing,
+            self as row_actions, PutNamesBack, RenameTorrentFiles, AddPeersTo, AfterDoneNothing,
             AfterDoneQuit, AfterDoneShutdown, AfterDoneSleep, CopyComment, CopyContentPath,
             CopyHash, CopyHashV2, CopyMagnet,
             CopyName, EditTorrents, ForceStart, LockWindow, OpenFolder, OpenQueueSettings,
@@ -48,6 +48,7 @@ use crate::{
             super_seed_label,
         },
     },
+    views::dialogs::rename_files,
     views::update::{button, say::Say, wipe::Place},
 };
 
@@ -83,6 +84,9 @@ pub struct Now {
     pane_shown: bool,
     /// Something to act on: the picked rows or the selected one.
     has_target: bool,
+    /// That is one torrent, and whether its files have other names than it gives them.
+    one: bool,
+    other_names: bool,
     /// What the layout's own Start, Pause and Remove would change (`ClassicView::can_act`).
     can_start: bool,
     can_pause: bool,
@@ -132,6 +136,8 @@ impl ClassicView {
                 && !detached
                 && m.prefs.layout.classic.pane != crate::layout::PaneDock::Hidden,
             has_target: !targets.is_empty(),
+            one: targets.len() == 1,
+            other_names: targets.first().is_some_and(|t| m.has_other_names(&t.info_hash)),
             can_start,
             can_pause,
             can_remove,
@@ -351,6 +357,18 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                 "square-pen",
                 EditTorrents,
                 any,
+            ),
+            item_if(
+                rename_files::label(),
+                "files",
+                RenameTorrentFiles,
+                n.one && t.is_some_and(rename_files::can),
+            ),
+            item_if(
+                rename_files::back_label(),
+                "undo-2",
+                PutNamesBack,
+                n.one && n.other_names && t.is_some_and(rename_files::can),
             ),
             item_if(
                 // Air's files are seeded where they are: only a download's are moved.
@@ -1035,6 +1053,8 @@ mod tests {
             quiet: false,
             pane_shown: true,
             has_target: some,
+            one: some,
+            other_names: some,
             can_start: some,
             can_pause: some,
             can_remove: some,
@@ -1160,7 +1180,7 @@ mod tests {
         let mut acts = Vec::new();
         for state in [StateName::Checking, StateName::Downloading, StateName::Paused] {
             t.state = state;
-            acts.extend(crate::views::palette::selection_commands(&t, true).into_iter().map(|c| c.4));
+            acts.extend(crate::views::palette::selection_commands(&t, false, true).into_iter().map(|c| c.4));
         }
         assert!(acts.len() > 60, "{}", acts.len());
         for a in acts {
@@ -1189,6 +1209,8 @@ mod tests {
                 R::QueueTop => QueueTop.name(),
                 R::Rename => RenameTorrent.name(),
                 R::ReplaceTrackers => ReplaceTrackerAddress.name(),
+                R::RenameFiles => RenameTorrentFiles.name(),
+                R::FormerNames => PutNamesBack.name(),
                 R::SaveTorrent => SaveTorrentFile.name(),
                 R::SearchDht => SearchDht.name(),
                 R::SuperSeed => SuperSeed.name(),

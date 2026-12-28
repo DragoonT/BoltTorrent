@@ -436,11 +436,23 @@ pub fn failed_text(what: &str, e: &anyhow::Error) -> String {
 /// News for views that is not state: they subscribe with `cx.subscribe(&model, ...)`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiEvent {
+    /// The files of this torrent are called otherwise now (`views::dialogs::rename_files`).
+    NamesChanged(String),
     /// Ctrl+F: the list's search box takes the focus.
     FocusSearch,
     /// Tablo's list opens a torrent's row menu at this point of the window (the details
     /// panel's "More" button).
     RowMenu(String, gpui_kit::Point<gpui_kit::Pixels>),
+}
+
+/// "Rename files" is open (issue #170, `views::dialogs::rename_files`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenameFiles {
+    pub hash: String,
+    /// Only the files under this folder of the torrent; empty: all.
+    pub folder: Vec<String>,
+    /// Esc was pressed outside of it: it goes, unless something typed would be lost.
+    pub closing: bool,
 }
 
 /// A panel that lives in a window of its own was asked for: its window comes forward

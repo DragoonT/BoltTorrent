@@ -56,7 +56,7 @@ fn noise(seed: u64, len: usize) -> Vec<u8> {
         .collect()
 }
 
-fn copy_tree(from: &Path, to: &Path) {
+pub(in crate::engine) fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap().flatten() {
         let at = to.join(entry.file_name());

@@ -1,10 +1,6 @@
 //! The demo's I2P: turned on, connected to a made-up SAM bridge, and an I2P peer or two on
 //! the running downloads, so that screenshots show the settings and the peer rows.
 
-use std::sync::LazyLock;
-
-use parking_lot::Mutex;
-
 use crate::api::types::{I2pSettings, I2pState, I2pView, PeerDetail};
 
 /// Our made-up address.
@@ -16,15 +12,15 @@ const PEERS: [&str; 3] = [
     "nfbie2ktlvmvzf7v4sohxt7gqd2k6pvbhgxkhv2dbd5wyp6dkdla.b32.i2p",
 ];
 
-static VIEW: LazyLock<Mutex<I2pView>> = LazyLock::new(|| {
-    Mutex::new(I2pView {
+pub(super) fn begins() -> I2pView {
+    I2pView {
         settings: I2pSettings {
             enabled: true,
             ..Default::default()
         },
         state: connected(),
-    })
-});
+    }
+}
 
 fn connected() -> I2pState {
     I2pState {
@@ -36,15 +32,10 @@ fn connected() -> I2pState {
     }
 }
 
-pub(super) fn view() -> I2pView {
-    VIEW.lock().clone()
-}
-
-pub(super) fn set(settings: I2pSettings) -> anyhow::Result<()> {
+pub(super) fn set(v: &mut I2pView, settings: I2pSettings) -> anyhow::Result<()> {
     let mut settings = settings;
     settings.sam_host = settings.sam_host.trim().to_owned();
     settings.validate()?;
-    let mut v = VIEW.lock();
     v.state = if !settings.enabled {
         I2pState::default()
     } else if settings.sam_port == 7656 {
@@ -65,9 +56,8 @@ pub(super) fn set(settings: I2pSettings) -> anyhow::Result<()> {
 }
 
 /// A running download's I2P peers while I2P is on (`seed` picks which and how many).
-pub(super) fn add_peers(out: &mut Vec<PeerDetail>, seed: u32, running: bool, total_bytes: u64) {
-    let v = VIEW.lock();
-    if !v.state.connected || !running {
+pub(super) fn add_peers(out: &mut Vec<PeerDetail>, seed: u32, connected: bool, running: bool, total_bytes: u64) {
+    if !connected || !running {
         return;
     }
     let n = 1 + (seed % 2) as usize;
@@ -102,5 +92,29 @@ pub(super) fn add_peers(out: &mut Vec<PeerDetail>, seed: u32, running: bool, tot
             host: bolttorrent_core::i2p::short_b32(addr),
             reconnect_in: None,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{DemoBackend, DemoOptions};
+    use crate::api::{NetworkApi as _, SwarmApi as _};
+    use futures::executor::block_on;
+
+    /// One for the whole program made tests of the peers fail beside those of the settings.
+    #[test]
+    fn each_demo_has_its_own() {
+        let peers = |b: &DemoBackend, hash: &str| {
+            let all = block_on(b.calls.peers(hash)).unwrap();
+            all.iter().filter(|p| p.addr.ends_with(".i2p")).count()
+        };
+        let made = || DemoBackend::without_clock(DemoOptions::default());
+        let (a, b) = (made(), made());
+        let (of_a, of_b) = (a.big_torrent(3, 12), b.big_torrent(3, 12));
+        let mut off = block_on(a.calls.i2p()).unwrap().settings;
+        off.enabled = false;
+        block_on(a.calls.set_i2p(off)).unwrap();
+        assert_eq!(peers(&a, &of_a), 0);
+        assert!(peers(&b, &of_b) > 0 && block_on(b.calls.i2p()).unwrap().state.connected);
     }
 }

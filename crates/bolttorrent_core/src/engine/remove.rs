@@ -52,6 +52,11 @@ impl Shared {
     ) -> anyhow::Result<Option<placing::Deletion>> {
         self.settle_held_move(hash, delete_files)?;
         self.ensure_not_moving(hash)?;
+        // While the list still has the names its files are to have. What is held by a program now is
+        // settled at the next start (`hand_over_names`).
+        if let Err(e) = self.settle_left_names(hash) {
+            tracing::warn!("\"{hash}\": {e:#}");
+        }
         let seed = self.seed(hash)?;
         ensure!(
             !delete_files || seed.kind == Kind::Intake,
@@ -83,6 +88,7 @@ impl Shared {
                 }
             }
             Some(placing::Deletion {
+                renamed: self.files_with_wrong_names(&seed),
                 seed: seed.clone(),
                 meta,
                 mode,
@@ -192,6 +198,7 @@ impl Shared {
         }
         // An original a move of its files left goes by what is on the disk now.
         self.hand_over_left(seed, deletion);
+        self.hand_over_names(seed, deletion);
         if !kept {
             self.forget_deleted_files(seed, deletion.is_some());
         }

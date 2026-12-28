@@ -156,6 +156,7 @@ impl State {
             refuse_late: Default::default(),
             #[cfg(test)]
             settings_file: Vec::new(),
+            i2p: i2p::begins(),
             qb_at: None,
             qb_imported: false,
             r: Rng::new(20261207),
@@ -299,6 +300,7 @@ impl State {
             lost_since: None,
             previews: HashMap::new(),
             prio: HashMap::new(),
+            own_names: HashMap::new(),
             extra_trackers: HashMap::new(),
             gone_trackers: HashMap::new(),
             journal: journal::DemoJournal::default(),
@@ -485,6 +487,7 @@ impl State {
             Scenario::NoAdapter
             | Scenario::Plain
             | Scenario::Unreached
+            | Scenario::Season
             | Scenario::Vpns
             | Scenario::VpnOn
             | Scenario::VpnLost
@@ -562,6 +565,9 @@ impl State {
         }
         if scenario == Scenario::Links {
             links::set(self);
+        }
+        if scenario == Scenario::Season {
+            season::set(self);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {

@@ -1,6 +1,7 @@
 //! What stands over the files: the search, the order, the ticks and what they do.
 
 use super::*;
+use crate::views::dialogs::rename_files;
 
 impl DetailsView {
     /// Classic's header over the file list, its columns over the lines' cells: a name orders
@@ -225,6 +226,27 @@ impl DetailsView {
             } else {
                 bar = bar.child(unticked);
             }
+        }
+        if rename_files::can(t) {
+            // With its words where there is room for them, else its drawing alone.
+            let wide = match self.room.filter(|_| compact) {
+                Some(room) => room >= 640. * scale(),
+                None => !compact && self.pane_width(window, cx) >= 560. * scale(),
+            };
+            let all = |this: &mut Self, _: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
+                this.rename_many(Vec::new(), cx)
+            };
+            bar = bar.child(if wide {
+                button("dt-rename-files", Variant::Quiet, true, Some(glyph::RENAME), rename_files::label(), false, p)
+                    .debug_selector(|| "dt-rename-files".into())
+                    .on_click(cx.listener(all))
+                    .into_any_element()
+            } else {
+                icon_button("dt-rename-files", glyph::RENAME, true, rename_files::label(), p)
+                    .debug_selector(|| "dt-rename-files".into())
+                    .on_click(cx.listener(all))
+                    .into_any_element()
+            });
         }
         // Where there is no room for it, «⋯» at the foot has it.
         if media && !self.tight() {

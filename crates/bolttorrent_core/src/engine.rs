@@ -119,6 +119,7 @@ mod attach;
 mod direct;
 /// A torrent off the list.
 mod remove;
+mod rename;
 
 mod bins;
 /// A torrent just removed from the list, brought back.
@@ -410,6 +411,12 @@ struct Shared {
     /// Downloads whose files are being deleted from the disk, or whose deletion was cut off and
     /// waits for its drive (issue #34, `drop_files.rs`).
     drops: Mutex<HashMap<String, drop_files::DropState>>,
+    /// The downloads with a record of a rename on the disk (`rename.rs`): one under way, or one that
+    /// left a file without its name.
+    left_names: Mutex<HashSet<String>>,
+    names_looks: Mutex<HashMap<String, rename::NamesLook>>,
+    /// The downloads, in the list or not, with a record of a rename that was set aside (`rename/aside.rs`).
+    names_aside: Mutex<HashSet<String>>,
     /// Interrupted moves with files to copy back, started by the next tick.
     recoveries: Mutex<Vec<moves::journal::Unfinished>>,
     /// How far each of them is, and the just finished ones waiting for their turn to move.
@@ -628,6 +635,9 @@ impl Engine {
             air_files: Mutex::new(None),
             deleting: Mutex::new(HashMap::new()),
             drops: Mutex::new(HashMap::new()),
+            left_names: Mutex::default(),
+            names_looks: Mutex::default(),
+            names_aside: Mutex::default(),
             recoveries: Mutex::new(Vec::new()),
             move_shares: Mutex::new(HashMap::new()),
             moves_in_flight: tokio::sync::RwLock::new(()),
@@ -656,6 +666,7 @@ impl Engine {
         });
         undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok());
         // Nothing else runs yet: this thread waits for the disk itself.
+        shared.recover_renames();
         futures::executor::block_on(tokio::task::unconstrained(shared.recover_drops()));
         shared.recover_parts();
         for recovery in moves::journal::recover_all(&shared) {

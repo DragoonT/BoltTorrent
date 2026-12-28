@@ -164,6 +164,7 @@ impl Shared {
             if self.moving.lock().contains_key(hash)
                 || self.held_moves.lock().contains_key(hash)
                 || leftovers.contains(hash)
+                || self.names_left(hash)
                 || self.file_checks.is_on(hash)
             {
                 continue;
@@ -333,6 +334,7 @@ impl Shared {
                 || job.files.iter().any(|&i| seed.file_folder(i) != job.from)
                 || self.moving.lock().contains_key(hash)
                 || self.held_moves.lock().contains_key(hash)
+                || self.names_left(hash)
             {
                 return Ok(());
             }

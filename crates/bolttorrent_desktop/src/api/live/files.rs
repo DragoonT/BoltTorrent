@@ -1,5 +1,7 @@
 //! `FilesApi` over the services.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 impl FilesApi for LiveCalls {
@@ -60,6 +62,22 @@ impl FilesApi for LiveCalls {
     fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()> {
         let hash = hash.to_owned();
         self.call(async move |s| s.rename_path(&hash, from, new_name).await)
+    }
+
+    fn rename_files(&self, hash: &str, names: BTreeMap<u32, String>) -> Call<()> {
+        let hash = hash.to_owned();
+        let names = names.into_iter().map(|(i, name)| (i as usize, name)).collect();
+        self.call(async move |s| s.rename_files(&hash, names).await)
+    }
+
+    fn restore_names(&self, hash: &str) -> Call<()> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.restore_names(&hash).await)
+    }
+
+    fn has_new_names(&self, hash: &str) -> Call<bool> {
+        let hash = hash.to_owned();
+        self.call(async move |s| Ok(s.has_new_names(&hash)))
     }
 
     fn main_path(&self, hash: &str) -> Call<Option<PathBuf>> {

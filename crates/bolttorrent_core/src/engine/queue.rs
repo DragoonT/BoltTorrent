@@ -271,6 +271,8 @@ impl Shared {
                 && seed.finished_unix.is_some()
                 && (matches!(handle.stats().state, TorrentStatsState::Paused)
                     || self.check_first.lock().contains(&seed.info_hash))
+                // One a rename left with a name in between is there, and is read there.
+                && !self.names_left(&seed.info_hash)
                 && let Ok(meta) = self.metainfo(&seed.info_hash)
                 && let Err(e) = off_workers(|| paths::ensure_files_in_place(&seed, &meta))
             {

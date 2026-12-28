@@ -186,6 +186,7 @@ impl Shared {
         self.moving.lock().contains_key(hash)
             || self.held_moves.lock().contains_key(hash)
             || self.ensure_no_leftover(hash).is_err()
+            || self.names_left(hash)
     }
 
     /// Every name of every file of the downloads in the list, as `path_key` spells it, with the

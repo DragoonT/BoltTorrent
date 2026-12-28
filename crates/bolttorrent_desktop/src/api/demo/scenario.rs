@@ -82,6 +82,8 @@ pub enum Scenario {
     BansLong,
     /// Files from http(s) links (issue #46, `demo/links.rs`).
     Links,
+    /// Plain, and a season to be renamed (issue #170, `demo/season.rs`).
+    Season,
     /// Plain, on a computer with VPNs to choose from (issue #75, `demo/vpn.rs`).
     Vpns,
     /// The same, and the torrents go through a WireGuard file.
@@ -167,6 +169,7 @@ impl Scenario {
             "bans" => Some(Scenario::Bans),
             "bans-long" => Some(Scenario::BansLong),
             "links" => Some(Scenario::Links),
+            "season" => Some(Scenario::Season),
             "again" => Some(Scenario::Again),
             "vpns" => Some(Scenario::Vpns),
             "vpnon" => Some(Scenario::VpnOn),
@@ -187,7 +190,7 @@ impl Scenario {
 
     /// As most people have it: the regular network, no Air.
     pub(super) fn plain(self) -> bool {
-        matches!(self, Scenario::Plain | Scenario::Unreached) || self.vpns() && !self.vpns_air()
+        matches!(self, Scenario::Plain | Scenario::Unreached | Scenario::Season) || self.vpns() && !self.vpns_air()
     }
 
     /// A computer with VPNs where one is Air's.

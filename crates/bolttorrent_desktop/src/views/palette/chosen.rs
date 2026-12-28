@@ -1,10 +1,11 @@
 //! The commands for the torrents that are selected now.
 
 use super::*;
+use crate::views::dialogs::rename_files;
 
 /// The torrent commands the palette offers for the selection; `t` is its first torrent, `many`:
-/// there are more.
-pub(crate) fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>> {
+/// there are more; `other_names`: its files are called otherwise than it calls them.
+pub(crate) fn selection_commands(t: &Torrent, many: bool, other_names: bool) -> Vec<Command<RowAct>> {
     let intake = t.kind == Kind::Intake;
     let start = starts(t);
     let mut out: Vec<Command<RowAct>> = vec![
@@ -124,6 +125,24 @@ pub(crate) fn selection_commands(t: &Torrent, many: bool) -> Vec<Command<RowAct>
             RowAct::ReplaceTrackers,
         ),
     ];
+    if !many && rename_files::can(t) {
+        out.push((
+            "files",
+            rename_files::label().to_owned(),
+            "rename files season episodes media library plex jellyfin переименовать файлы сезон серии медиатека имена",
+            None,
+            RowAct::RenameFiles,
+        ));
+        if other_names {
+            out.push((
+                "undo-2",
+                rename_files::back_label().to_owned(),
+                "former original names of the torrent back undo rename files вернуть прежние исходные имена файлов из торрента отменить",
+                None,
+                RowAct::FormerNames,
+            ));
+        }
+    }
     if no_peers_by_hand(t).is_none() {
         out.push((
             "user-plus",

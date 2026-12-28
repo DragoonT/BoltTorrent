@@ -167,7 +167,7 @@ impl TorrentStorage for DiskStorage {
                     .and_then(Option::as_mut)
                     .with_context(|| format!("bug: no place for file {index}"))?;
                 if !found {
-                    let there = self.layout.find(place)?;
+                    let there = self.layout.find_again(place)?;
                     place.found(there.as_deref());
                 }
             }

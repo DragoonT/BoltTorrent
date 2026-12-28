@@ -95,7 +95,8 @@ impl AppModel {
         let pick = match &o.pick {
             Some(p) => {
                 let p = p.to_lowercase();
-                list.iter().find(|t| t.name.to_lowercase().contains(&p))
+                let called = |name: &str| name.to_lowercase().contains(&p);
+                list.iter().find(|t| called(&t.name) || called(&t.original_name))
             }
             None => list.iter().find(|t| t.state != StateName::Error),
         }
@@ -169,6 +170,13 @@ impl AppModel {
             Some("plugins") => self.dialogs.plugins_open = true,
             Some("fixes") => self.open_fixes(true, cx),
             Some("addpeers") => self.dialogs.add_peers_for = pick.clone(),
+            Some("renamefiles") => {
+                let files = |t: &&Torrent| crate::views::dialogs::rename_files::can(t);
+                let season = self.torrents_of(Kind::Intake).into_iter().find(files).map(|t| t.info_hash.clone());
+                if let Some(hash) = pick.clone().or(season) {
+                    self.ask_rename_files(hash, Vec::new(), cx);
+                }
+            }
             Some("replacetrackers") => self.dialogs.replacing_trackers = pick.clone().map(|h| vec![h]),
             Some("exportsettings") => self.dialogs.settings_file = Some(SettingsFile::Export),
             Some("importsettings") => {
@@ -344,6 +352,9 @@ impl AppModel {
             let folder = self.snap.as_deref().and_then(|s| s.settings.incomplete_folder.clone());
             let folder = folder.unwrap_or_default().into();
             self.parts_note(&crate::api::PartsGone { folder, torrents: 48, pieces: 210 }, cx);
+        }
+        if which == "renamed" {
+            self.files_renamed("", vec![Default::default(); 5000], cx);
         }
         if which == "rank" {
             let list: Vec<Grown> = (self.snap.iter().flat_map(|s| &s.torrents))

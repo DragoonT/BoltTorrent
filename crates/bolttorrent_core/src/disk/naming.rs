@@ -189,6 +189,12 @@ pub(crate) fn suffix_for_new(meta: &Metainfo, chosen: &str) -> String {
     }
 }
 
+/// Whether `name` ends in `ending`, in any case.
+fn ends_in(name: &str, ending: &str) -> bool {
+    let mut left = name.chars().rev().flat_map(char::to_lowercase);
+    ending.chars().rev().flat_map(char::to_lowercase).all(|c| left.next() == Some(c))
+}
+
 /// Checks a new name for a file or folder of a torrent like qBittorrent 5.3: not empty, no
 /// path separators, no characters or device names Windows refuses, no trailing dot or space.
 pub fn validate_file_name(name: &str) -> anyhow::Result<()> {
@@ -205,7 +211,7 @@ pub fn validate_file_name_with(name: &str, suffix: &str) -> anyhow::Result<()> {
     );
     // No ": " in these messages: the window translates them link by link at ": ".
     ensure!(
-        !name.chars().any(|c| "\\/:*?\"<>|".contains(c)),
+        !name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']),
         "A name cannot contain any of \\/:*?\"<>|"
     );
     ensure!(
@@ -218,7 +224,7 @@ pub fn validate_file_name_with(name: &str, suffix: &str) -> anyhow::Result<()> {
     );
     for ending in [INCOMPLETE_EXT, suffix] {
         ensure!(
-            !name.to_lowercase().ends_with(&ending.to_lowercase()),
+            !ends_in(name, ending),
             "A name cannot end with {ending}, which marks unfinished files"
         );
     }
@@ -229,6 +235,21 @@ pub fn validate_file_name_with(name: &str, suffix: &str) -> anyhow::Result<()> {
         "The name is too long"
     );
     validate_component(name).map_err(|_| anyhow::anyhow!("\"{name}\" is reserved by Windows"))
+}
+
+/// What is wrong with a name, for a list that says it of many files at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameFault {
+    NotAllowed,
+    TooLong,
+}
+
+/// `validate_file_name_with`, told as one of these.
+pub fn name_fault(name: &str, suffix: &str) -> Option<NameFault> {
+    validate_file_name_with(name, suffix).err()?;
+    let room = INCOMPLETE_EXT.len().max(name_units(suffix));
+    let long = name_units(name) + room > MAX_NAME;
+    Some(if long { NameFault::TooLong } else { NameFault::NotAllowed })
 }
 
 /// Gives the files their renamed paths (`Seed::renames`). Entries for unknown files, or that
