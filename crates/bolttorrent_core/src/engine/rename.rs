@@ -259,17 +259,9 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
             at[i] = Some(via.clone());
         }
     }
-    // Linux and a Mac may give a drive another number at each start. One file found on it proves it, or all
-    // of them by their looks where the drive keeps no numbers of files.
-    let unlike: HashSet<&Path> = steps
-        .iter()
-        .zip(&names)
-        .filter(|(s, names)| !names.iter().any(|n| there[&key(n)].as_ref().is_some_and(|now| s.stamp.may_be(now))))
-        .map(|(s, _)| s.folder.as_path())
-        .collect();
+    // Linux and a Mac may give a drive another number at each start. One file found on it proves it.
     let proven = |at: &[Option<PathBuf>]| -> HashSet<&Path> {
-        let found = |(s, at): &(&Step, &Option<PathBuf>)| at.is_some() || !unlike.contains(s.folder.as_path());
-        steps.iter().zip(at).filter(found).map(|(s, _)| s.folder.as_path()).collect()
+        steps.iter().zip(at).filter(|(_, at)| at.is_some()).map(|(s, _)| s.folder.as_path()).collect()
     };
     let mut stamps: Vec<Stamp> = steps.iter().map(|s| s.stamp.clone()).collect();
     for by_new_number in [false, true] {

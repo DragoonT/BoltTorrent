@@ -444,12 +444,10 @@ async fn a_drive_with_another_number_is_known_by_its_files() {
         Lasting,
         /// It numbers the files anew too (exFAT), with all three under names in between.
         InBetween,
-        /// The same, no name in between: they are known by size and time together.
-        ByLooks,
-        /// Another drive with a copy: its numbers of files last, and are others.
+        /// The same, no name in between: it may be another stick with a copy of the files.
         Another,
     }
-    for drive in [Drive::Lasting, Drive::InBetween, Drive::ByLooks, Drive::Another] {
+    for drive in [Drive::Lasting, Drive::InBetween, Drive::Another] {
         let mut w = World::new(SEASON).await;
         let (step, new) = match drive {
             Drive::InBetween => (At::Between, [(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "EP 1.mkv")]),
@@ -470,7 +468,7 @@ async fn a_drive_with_another_number_is_known_by_its_files() {
             file["stamp"]["volume"] = 7.into();
             if drive != Drive::Lasting {
                 file["stamp"]["id"] = 7.into();
-                file["stamp"]["lasting_id"] = (drive == Drive::Another).into();
+                file["stamp"]["lasting_id"] = false.into();
             }
         }
         fs::write(&path, record.to_string()).unwrap();
