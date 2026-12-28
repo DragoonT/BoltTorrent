@@ -404,7 +404,7 @@ impl TorrentStateLive {
             let len = usize::try_from((file_end - absolute).min((piece_len - filled) as u64))?;
             if let Some(url) = ws.file_urls.get(file_idx).and_then(|u| u.as_ref()) {
                 let started = Instant::now();
-                fetch_range(
+                fetch_whole_range(
                     &ws.client,
                     url,
                     in_file,
@@ -504,7 +504,32 @@ impl TorrentStateLive {
     }
 }
 
-/// Fills `out` with the bytes of `url` from `offset` on, no faster than the limits of `torrent`.
+/// [`fetch_range`], and the rest is asked for anew when the answer breaks off: under a low limit a piece may
+/// take many minutes, and a server that hangs up on a slow reader would have us begin it again and again.
+async fn fetch_whole_range(
+    client: &reqwest::Client,
+    url: &url::Url,
+    offset: u64,
+    out: &mut [u8],
+    silence: Duration,
+    torrent: Option<&TorrentStateLive>,
+) -> anyhow::Result<()> {
+    let mut done = 0;
+    loop {
+        let before = done;
+        let from = offset + done as u64;
+        let Err(e) = fetch_range(client, url, from, &mut out[before..], silence, torrent, &mut done).await else {
+            return Ok(());
+        };
+        if done - before < librqbit_core::constants::CHUNK_SIZE as usize {
+            return Err(e);
+        }
+        debug!(done, "the web seed broke off, asking for the rest: {e:#}");
+    }
+}
+
+/// Fills `out` with the bytes of `url` from `offset` on, no faster than the limits of `torrent`. `done` grows
+/// by what has come, also when it fails.
 async fn fetch_range(
     client: &reqwest::Client,
     url: &url::Url,
@@ -512,6 +537,7 @@ async fn fetch_range(
     out: &mut [u8],
     silence: Duration,
     torrent: Option<&TorrentStateLive>,
+    done: &mut usize,
 ) -> anyhow::Result<()> {
     if out.is_empty() {
         return Ok(());
@@ -538,6 +564,7 @@ async fn fetch_range(
         let n = chunk.len().min(out.len() - filled);
         out[filled..filled + n].copy_from_slice(&chunk[..n]);
         filled += n;
+        *done += n;
         if let Some(t) = torrent {
             t.webseed_came(n).await;
         }
@@ -605,7 +632,7 @@ async fn fetch_piece_bep17(
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{BadPieces, bep17_url, fetch_range, file_url, without_i2p_hosts};
+    use super::{BadPieces, bep17_url, fetch_range, fetch_whole_range, file_url, without_i2p_hosts};
 
     #[test]
     fn a_wrong_piece_is_asked_for_seldomer_each_time() {
@@ -654,7 +681,7 @@ mod tests {
         // Twice as long as the limit in all, but never silent for that long.
         let url = slow_server(vec![b"ab"; 10], pause).await;
         let mut out = [0u8; 20];
-        fetch_range(&client, &url, 0, &mut out, Duration::from_secs(1), None)
+        fetch_range(&client, &url, 0, &mut out, Duration::from_secs(1), None, &mut 0)
             .await
             .unwrap();
         assert_eq!(&out[..4], b"abab");
@@ -663,12 +690,45 @@ mod tests {
         let mut out = [0u8; 20];
         let e = tokio::time::timeout(
             Duration::from_secs(10),
-            fetch_range(&client, &url, 0, &mut out, Duration::from_millis(50), None),
+            fetch_range(&client, &url, 0, &mut out, Duration::from_millis(50), None, &mut 0),
         )
         .await
         .unwrap()
         .unwrap_err();
         assert!(format!("{e:#}").contains("nothing came"), "{e:#}");
+    }
+
+    /// A server that hangs up after 20 000 bytes, whatever it was asked for.
+    #[tokio::test]
+    async fn the_rest_is_asked_for_when_a_web_seed_breaks_off() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let file: std::sync::Arc<Vec<u8>> = std::sync::Arc::new((0..50_100u32).map(|i| (i % 251) as u8).collect());
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = url::Url::parse(&format!("http://{}/f", l.local_addr().unwrap())).unwrap();
+        let sent = file.clone();
+        let server = tokio::spawn(async move {
+            let mut asked = Vec::new();
+            for _ in 0..3 {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).await.unwrap();
+                let head = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                let range = head.split("bytes=").nth(1).unwrap().split("\r\n").next().unwrap().to_owned();
+                let (from, to) = range.split_once('-').unwrap();
+                let (from, to): (usize, usize) = (from.parse().unwrap(), to.parse().unwrap());
+                let head = format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\n\r\n", to + 1 - from);
+                s.write_all(head.as_bytes()).await.unwrap();
+                s.write_all(&sent[from..(to + 1).min(from + 20_000)]).await.unwrap();
+                s.shutdown().await.unwrap();
+                asked.push(from);
+            }
+            asked
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let mut out = vec![0u8; 50_000];
+        fetch_whole_range(&client, &url, 100, &mut out, Duration::from_secs(20), None).await.unwrap();
+        assert_eq!(out, file[100..]);
+        assert_eq!(server.await.unwrap(), [100, 20_100, 40_100]);
     }
 
     #[test]
