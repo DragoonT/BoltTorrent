@@ -1009,6 +1009,8 @@ impl Shared {
         target: &Path,
         items: &[Item],
     ) -> anyhow::Result<()> {
+        // It goes also when no part had come into it.
+        let was = self.seed(&record.hash).ok().and_then(|s| s.parts).map(|p| p.folder);
         let seed = match self.note_parts(&record.hash, target, items).await {
             Ok(seed) => seed,
             Err(e) => {
@@ -1025,7 +1027,7 @@ impl Shared {
         }
         self.refresh_metainfo(&seed);
         let (record, data) = (record.clone(), self.data_dir.clone());
-        let before: BTreeSet<PathBuf> = record.files.iter().map(|f| f.root.clone()).collect();
+        let before: BTreeSet<PathBuf> = record.files.iter().map(|f| f.root.clone()).chain(was).collect();
         let gone = tokio::task::spawn_blocking(move || record.finish(&data)).await.unwrap_or(0);
         before.iter().for_each(|folder| self.parts_folder_over(folder));
         tracing::info!(

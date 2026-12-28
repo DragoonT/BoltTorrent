@@ -319,7 +319,8 @@ async fn where_it_cannot_be_the_download_goes_on() {
         }
         let hash = engine.add_request(request(&pack, dl.clone())).await.unwrap();
         if !from_the_start {
-            // Nobody has a piece yet: the folder is not there.
+            // Nobody has a piece yet: the folder is empty.
+            std::fs::remove_dir(dl.join(HIDDEN)).unwrap();
             take();
         }
         let source = pack.served(&tracker).await;
