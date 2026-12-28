@@ -53,7 +53,7 @@ impl DetailsView {
         let [files_was, (trackers_typed, trackers_back), peers_was] = std::mem::take(&mut self.typed);
         for (q, hint, (typed, back)) in [
             (&files_q, L("Find a file", "Найти файл"), files_was),
-            (&peers_q, super::peers::find_hint(), peers_was),
+            (&peers_q, L("Find a peer", "Найти пира"), peers_was),
         ] {
             q.update(cx, |s, cx| {
                 s.set_placeholder(hint, window, cx);

@@ -5,7 +5,10 @@ use std::{
     net::{IpAddr, SocketAddr},
 };
 
-use gpui_kit::{AnyElement, App, Context, Div, Focusable as _, InteractiveElement as _, Styled as _, Window};
+use gpui_kit::{
+    AnyElement, App, Context, Div, Focusable as _, InteractiveElement as _, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window,
+};
 
 use crate::{
     api::PeerDetail,
@@ -52,9 +55,6 @@ impl Ask {
     }
 }
 
-pub(super) fn find_hint() -> &'static str {
-    L("Address, client, country, flag", "Адрес, клиент, страна, флаг")
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerSort {
@@ -198,7 +198,7 @@ impl DetailsView {
 
     /// The box to find a peer with; None where there are few and nothing is typed. Draw it before the
     /// peers are read: another torrent's begins empty.
-    pub(super) fn peers_find(&mut self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn peers_find(&mut self, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.ensure_inputs(window, cx);
         let q = self.inputs.as_ref()?.peers_q.clone();
         if std::mem::take(&mut self.clear_peers_q) {
@@ -209,7 +209,12 @@ impl DetailsView {
         let shows = focused || known >= FIND_FROM || !q.read(cx).value().is_empty();
         shows.then(|| {
             ui::input(&q, focused, p)
+                .id("peers-find")
                 .debug_selector(|| "peers-find".into())
+                .tooltip(ui::tip(L(
+                    "By address, client or country. A letter alone is a flag: D finds those we download from",
+                    "По адресу, клиенту или стране. Одна буква значит флаг: D найдёт тех, у кого мы качаем",
+                )))
                 // Esc is about what is typed here, not about the picked lines; then the list has the keys.
                 .on_action(cx.listener(move |this, _: &crate::app::CloseTop, window, cx| {
                     if q.read(cx).value().is_empty() {
