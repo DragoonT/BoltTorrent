@@ -55,6 +55,8 @@ mod identity;
 mod rights;
 /// What the session reads and writes through.
 mod storage;
+/// Many files renamed at once.
+mod together;
 /// Drives, their room, and renames that never replace.
 mod volume;
 pub(crate) use identity::*;
@@ -65,6 +67,7 @@ pub(crate) use rights::take_rights_of_folder;
 #[cfg(all(test, windows))]
 pub(crate) use rights::tests as rights_tests;
 pub(crate) use storage::*;
+pub(crate) use together::*;
 pub use volume::*;
 
 /// The places of a download's files. Issue #63: a look over all of them that found nothing to do says so

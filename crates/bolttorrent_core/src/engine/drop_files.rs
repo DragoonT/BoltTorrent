@@ -83,6 +83,8 @@ pub(super) enum DropState {
     Working,
     /// It was cut off and cannot be finished yet (the drive is away).
     Left,
+    /// The same of a rename of many files (`rename.rs`).
+    Renaming,
 }
 
 /// The bit of piece `piece` in a map of pieces as a session keeps it (the first piece in the
@@ -472,6 +474,9 @@ impl Shared {
             Some(DropState::Left) => {
                 bail!("A deletion of its files is not finished. Connect their drive and check the files")
             }
+            Some(DropState::Renaming) => {
+                bail!("The renaming of its files was interrupted. Connect their drive and check the files")
+            }
         }
     }
 
@@ -713,7 +718,12 @@ impl Shared {
     /// Finishes a deletion of files that was cut off, if there is one for this torrent: before
     /// it goes into its session. Returns whether the list changed. Call with `op_lock` held.
     pub(super) async fn finish_left_drop(&self, hash: &str) -> anyhow::Result<bool> {
-        if self.drops.lock().get(hash) != Some(&DropState::Left) {
+        let state = self.drops.lock().get(hash).cloned();
+        if state == Some(DropState::Renaming) {
+            self.finish_left_names(hash).await?;
+            return Ok(true);
+        }
+        if state != Some(DropState::Left) {
             return Ok(false);
         }
         let Some(record) = record::read(&self.data_dir, hash)? else {
@@ -781,7 +791,7 @@ impl Shared {
     /// cut off made.
     pub(super) fn forget_deleted_files(&self, seed: &Seed, files_go: bool) {
         self.forget_parts(seed);
-        let left = self.drops.lock().remove(&seed.info_hash).is_some();
+        let left = self.drops.lock().remove(&seed.info_hash) == Some(DropState::Left);
         if left && let Ok(Some(record)) = record::read(&self.data_dir, &seed.info_hash) {
             record.forget(&self.data_dir);
         }

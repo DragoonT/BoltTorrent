@@ -131,6 +131,42 @@ pub fn meetings<K: AsRef<str>>(paths: &[K]) -> Vec<Meeting> {
     met
 }
 
+/// `plan` for many files at once: `asked` has the new path of each by its index, and names may change
+/// places. `own`: the torrent's names, taken again even where nobody could choose them. Those that
+/// have their new name already are left out.
+pub(crate) fn plan_all(
+    meta: &Metainfo,
+    own: Option<&Metainfo>,
+    asked: BTreeMap<usize, Vec<String>>,
+) -> anyhow::Result<Vec<(usize, Vec<String>)>> {
+    let mut moved = Vec::new();
+    for (index, path) in asked {
+        let of = |meta: &Metainfo| {
+            let at = meta.files.binary_search_by_key(&index, |f| f.index).ok()?;
+            Some(meta.files[at].path.clone())
+        };
+        let now = of(meta).context("No such file in the torrent")?;
+        if path == now {
+            continue;
+        }
+        let first = own.and_then(of);
+        for (depth, name) in path.iter().enumerate() {
+            let is = |path: &Vec<String>| path.len() == now.len() && path.get(depth) == Some(name);
+            if !is(&now) && !first.as_ref().is_some_and(is) {
+                validate_file_name_with(name, &meta.endings.now)
+                    .with_context(|| format!("\"{}\" cannot be renamed", now.join("\\")))?;
+            }
+        }
+        moved.push((index, path));
+    }
+    if !moved.is_empty() {
+        let files: Vec<(usize, &[String])> =
+            meta.files.iter().map(|f| (f.index, f.path.as_slice())).collect();
+        no_clash(&files, &moved)?;
+    }
+    Ok(moved)
+}
+
 /// The names of `AddOptions::renames` for the torrent `meta`, checked like a rename of one in the
 /// list; those that are its own are left out.
 pub(crate) fn for_add(

@@ -52,6 +52,8 @@ impl Shared {
     ) -> anyhow::Result<Option<placing::Deletion>> {
         self.settle_held_move(hash, delete_files)?;
         self.ensure_not_moving(hash)?;
+        // While the list still has the names its files are to have.
+        self.settle_names_now(hash);
         let seed = self.seed(hash)?;
         ensure!(
             !delete_files || seed.kind == Kind::Intake,

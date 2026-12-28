@@ -299,6 +299,7 @@ impl State {
             lost_since: None,
             previews: HashMap::new(),
             prio: HashMap::new(),
+            own_names: HashMap::new(),
             extra_trackers: HashMap::new(),
             gone_trackers: HashMap::new(),
             journal: journal::DemoJournal::default(),

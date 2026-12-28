@@ -1,7 +1,7 @@
 //! How a download fetches and stores its data (qBittorrent parity, Intake only): piece order,
 //! renamed files and folders, and the disk options. Straight through to the engine.
 
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::Result;
 
@@ -18,6 +18,20 @@ impl Services {
 
     pub async fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Result<()> {
         self.state.engine.rename_path(hash, from, new_name).await
+    }
+
+    /// New names for many files at once, all or none (`Engine::rename_files`, issue #170).
+    pub async fn rename_files(&self, hash: &str, names: BTreeMap<usize, String>) -> Result<()> {
+        self.state.engine.rename_files(hash, names).await
+    }
+
+    /// The torrent's own names for all of its files again (`Engine::restore_names`).
+    pub async fn restore_names(&self, hash: &str) -> Result<()> {
+        self.state.engine.restore_names(hash).await
+    }
+
+    pub fn has_new_names(&self, hash: &str) -> bool {
+        self.state.engine.has_new_names(hash)
     }
 
     pub async fn set_disk_options(

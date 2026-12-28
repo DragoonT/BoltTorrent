@@ -216,6 +216,8 @@ struct State {
     lost_since: Option<u64>,
     previews: HashMap<String, MockTorrent>,
     prio: HashMap<String, HashMap<u32, Priority>>,
+    /// The paths the files of a renamed torrent had first, for "Put the original names back".
+    own_names: HashMap<String, Vec<Vec<String>>>,
     extra_trackers: HashMap<String, Vec<String>>,
     /// Trackers taken off with their state, by their address: "Undo" puts them back.
     gone_trackers: HashMap<String, Tracker>,

@@ -1,0 +1,383 @@
+//! See `rename.rs`.
+use super::*;
+use crate::engine::drop_files::tests::{World, copy_tree, tree};
+use std::fs;
+
+/// The steps of a rename a test can cut it off at, as a power cut would.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum At {
+    /// The record is there, no file has another name.
+    Recorded,
+    /// Those of a circle have their names in between.
+    Between,
+    /// Every file has its new name, and the list the old ones.
+    Renamed,
+    ListSaved,
+}
+
+type Hook = Arc<dyn Fn(At) + Send + Sync>;
+
+static HOOKS: Mutex<Vec<(String, Hook)>> = Mutex::new(Vec::new());
+
+pub(super) fn reached(hash: &str, at: At) {
+    let hooks: Vec<Hook> =
+        HOOKS.lock().iter().filter(|(h, _)| h == hash).map(|(_, hook)| hook.clone()).collect();
+    for hook in hooks {
+        hook(at);
+    }
+}
+
+fn hook(w: &World, hook: impl Fn(At) + Send + Sync + 'static) {
+    HOOKS.lock().push((w.hash.clone(), Arc::new(hook)));
+}
+
+/// What the disk has at `step` comes back with `cut`, changed by `then`.
+fn copy_at(w: &World, step: At, then: impl Fn(&Path) + Send + Sync + 'static) {
+    let root = w.root().to_owned();
+    hook(w, move |at| {
+        if at == step {
+            let cut = root.join("cut");
+            for part in ["state", "dl"] {
+                copy_tree(&root.join(part), &cut.join(part));
+            }
+            then(&cut.join("dl").join("Pack"));
+        }
+    });
+}
+
+async fn cut(w: &mut World) {
+    HOOKS.lock().retain(|(hash, _)| *hash != w.hash);
+    w.power_cut().await;
+}
+
+/// Two episodes, a third in the folder of its season, and one more: pieces 0 a | 1 a b | 2 b c | 3 c d.
+const SEASON: &[(&str, usize)] =
+    &[("ep 1.mkv", 20000), ("ep 2.mkv", 16000), ("s2/ep 1.mkv", 17000), ("s2/note.txt", 900)];
+const ALL: [&str; 4] = ["ep 1.mkv", "ep 2.mkv", "s2/ep 1.mkv", "s2/note.txt"];
+
+fn names<const N: usize>(names: [(usize, &str); N]) -> BTreeMap<usize, String> {
+    names.into_iter().map(|(i, n)| (i, n.to_owned())).collect()
+}
+
+fn listed(w: &World) -> Vec<String> {
+    let mut files: Vec<String> =
+        w.engine().files(&w.hash).unwrap().iter().map(|f| f.path.join("/")).collect();
+    files.sort();
+    files
+}
+
+fn on_disk(w: &World) -> Vec<String> {
+    tree(&w.home()).into_iter().filter(|p| !p.ends_with('/')).collect()
+}
+
+fn no_record(w: &World) {
+    assert!(!record_path(&w.sh().data_dir, &w.hash).exists());
+    w.no_record();
+}
+
+async fn refused(w: &World, asked: BTreeMap<usize, String>) -> String {
+    let before = (on_disk(w), listed(w), w.seed().renames);
+    let error = w.engine().rename_files(&w.hash, asked).await.unwrap_err();
+    assert_eq!((on_disk(w), listed(w), w.seed().renames), before, "{error:#}");
+    no_record(w);
+    format!("{error:#}")
+}
+
+/// A season gets its names while it seeds: it stays in its session with what it has checked, the
+/// list is written once, and a restart finds the files. Then the torrent's own names come back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_season_is_renamed_at_once_and_seeds_on() {
+    let mut w = World::new(SEASON).await;
+    let handle = w.settle().await;
+    let events = w.engine().events().len();
+    let new = names([(0, "S01E01.mkv"), (1, "S01E02.mkv"), (2, " S02E01.mkv ")]);
+    w.engine().rename_files(&w.hash, new).await.unwrap();
+    let want = ["S01E01.mkv", "S01E02.mkv", "s2/S02E01.mkv", "s2/note.txt"];
+    assert_eq!((on_disk(&w), listed(&w)), (want.map(String::from).to_vec(), want.map(String::from).to_vec()));
+    // The very same download, and nothing of it is read again.
+    let after = torrent_handle(w.sh().session(Kind::Intake).as_ref(), &w.hash).unwrap();
+    assert!(Arc::ptr_eq(&handle, &after));
+    assert!(matches!(after.stats().state, TorrentStatsState::Live), "{:?}", after.stats());
+    assert!(after.rest_of_check().is_none() && after.stats().finished);
+    assert_eq!((after.unverified_pieces(), w.engine().events().len()), (0, events));
+    // `seeds.json.bak` is the list before the last write: there was only one.
+    let bak = fs::read_to_string(w.root().join("state").join("seeds.json.bak")).unwrap();
+    assert!(!bak.contains("S01E0"), "{bak}");
+    assert!(w.engine().has_new_names(&w.hash));
+    no_record(&w);
+    drop((handle, after));
+    w.sound(&[true; 4], &ALL).await;
+    w.reopen().await;
+    assert_eq!(listed(&w), want);
+    w.sound(&[true; 4], &ALL).await;
+
+    // A folder of another name too, and one name that is right already.
+    w.engine().rename_path(&w.hash, vec!["s2".into()], "Season 2".into()).await.unwrap();
+    w.engine().rename_files(&w.hash, names([(0, "S01E01.mkv")])).await.unwrap();
+    w.engine().restore_names(&w.hash).await.unwrap();
+    assert_eq!((on_disk(&w), listed(&w)), (ALL.map(String::from).to_vec(), ALL.map(String::from).to_vec()));
+    assert!(!w.home().join("Season 2").exists());
+    assert!(w.seed().renames.is_empty() && !w.engine().has_new_names(&w.hash));
+    w.engine().restore_names(&w.hash).await.unwrap();
+    w.sound(&[true; 4], &ALL).await;
+    w.close().await;
+}
+
+/// Names that change places, one that moves up into the next, and one that changes its case, in a
+/// session and out of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn names_go_round_in_a_circle() {
+    let files = [("a", 20000), ("b", 16000), ("c", 17000), ("d", 9000), ("Case", 3000)];
+    let all = files.map(|(f, _)| f);
+    for open in [true, false] {
+        let mut w = World::new(&files).await;
+        if !open {
+            w.close().await;
+            w.engine_again();
+        }
+        // a -> b -> a, c -> d -> e.
+        let new = [("a", "b"), ("b", "a"), ("c", "d"), ("d", "e"), ("Case", "caSE")];
+        let new = names(new.map(|(own, new)| (w.index(own), new)));
+        w.engine().rename_files(&w.hash, new).await.unwrap();
+        let mut disk = on_disk(&w);
+        disk.sort_by_key(|n| n.to_lowercase());
+        assert_eq!(disk, ["a", "b", "caSE", "d", "e"]);
+        for (file, name) in all.iter().zip(["b", "a", "d", "e", "caSE"]) {
+            assert!(fs::read(w.home().join(name)).unwrap() == w.data(file), "{file} as {name}");
+        }
+        no_record(&w);
+        if !open {
+            w.open().await;
+        }
+        w.sound(&[true; 4], &all).await;
+        w.engine().restore_names(&w.hash).await.unwrap();
+        w.reopen().await;
+        w.sound(&[true; 4], &all).await;
+        w.close().await;
+    }
+}
+
+/// One file in the middle cannot be renamed: every name is as it was, on the disk and in the list.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_somebody_holds_stops_them_all() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE.
+    let hold = |path: PathBuf| fs::OpenOptions::new().read(true).share_mode(3).open(path).unwrap();
+    for open in [true, false] {
+        let mut w = World::new(SEASON).await;
+        if !open {
+            w.close().await;
+            w.engine_again();
+        }
+        let held = hold(w.home().join("s2/ep 1.mkv"));
+        let error = refused(&w, names([(0, "1"), (1, "2"), (2, "3"), (3, "4")])).await;
+        assert!(error.contains("Could not rename"), "{error}");
+        // In a circle some have a name in between already.
+        let held_too = hold(w.home().join("ep 2.mkv"));
+        refused(&w, names([(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "note.txt"), (3, "ep 1.mkv")])).await;
+        drop((held, held_too));
+        w.engine().rename_files(&w.hash, names([(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "3")])).await.unwrap();
+        if !open {
+            w.open().await;
+        }
+        w.sound(&[true; 4], &ALL).await;
+        w.close().await;
+    }
+}
+
+/// A name that cannot go back, because somebody took the file meanwhile: the download reads it
+/// where it is, and it has its own name again as soon as it is let go.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_name_that_cannot_go_back_is_tried_again() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    for open in [true, false] {
+        let mut w = World::new(SEASON).await;
+        if !open {
+            w.close().await;
+            w.engine_again();
+        }
+        let hold = |path: PathBuf| fs::OpenOptions::new().read(true).share_mode(3).open(path).unwrap();
+        let other = hold(w.home().join("ep 2.mkv"));
+        let held = Arc::new(Mutex::new(None));
+        let (home, taken) = (w.home(), held.clone());
+        // Between the two halves somebody opens the first file under its name in between.
+        hook(&w, move |at| {
+            if at == At::Between {
+                let name = tree(&home).into_iter().find(|n| n.starts_with("bolttorrent-renaming")).unwrap();
+                *taken.lock() = Some(hold(home.join(name)));
+            }
+        });
+        let asked = names([(0, "EP 1.mkv"), (1, "2")]);
+        w.engine().rename_files(&w.hash, asked).await.unwrap_err();
+        HOOKS.lock().retain(|(hash, _)| *hash != w.hash);
+        assert_eq!(listed(&w), ALL);
+        assert!(!w.home().join("ep 1.mkv").exists(), "{:?}", on_disk(&w));
+        assert!(record_path(&w.sh().data_dir, &w.hash).exists());
+        if open {
+            assert_eq!(w.have().await, [true; 4]);
+        } else {
+            let error = w.engine().rename_files(&w.hash, names([(1, "2")])).await.unwrap_err();
+            assert!(format!("{error:#}").contains("was interrupted"), "{error:#}");
+        }
+        drop(other);
+        held.lock().take();
+        if !open {
+            w.open().await;
+        }
+        w.settle().await;
+        {
+            let _guard = w.sh().op_lock.lock().await;
+            w.sh().sync_disk_names(w.sh().session(Kind::Intake).as_ref()).await;
+        }
+        assert_eq!(on_disk(&w), ALL, "open: {open}");
+        w.reopen().await;
+        no_record(&w);
+        w.sound(&[true; 4], &ALL).await;
+        w.close().await;
+    }
+}
+
+/// The power goes at each step, with a circle in it. Until the list is written the old names come
+/// back, then the new ones hold; no name in between is left, and every byte is under its name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_power_cut_at_any_step_leaves_no_half() {
+    for (step, half) in [
+        (At::Recorded, false),
+        (At::Between, false),
+        (At::Between, true),
+        (At::Renamed, false),
+        (At::ListSaved, false),
+    ] {
+        let mut w = World::new(SEASON).await;
+        copy_at(&w, step, move |home| {
+            // One of the circle has come further than the others.
+            if half {
+                let between = tree(home).into_iter().find(|n| n.starts_with("bolttorrent-renaming"));
+                fs::rename(home.join(between.unwrap()), home.join("ep 2.mkv")).unwrap();
+            }
+        });
+        let new = names([(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "S02E01.mkv")]);
+        w.engine().rename_files(&w.hash, new).await.unwrap();
+        cut(&mut w).await;
+        assert!(record_path(&w.root().join("state"), &w.hash).exists());
+        w.open().await;
+        w.settle().await;
+        no_record(&w);
+        let now = if step == At::ListSaved {
+            ["ep 1.mkv", "ep 2.mkv", "s2/S02E01.mkv", "s2/note.txt"]
+        } else {
+            ALL
+        };
+        assert_eq!((on_disk(&w), listed(&w)), (now.map(String::from).to_vec(), now.map(String::from).to_vec()), "{step:?}");
+        assert_eq!(w.seed().renames.len(), if step == At::ListSaved { 3 } else { 0 }, "{step:?}");
+        w.sound(&[true; 4], &ALL).await;
+        w.close().await;
+    }
+}
+
+/// The drive is away at the next start: the download waits with the reason, and goes on when the
+/// drive is back. Taken off the list meanwhile, its files get their names at the start after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rename_cut_off_waits_for_its_drive() {
+    for remove in [false, true] {
+        let mut w = World::new(SEASON).await;
+        copy_at(&w, At::Between, |_| ());
+        w.engine().rename_files(&w.hash, names([(0, "ep 2.mkv"), (1, "ep 1.mkv")])).await.unwrap();
+        cut(&mut w).await;
+        let path = record_path(&w.root().join("state"), &w.hash);
+        let on = |drive: Option<serde_json::Value>| {
+            let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let was = record["files"][0]["volume"].clone();
+            for file in record["files"].as_array_mut().unwrap() {
+                file["volume"] = drive.clone().unwrap_or(1.into());
+            }
+            fs::write(&path, record.to_string()).unwrap();
+            was
+        };
+        let drive = on(None);
+        w.open().await;
+        w.tick().await;
+        assert!(torrent_handle(w.sh().session(Kind::Intake).as_ref(), &w.hash).is_none());
+        let fault = w.sh().seed_errors.lock().get(&w.hash).cloned().unwrap();
+        assert!(fault.contains("The renaming of its files was interrupted. Is the drive of"), "{fault}");
+        let error = w.engine().rename_files(&w.hash, names([(0, "x")])).await.unwrap_err();
+        assert!(format!("{error:#}").contains("was interrupted"), "{error:#}");
+        if remove {
+            w.engine().remove(&w.hash, false).await.unwrap();
+            w.close().await;
+            on(Some(drive));
+            w.engine_again();
+            assert_eq!(on_disk(&w), ALL);
+            assert!(!path.exists());
+            w.close().await;
+            continue;
+        }
+        on(Some(drive));
+        w.engine().recheck(&w.hash).await.unwrap();
+        w.sound(&[true; 4], &ALL).await;
+        no_record(&w);
+        assert_eq!(on_disk(&w), ALL);
+        w.close().await;
+    }
+}
+
+/// What cannot be is refused before anything is touched, and a strange file is never written over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_cannot_be_is_refused_as_a_whole() {
+    let mut w = World::new(SEASON).await;
+    assert!(refused(&w, names([(0, "x"), (1, "X")])).await.contains("already has a file named"));
+    assert!(refused(&w, names([(0, "x"), (1, "s2")])).await.contains("both a file and a folder"));
+    assert!(refused(&w, names([(0, "x"), (1, "a/b")])).await.contains("cannot contain"));
+    assert!(refused(&w, names([(0, "x"), (1, "b.!qB")])).await.contains("cannot end with"));
+    assert!(refused(&w, names([(0, "x"), (9, "y")])).await.contains("No such file"));
+    fs::write(w.home().join("Strange"), b"mine").unwrap();
+    assert!(refused(&w, names([(0, "x"), (1, "strange")])).await.contains("already exists") || !cfg!(windows));
+    // Also where it would be the name of an unfinished file.
+    fs::write(w.home().join("new.!qB"), b"mine").unwrap();
+    assert!(refused(&w, names([(0, "x"), (1, "new")])).await.contains("already exists"));
+    assert_eq!(fs::read(w.home().join("Strange")).unwrap(), b"mine");
+    // A drive that is away: the files would be looked for by names they never got.
+    let there = w.seed().drive;
+    let set = |drive: Option<Box<Path>>| w.sh().store.lock().find_mut(&w.hash).unwrap().drive = drive;
+    if cfg!(target_os = "linux") {
+        set(Some(w.home().into()));
+        assert!(refused(&w, names([(0, "x")])).await.contains("Is its drive connected?"));
+        set(there);
+    }
+    w.sound(&[true; 4], &ALL).await;
+    w.close().await;
+}
+
+/// A download that has begun: one file with the ending of unfinished ones, one left out, one that
+/// is not on the disk yet. All get their names, and a deleted one for when it is back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unfinished_and_missing_files_get_their_names_too() {
+    let mut w = World::listed(SEASON, Default::default()).await;
+    fs::create_dir_all(w.home().join("s2")).unwrap();
+    fs::write(w.home().join("ep 1.mkv.!qB"), &w.data("ep 1.mkv")[..9000]).unwrap();
+    fs::write(w.home().join("ep 2.mkv"), w.data("ep 2.mkv")).unwrap();
+    w.engine().set_only_files(&w.hash, vec![0, 1, 2]).await.unwrap();
+    // The two change places, the one with its ending.
+    let new = names([(0, "ep 2.mkv"), (1, "ep 1.mkv"), (2, "S02E01.mkv"), (3, "n.txt")]);
+    w.engine().rename_files(&w.hash, new).await.unwrap();
+    assert_eq!(on_disk(&w), ["ep 1.mkv", "ep 2.mkv.!qB"]);
+    assert_eq!(listed(&w), ["ep 1.mkv", "ep 2.mkv", "s2/S02E01.mkv", "s2/n.txt"]);
+    assert_eq!(fs::read(w.home().join("ep 1.mkv")).unwrap(), w.data("ep 2.mkv"));
+    no_record(&w);
+    w.close().await;
+
+    let mut w = World::new(SEASON).await;
+    w.delete(&["ep 2.mkv"]).await.unwrap();
+    w.engine().set_paused(&w.hash, true).await.unwrap();
+    w.engine().rename_files(&w.hash, names([(0, "one"), (1, "two")])).await.unwrap();
+    assert_eq!(listed(&w), ["one", "s2/ep 1.mkv", "s2/note.txt", "two"]);
+    assert!(w.side("ep 2.mkv").exists() && w.home().join("one").exists());
+    w.engine().set_paused(&w.hash, false).await.unwrap();
+    w.reopen().await;
+    assert_eq!(listed(&w), ["one", "s2/ep 1.mkv", "s2/note.txt", "two"]);
+    w.engine().restore_names(&w.hash).await.unwrap();
+    assert_eq!(listed(&w), ALL);
+    w.close().await;
+}

@@ -120,6 +120,7 @@ mod attach;
 mod direct;
 /// A torrent off the list.
 mod remove;
+mod rename;
 
 mod bins;
 /// A torrent just removed from the list, brought back.
@@ -652,6 +653,7 @@ impl Engine {
         });
         undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok());
         // Nothing else runs yet: this thread waits for the disk itself.
+        futures::executor::block_on(tokio::task::unconstrained(shared.recover_renames()));
         futures::executor::block_on(tokio::task::unconstrained(shared.recover_drops()));
         shared.recover_parts();
         for recovery in moves::journal::recover_all(&shared) {

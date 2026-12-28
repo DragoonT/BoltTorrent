@@ -69,6 +69,19 @@ impl Stamp {
             }
     }
 
+    /// How sure `is_like` can be, the surest first.
+    pub(in crate::engine) const LIKE: usize = 3;
+
+    /// The same file, as far as this can be told: 0 by its number, 1 by its size and time, 2 by its
+    /// size. For one of two files that changed names.
+    pub(in crate::engine) fn is_like(&self, other: &Self, level: usize) -> bool {
+        match level {
+            0 => self.lasting_id && other.lasting_id && self.volume == other.volume && self.id == other.id,
+            1 => self.bytes == other.bytes && self.modified == other.modified,
+            _ => self.bytes == other.bytes,
+        }
+    }
+
     /// The same file, not written to since.
     pub(in crate::engine) fn unchanged(&self, other: &Self) -> bool {
         self.same_file(other) && self.modified == other.modified
