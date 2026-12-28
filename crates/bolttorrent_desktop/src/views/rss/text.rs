@@ -81,12 +81,15 @@ pub(crate) fn open_web(url: &str, cx: &mut gpui_kit::App) {
 /// Why a feed or a source of Search did not answer, in short: what the network's library adds in
 /// brackets stays in the log.
 pub(crate) fn source_error(e: &str) -> String {
-    const SHORT: [&str; 5] = [
+    const SHORT: [&str; 8] = [
         "could not connect to the server",
         "the server did not answer in time",
         "too many redirects",
         "the answer broke off",
         "the request failed",
+        "the SOCKS5 proxy does not answer",
+        "the SOCKS5 proxy does not accept the name and password",
+        "the SOCKS5 proxy could not reach the server",
     ];
     let short = SHORT.into_iter().find(|s| e.starts_with(s));
     crate::present::engine_text(short.unwrap_or(e))

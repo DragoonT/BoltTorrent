@@ -60,7 +60,6 @@ fn fixed(state: &AppState, s: &EngineSettings) -> Map<String, Value> {
         "use_category_paths_in_manual_mode",
         "remove_torrent_file_backup",
         "random_port",
-        "proxy_rss",
         "proxy_misc",
         "ip_filter_trackers",
         "enable_multi_connections_from_same_ip",

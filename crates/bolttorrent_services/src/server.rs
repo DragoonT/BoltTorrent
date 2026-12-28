@@ -265,11 +265,16 @@ fn mime(name: &str) -> &'static str {
         "avi" => "video/x-msvideo",
         "mov" => "video/quicktime",
         "ts" | "m2ts" => "video/mp2t",
+        "wmv" => "video/x-ms-wmv",
+        "mpg" | "mpeg" => "video/mpeg",
         "mp3" => "audio/mpeg",
         "flac" => "audio/flac",
         "m4a" | "aac" => "audio/mp4",
         "ogg" | "opus" => "audio/ogg",
         "wav" => "audio/wav",
+        "ape" => "audio/x-ape",
+        "wv" => "audio/x-wavpack",
+        "dsf" => "audio/x-dsf",
         _ => "application/octet-stream",
     }
 }
@@ -284,16 +289,28 @@ pub fn playlist(
     hash: &str,
     url: impl Fn(usize) -> String,
 ) -> anyhow::Result<String> {
-    let files = state.engine.files(hash)?;
+    playlist_of(state, hash, |_| true, url)
+}
+
+/// `playlist` of those files for which `plays` says yes.
+pub fn playlist_of(
+    state: &AppState,
+    hash: &str,
+    plays: impl Fn(usize) -> bool,
+    url: impl Fn(usize) -> String,
+) -> anyhow::Result<String> {
     let mut out = String::from("#EXTM3U\n");
-    for f in files
-        .iter()
-        .filter(|f| f.included && is_media(f.path.last().map(String::as_str).unwrap_or("")))
-    {
-        let name = f.path.last().cloned().unwrap_or_default();
-        out.push_str(&format!("#EXTINF:-1,{name}\n{}\n", url(f.index)));
+    for (index, name) in media_files(state, hash)?.into_iter().filter(|(i, _)| plays(*i)) {
+        out.push_str(&format!("#EXTINF:-1,{name}\n{}\n", url(index)));
     }
     Ok(out)
+}
+
+/// The files of a torrent that are video or audio and chosen for download, with their names.
+pub fn media_files(state: &AppState, hash: &str) -> anyhow::Result<Vec<(usize, String)>> {
+    let files = state.engine.files(hash)?.into_iter().filter(|f| f.included && !f.deleted);
+    let named = files.filter_map(|mut f| Some((f.index, f.path.pop()?)));
+    Ok(named.filter(|(_, name)| is_media(name)).collect())
 }
 
 /// Counts a file being sent to a player, until it is dropped.

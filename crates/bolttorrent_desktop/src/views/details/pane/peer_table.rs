@@ -14,6 +14,8 @@ impl DetailsView {
     ) -> AnyElement {
         self.extra.panel_peers_by = None;
         let body = div().col();
+        let find = self.peers_find(window, p, cx);
+        let ask = self.peers_ask(cx);
         let Some(rows) = &self.peers else {
             return body
                 .p(px(16.))
@@ -41,6 +43,10 @@ impl DetailsView {
                 "на связи {live}, известно {rows}",
                 rows = rows.len(),
             ))
+            // It gives way before the two links go to a line of their own.
+            .children(find.map(|f| {
+                f.h(px(28.)).w_auto().flex_1().min_w(px(110. * text_scale())).max_w(px(250. * text_scale()))
+            }))
             .child(div().flex_1())
             .child(
                 div()
@@ -76,7 +82,11 @@ impl DetailsView {
                             })),
                     }),
             );
-        let shown = sorted(rows, self.peer_sort, self.peer_back, all);
+        let shown = sorted(rows.iter().filter(|x| ask.finds(x)), self.peer_sort, self.peer_back, all);
+        if shown.is_empty() && !ask.is_empty() {
+            let nobody = self.nobody_found(&ask, p, cx).px(px(16.)).py(px(8.));
+            return body.child(head).child(nobody).into_any_element();
+        }
         if shown.is_empty() {
             let text = if matches!(t.state, StateName::Seeding | StateName::Downloading) {
                 L(

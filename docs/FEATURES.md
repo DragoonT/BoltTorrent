@@ -65,7 +65,7 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 ## While it downloads
 
 - Watch a video or listen to audio before it is complete: the pieces it needs come first, seeking works, and there is an
-  `.m3u8` playlist for VLC and similar players
+  `.m3u8` playlist for VLC and similar players. Play starts a paused download by itself; a complete file plays whatever state its torrent is in
 - Sequential order, or first and last pieces first: for one torrent, in the add dialog, or for every new download in Settings
   → Downloads
 - Each file can be skipped or have a normal or high priority
@@ -242,7 +242,7 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   you like
 - Peers with client, address, country (DB-IP Lite) and host name if you switch them on, TCP or uTP, encryption,
   progress, the files a peer has, what came from it and went to it, and qBittorrent's flags with a legend. One that dropped
-  off says when it is connected to again. Add peers by hand, copy the addresses of those you select, or
+  off says when it is connected to again. A box finds them by address, client, country or flag. Add peers by hand, copy the addresses of those you select, or
   ban them
 - Trackers with what each of them says: the seeds and peers it counts, how many peers it sent, when it is asked next. A table
   that sorts by any column in Classic. Add, remove, edit, announce now, copy the
@@ -355,7 +355,8 @@ All of it: [VPN](VPN.md).
 - Private torrents get no DHT and no peer exchange. Personal tracker keys never show in the window or the log
 - A SOCKS5 proxy: with it set, no torrent traffic of the regular network goes around it. The system proxy of `HTTP_PROXY`
   and `HTTPS_PROXY` is used only if you turn it on. Seeding through the VPN never uses either. A proxy chosen in **Settings → VPN**
-  also carries DHT and uTP, if it can
+  also carries DHT and uTP, if it can. RSS feeds, indexers and the search of archive.org go through the same proxy if you turn that on; an
+  indexer on this computer is asked directly
 - An IP blocklist from a URL or a file (P2P or eMule format); bans of a peer, an address, a subnet or a range,
   one or a pasted list, copied or saved as an `ipfilter.dat`
 - Anonymous mode

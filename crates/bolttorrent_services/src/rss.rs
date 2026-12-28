@@ -493,7 +493,7 @@ impl crate::Services {
 
     /// What a feed that is not in the list has now. Added after this, it begins with the same items.
     pub async fn rss_look(&self, url: &str) -> anyhow::Result<Vec<RssItem>> {
-        self.state.rss.look(&self.state.http(), &self.state.indexers, url).await
+        self.state.rss.look(&self.state.feeds_http(), &self.state.indexers, url).await
     }
 
     pub fn rss_remove_feed(&self, id: &str) -> anyhow::Result<()> {

@@ -1,4 +1,4 @@
-//! What a torrent is, read out: its .torrent file, its magnet link, its files as streams.
+//! What a torrent is, read out: its .torrent file and its magnet link.
 
 use super::*;
 use crate::status::TorrentInfo;
@@ -94,49 +94,6 @@ impl Engine {
             link.extend(url::form_urlencoded::byte_serialize(meta.name.as_bytes()));
         }
         Ok(link)
-    }
-
-    /// Reads a file of the torrent while it is open in the session (Air or Intake). For a
-    /// download the pieces under the read position are fetched first; a read waits for a piece
-    /// that is not there yet (forever while the download is paused or its session is stopped).
-    /// Returns the stream and the file's length.
-    pub fn stream(&self, hash: &str, file_index: usize) -> anyhow::Result<(FileStream, u64)> {
-        let seed = self.shared.seed(hash)?;
-        let meta = self.shared.metainfo(hash)?;
-        let file = meta
-            .files
-            .iter()
-            .find(|f| f.index == file_index)
-            .context("File not found in torrent")?;
-        let session = self.shared.require_session(seed.kind)?;
-        let handle =
-            torrent_handle(Some(&session), hash).with_context(|| self.shared.not_open(hash))?;
-        let stats = handle.stats();
-        if handle.unread_files().get(file_index).is_some_and(|unread| *unread > 0) {
-            // A read of it waits for the check of the file (issue #32): that comes first now.
-            self.shared.check_soon(hash);
-        }
-        match stats.state {
-            TorrentStatsState::Initializing { .. } => bail!("Torrent is still being checked"),
-            TorrentStatsState::Error => bail!("Torrent is in an error state"),
-            TorrentStatsState::Live | TorrentStatsState::Paused => {}
-        }
-        if seed.kind == Kind::Intake
-            && seed
-                .only_files
-                .as_ref()
-                .is_some_and(|files| !files.contains(&file_index))
-        {
-            // A file left out of the download is never fetched: reading it would wait forever.
-            ensure!(
-                stats.file_progress.get(file_index) == Some(&file.length),
-                "File is not selected for download"
-            );
-        }
-        let stream = handle
-            .stream_now(file_index)
-            .map_err(|e| anyhow!("Could not open file: {e:#}"))?;
-        Ok((stream, file.length))
     }
 }
 

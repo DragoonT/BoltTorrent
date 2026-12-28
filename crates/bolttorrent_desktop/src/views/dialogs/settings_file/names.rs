@@ -117,6 +117,7 @@ const NAMES: &[(&str, &str, &str, As)] = &[
     ("net.announce_all_in_tier", "Ask every tracker of a group at once", "Обращаться ко всем трекерам группы сразу", Plain),
     ("net.announce_all_tiers", "Ask every group at once", "Обращаться ко всем группам сразу", Plain),
     ("net.anonymous", "Anonymous mode", "Анонимный режим", Plain),
+    ("net.feeds_by_proxy", "RSS and indexers through the proxy", "RSS и\u{a0}индексаторы через прокси", Plain),
     ("net.max_http_announces", "Tracker requests at once", "Запросов к\u{a0}трекерам одновременно", Plain),
     ("net.reannounce_on_address_change", "Tell trackers a new IP or port", "Сообщать трекерам новый IP или порт", Plain),
     ("net.stop_tracker_timeout_secs", "Wait for trackers on stop", "Ждать трекеры при остановке", Secs),

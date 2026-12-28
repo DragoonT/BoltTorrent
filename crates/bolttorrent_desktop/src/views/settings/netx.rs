@@ -736,6 +736,28 @@ impl SettingsView {
         .keywords("dns resolver system tun strict route mihomo clash sing-box днс резолвер имена")
     }
 
+    /// Under the SOCKS5 proxy of the downloads, on Privacy or on the page of the VPN: whether feeds and
+    /// indexers go through it as well (issue #175). Without such a proxy there is nothing to choose.
+    pub(super) fn feeds_proxy_row(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<ui::Row> {
+        // While the settings are read, or when they cannot be, the row of the system proxy says so.
+        let settings = self.net.form.view.as_ref()?.settings.clone();
+        let row = self.form_switch::<NetBox>(
+            "set-net-feeds",
+            |s| &mut s.feeds_by_proxy,
+            &settings,
+            L("RSS and indexers through the proxy", "RSS и\u{a0}индексаторы через прокси"),
+            L(
+                "Feeds, indexers and the search of archive.org go through it too, and never around it.",
+                "Ленты, индексаторы и\u{a0}поиск по archive.org тоже идут через него и\u{a0}никогда в\u{a0}обход.",
+            ),
+            p,
+            window,
+            cx,
+        );
+        let words = "rss feeds torznab jackett prowlarr search socks proxy ленты индексатор поиск прокси";
+        Some(row.keywords(words).help(Term::FeedsProxy))
+    }
+
     /// Privacy, under the SOCKS5 proxy: the proxy the environment gives every program
     /// (HTTP_PROXY, HTTPS_PROXY), which BoltTorrent leaves alone unless this is on.
     pub(super) fn system_proxy_row(

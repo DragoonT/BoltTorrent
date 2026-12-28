@@ -811,6 +811,27 @@ const SAYS: &[(&str, &str)] = &[
         "в списке рабочего стола по-прежнему другая программа",
     ),
     ("Could not write playlist", "Не удалось записать плейлист"),
+    ("This file was deleted from the disk", "Этот файл удалён с\u{a0}диска"),
+    (
+        "The download waits in the queue. It plays when its turn comes, or at once with Force start",
+        "Загрузка ждёт в\u{a0}очереди. Смотреть можно, когда дойдёт её черёд, или сразу, если запустить вне очереди",
+    ),
+    (
+        "All downloads are paused. Resume them first",
+        "Все загрузки на паузе. Сначала продолжите их",
+    ),
+    (
+        "The download is stopped because its drive is almost full",
+        "Загрузка остановлена: на её диске почти нет места",
+    ),
+    (
+        "The download has not started yet. Try again in a moment",
+        "Загрузка ещё не началась. Попробуйте чуть позже",
+    ),
+    (
+        "None of the files chosen for download is a video or audio file",
+        "Среди выбранных файлов нет ни видео, ни музыки",
+    ),
     // ---- mail and passwords
     (
         "Write the address the mail comes from",
@@ -922,6 +943,9 @@ const SAYS: &[(&str, &str)] = &[
     ("the server did not answer in time", "сервер не ответил вовремя"),
     ("the answer broke off", "ответ оборвался"),
     ("the request failed", "запрос не удался"),
+    ("the SOCKS5 proxy does not answer", "прокси SOCKS5 не отвечает"),
+    ("the SOCKS5 proxy does not accept the name and password", "прокси SOCKS5 не принял имя и\u{a0}пароль"),
+    ("the SOCKS5 proxy could not reach the server", "прокси SOCKS5 не достучался до сервера"),
     ("didn't finish in {} s", "не ответил за {} с"),
     ("the plugin stopped with an error", "плагин остановился с ошибкой"),
     ("the plugin doesn't load ({})", "плагин не запускается ({})"),

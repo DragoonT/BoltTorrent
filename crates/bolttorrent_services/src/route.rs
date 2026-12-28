@@ -1,5 +1,6 @@
 //! The way of BoltTorrent's own web requests: feeds, indexers, search plugins, updates, DynDNS.
-//! Straight out, or through the proxies of the environment (HTTP_PROXY, HTTPS_PROXY) with "Use
+//! Feeds and indexers can go through the downloads' SOCKS5 proxy (`NetExtras::feeds_by_proxy`). All go
+//! straight out, or through the proxies of the environment (HTTP_PROXY, HTTPS_PROXY) with "Use
 //! the system proxy" (`NetExtras::system_proxy`); never Air's adapter. The engine says which at
 //! each request (`Engine::app_http_route`), so a change of the setting needs no restart.
 
@@ -7,6 +8,9 @@ use std::sync::{Arc, Weak};
 
 use bolttorrent_core::{Engine, HttpRoute};
 use parking_lot::Mutex;
+
+/// A proxy nobody is at: what was to go through one that cannot be used goes nowhere, not around it.
+pub(crate) const NOWHERE: &str = "socks5h://127.0.0.1:1";
 
 /// Where the way is read.
 #[derive(Clone)]
@@ -20,6 +24,17 @@ impl Route {
             engine
                 .upgrade()
                 .map_or(HttpRoute::Direct, |e| e.app_http_route())
+        }))
+    }
+
+    /// The feeds' and the indexers'.
+    pub fn of_feeds(engine: &Arc<Engine>, vpns: &Arc<crate::vpn::Vpns>) -> Self {
+        let (engine, vpns) = (Arc::downgrade(engine), Arc::downgrade(vpns));
+        Self(Arc::new(move || {
+            let (Some(engine), Some(vpns)) = (engine.upgrade(), vpns.upgrade()) else {
+                return HttpRoute::OwnOutside(NOWHERE.to_owned());
+            };
+            engine.feeds_http_route(|adapter| vpns.proxy_of_adapter(adapter))
         }))
     }
 
