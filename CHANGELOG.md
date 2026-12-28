@@ -147,7 +147,8 @@ items into the signed update file. -->
   brought over from qBittorrent or another computer and no folders set for categories, **Change…** opened only the system's folder picker
   until you had chosen a folder once.
 - While the window is locked, **Quit** in the tray, in the menus and by the keys asks for the password whatever **Ask before quitting** says. The right
-  password quits at once; **Don't quit** keeps BoltTorrent running. Signing out, updates and the installer never wait for it.
+  password quits at once; **Don't quit** keeps BoltTorrent running. Signing out, updates and the installer never wait for it. On a Mac, **Quit** in the Dock's
+  menu does not ask yet.
 - A search result or an RSS item with a very long download link, as Prowlarr and Jackett give them, is downloaded. Until now a link of more than 2048
   characters was refused as no web address. One that is still too long says so.
 - **Open folder** says so when the folder is not there any more, or when a download has not made it yet, and opens the nearest one above it. Until now
