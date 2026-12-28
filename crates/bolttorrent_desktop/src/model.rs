@@ -75,6 +75,8 @@ pub use types::{
 pub use start::{OpensWith, StartOptions};
 pub use settings::{Lane, Saving};
 pub use under_way::QUICK;
+#[cfg(test)]
+pub use under_way::WALKS;
 pub use adding::source_of;
 pub use air::{ADAPTER_ROW, AIR_ROW};
 pub use folders::QB_ROW;

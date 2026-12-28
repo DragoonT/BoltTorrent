@@ -7,8 +7,8 @@ use gpui_kit::TestAppContext;
 
 use super::{Win, add_names::Temp, add_window::with_windows, open, open_on};
 use crate::{
-    api::{Asked, Kind, Source, StateName, Torrent, demo::{DemoBackend, DemoOptions, ON_HOLD}},
-    model::{AppModel, QUICK, StartOptions, ToastTone},
+    api::{AddRequest, Asked, Kind, Preview, Source, StateName, Torrent, demo::{DemoBackend, DemoOptions, ON_HOLD}},
+    model::{AppModel, QUICK, StartOptions, ToastTone, WALKS},
     model_gate::TOLD,
     prefs::{Look, Prefs},
     views::{dialogs::quick::tell_let_go, list::menu::row_menu},
@@ -333,4 +333,70 @@ fn a_quit_is_silent_about_a_search_called_off(cx: &mut TestAppContext) {
     w.wait(|m| m.adding.sought.is_empty() && m.adding.under_way.is_empty());
     let left = w.read(|m| m.toaster.toasts.iter().filter(|t| t.action.is_some() && t.ttl == 0).count());
     assert_eq!(left, 0, "its note goes with it");
+}
+
+/// Hundreds at once into a list of thousands: that list is gone through a few times, not once or twice for each of them.
+#[gpui_kit::test]
+fn hundreds_at_once_do_not_stop_the_window(cx: &mut TestAppContext) {
+    const N: usize = 500;
+    let mut w = open(cx, Look::Tablo);
+    super::list::populate(&mut w, 3_000);
+    let adds: Vec<(AddRequest, Preview)> = (0..N).map(one_of_many).collect();
+    WALKS.set(0);
+    let ways = w.update_model_ret(|m, cx| m.adds_begin(adds.iter().map(|(req, p)| Some((req, p))), cx));
+    w.ticks(QUICK);
+    let coming = |w: &mut Win| {
+        w.read(|m| {
+            let all = m.snap.as_ref().unwrap().torrents.iter();
+            all.filter(|t| t.is_coming()).map(|t| (t.asked, t.queue_pos.unwrap())).collect::<Vec<_>>()
+        })
+    };
+    let rows = coming(&mut w);
+    assert_eq!((rows.len(), rows[0].0, rows[1].0), (N, Some(Asked::Add), Some(Asked::AddInTurn)));
+    assert!(rows.windows(2).all(|two| two[1].1 == two[0].1 + 1), "one behind the other");
+    assert_eq!(WALKS.get(), 1, "one press");
+    // One after another, a hundredth of a second each: refused, so that each leaves the list.
+    for (i, id) in ways.into_iter().enumerate() {
+        let id = id.unwrap();
+        w.update_model(|m, cx| m.add_in_turn(id, cx));
+        w.update_model(|m, cx| m.add_ends(id, None, cx));
+        if i + 1 < N {
+            w.ticks(Duration::from_millis(10));
+        }
+        if i == 249 {
+            w.ticks(Duration::from_millis(100));
+            let rows = coming(&mut w);
+            assert_eq!(rows.len(), 250, "the list keeps up");
+        }
+    }
+    assert!(coming(&mut w).is_empty(), "the end of them all does not wait");
+    assert!(WALKS.get() < 80, "{} walks", WALKS.get());
+}
+
+fn one_of_many(n: usize) -> (AddRequest, Preview) {
+    let name = format!("Mine {n}");
+    let preview = Preview {
+        info_hash: format!("{:040X}", 0xabc_0000 + n),
+        name: name.clone(),
+        total_bytes: 10,
+        private: false,
+        tracker_hosts: Vec::new(),
+        files: Vec::new(),
+        multi_file: false,
+        already: None,
+        air: None,
+        select_only: None,
+        info_hash_v2: None,
+        direct: None,
+    };
+    let req = AddRequest {
+        source: Source::File(format!("C:\\Torrents\\{name}.torrent")),
+        kind: Kind::Intake,
+        folder: "D:\\Downloads".into(),
+        only_files: None,
+        start_paused: false,
+        ratio_limit: None,
+        opts: Default::default(),
+    };
+    (req, preview)
 }

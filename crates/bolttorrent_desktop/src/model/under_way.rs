@@ -7,13 +7,17 @@
 //! A disk that answers within `QUICK`, as nearly all do, never brings such a row about: the engine's own is
 //! there by then. Later on that one takes the place of the window's, under the same hash.
 
-use std::time::Instant;
+use std::{borrow::Cow, time::Instant};
 
 use super::*;
 use crate::api::{AddRequest, Asked, Preview, TorrentRecord};
 
 /// How long an add is waited for without a word: the dialog says «Запускаем…», and no row comes.
 pub const QUICK: Duration = Duration::from_millis(250);
+
+/// The list is made anew for these rows no oftener than this, however many adds begin and end meanwhile: it may have
+/// thousands of torrents, and a press may bring hundreds.
+const DRAWN_EVERY: Duration = Duration::from_millis(100);
 
 /// After the engine's yes its row comes with the next snapshot. If it does not (removed at once by a rule, say), the
 /// window's own goes all the same.
@@ -38,56 +42,119 @@ impl UnderWay {
         t.info_hash.eq_ignore_ascii_case(&self.row.info_hash)
     }
 
-    /// Puts it into a list that may have it already.
-    fn put_into(&self, s: &mut Snapshot) {
-        let up = match self.row.kind {
-            Kind::Air => s.link.is_up(),
-            Kind::Intake => s.intake_link.is_up(),
-        };
-        match s.torrents.iter_mut().find(|t| self.is(t)) {
+}
+
+/// A hash as they are compared, in whatever case it came.
+fn key(hash: &str) -> Cow<'_, str> {
+    match hash.bytes().any(|b| b.is_ascii_uppercase()) {
+        true => hash.to_ascii_lowercase().into(),
+        false => hash.into(),
+    }
+}
+
+/// Puts the adds that are told of into a list that may have some of them already, each behind the one before it.
+/// The list is gone through once, whatever their number.
+fn put_shown(ways: &[UnderWay], s: &mut Snapshot) {
+    let shown = || ways.iter().filter(|u| u.shown);
+    let mut places: HashMap<String, Option<usize>> =
+        shown().map(|u| (key(&u.row.info_hash).into_owned(), None)).collect();
+    if places.is_empty() {
+        return;
+    }
+    #[cfg(test)]
+    WALKS.set(WALKS.get() + 1);
+    let mut last = None;
+    for (i, t) in s.torrents.iter().enumerate() {
+        last = last.max(t.queue_pos);
+        if let Some(place @ None) = places.get_mut(&*key(&t.info_hash)) {
+            *place = Some(i);
+        }
+    }
+    let (air_up, intake_up) = (s.link.is_up(), s.intake_link.is_up());
+    for u in shown() {
+        let Some(place) = places.get_mut(&*key(&u.row.info_hash)) else { continue };
+        match *place {
             // In the list and not in its session yet, though that runs: the engine is at its files.
-            Some(t) => {
+            Some(i) => {
+                let t = &mut s.torrents[i];
+                let up = if u.row.kind == Kind::Air { air_up } else { intake_up };
                 if up && t.asked.is_none() && matches!(t.state, StateName::WaitingNetwork | StateName::WaitingAdapter) {
                     t.asked = Some(Asked::Look);
-                    t.state = self.row.state;
+                    t.state = u.row.state;
                 }
             }
             None => {
-                let mut row = self.row.clone();
-                row.asked = Some(if self.in_turn { Asked::Add } else { Asked::AddInTurn });
+                let mut row = u.row.clone();
+                row.asked = Some(if u.in_turn { Asked::Add } else { Asked::AddInTurn });
                 // Where the engine will put it, so that its row does not move when it does.
                 if row.kind == Kind::Intake {
-                    let last = s.torrents.iter().filter_map(|t| t.queue_pos).max();
-                    row.queue_pos = Some(if self.to_top { 0 } else { last.map_or(0, |p| p.saturating_add(1)) });
+                    row.queue_pos = Some(if u.to_top { 0 } else { last.map_or(0, |p| p.saturating_add(1)) });
+                    last = last.max(row.queue_pos);
                 }
+                *place = Some(s.torrents.len());
                 s.torrents.push(row);
             }
         }
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often a list was gone through to put these rows into it.
+    pub static WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl AppModel {
     /// The engine is about to be asked for this. In `QUICK` it has a row, unless `add_ends` came first. `in_turn`:
     /// nothing goes before it (else `add_in_turn` says when its turn has come).
     pub fn add_begins(&mut self, req: &AddRequest, p: &Preview, in_turn: bool, cx: &mut Context<Self>) -> u64 {
+        let id = self.note_way(req, p, in_turn);
+        self.show_ways(id..=id, cx);
+        id
+    }
+
+    /// `add_begins` for all of one press: only the first is in turn, and their rows come together. None: this one
+    /// brings no row.
+    pub fn adds_begin<'a>(
+        &mut self,
+        adds: impl IntoIterator<Item = Option<(&'a AddRequest, &'a Preview)>>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Option<u64>> {
+        let first = self.adding.last_way + 1;
+        let adds = adds.into_iter().enumerate();
+        let ids = adds.map(|(i, add)| add.map(|(req, p)| self.note_way(req, p, i == 0))).collect();
+        self.show_ways(first..=self.adding.last_way, cx);
+        ids
+    }
+
+    fn note_way(&mut self, req: &AddRequest, p: &Preview, in_turn: bool) -> u64 {
         self.adding.last_way += 1;
         let id = self.adding.last_way;
         let row = row_of(req, p);
         let usual = || self.snap.as_deref().is_some_and(|s| s.settings.adding.add_to_top);
         let to_top = req.opts.add_to_top.unwrap_or_else(usual);
         self.adding.under_way.push(UnderWay { id, row, to_top, shown: false, in_turn, taken: None });
+        id
+    }
+
+    /// Those of `ids` that are not over by then are in the list after `QUICK`.
+    fn show_ways(&mut self, ids: std::ops::RangeInclusive<u64>, cx: &mut Context<Self>) {
+        if ids.is_empty() {
+            return;
+        }
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             cx.background_executor().timer(QUICK).await;
             let _ = this.update(cx, |m, cx| {
-                let one = m.adding.under_way.iter_mut().find(|u| u.id == id);
-                if let Some(one) = one.filter(|u| !u.shown) {
-                    one.shown = true;
+                let mut any = false;
+                for u in m.adding.under_way.iter_mut().filter(|u| ids.contains(&u.id)) {
+                    any |= !std::mem::replace(&mut u.shown, true);
+                }
+                if any {
                     m.redraw_under_way(cx);
                 }
             });
         })
         .detach();
-        id
     }
 
     /// The ones before it are done with.
@@ -95,7 +162,7 @@ impl AppModel {
         let Some(one) = self.adding.under_way.iter_mut().find(|u| u.id == id && !u.in_turn) else { return };
         one.in_turn = true;
         if one.shown {
-            self.redraw_under_way(cx);
+            self.redraw_soon(cx);
         }
     }
 
@@ -109,15 +176,15 @@ impl AppModel {
             return;
         }
         if self.adding.under_way.remove(i).shown {
-            self.redraw_under_way(cx);
+            self.redraw_soon(cx);
         }
     }
 
     /// The adds a quit would cut off: the engine does not have them in its list yet.
     pub fn adds_cut_off(&self) -> Vec<String> {
-        let here = |u: &UnderWay| {
-            self.snap.iter().any(|s| s.torrents.iter().any(|t| u.is(t) && !t.is_coming()))
-        };
+        let listed: HashSet<Cow<str>> =
+            self.snap.iter().flat_map(|s| &s.torrents).filter(|t| !t.is_coming()).map(|t| key(&t.info_hash)).collect();
+        let here = |u: &UnderWay| listed.contains(&*key(&u.row.info_hash));
         let open = self.adding.under_way.iter().filter(|u| u.taken.is_none() && !here(u));
         open.map(|u| u.row.name.clone()).collect()
     }
@@ -125,22 +192,47 @@ impl AppModel {
     /// The engine's snapshot with the rows of the adds under way.
     pub(super) fn with_under_way(&mut self, s: Arc<Snapshot>) -> Arc<Snapshot> {
         let ways = &mut self.adding.under_way;
-        ways.retain(|u| {
-            u.taken.is_none_or(|at| at.elapsed() < LONGEST_AFTER && !s.torrents.iter().any(|t| u.is(t)))
-        });
+        if ways.iter().any(|u| u.taken.is_some()) {
+            let listed: HashSet<Cow<str>> = s.torrents.iter().map(|t| key(&t.info_hash)).collect();
+            ways.retain(|u| {
+                u.taken.is_none_or(|at| at.elapsed() < LONGEST_AFTER && !listed.contains(&*key(&u.row.info_hash)))
+            });
+        }
         if !ways.iter().any(|u| u.shown) {
             return s;
         }
         let mut s = Arc::unwrap_or_clone(s);
-        ways.iter().filter(|u| u.shown).for_each(|u| u.put_into(&mut s));
+        put_shown(ways, &mut s);
         Arc::new(s)
+    }
+
+    /// `redraw_under_way`, put together with what comes within `DRAWN_EVERY` of the last one. The end of them all
+    /// does not wait.
+    fn redraw_soon(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let left = self.adding.ways_drawn.and_then(|at| DRAWN_EVERY.checked_sub(now.duration_since(at)));
+        match left.filter(|left| !left.is_zero() && !self.adding.under_way.is_empty()) {
+            None => self.redraw_under_way(cx),
+            Some(_) if self.adding.ways_wait.is_some() => {}
+            Some(left) => {
+                self.adding.ways_wait = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    cx.background_executor().timer(left).await;
+                    let _ = this.update(cx, |m, cx| m.redraw_under_way(cx));
+                }));
+            }
+        }
     }
 
     /// The list on screen follows a change of these rows without waiting for the engine's next word.
     fn redraw_under_way(&mut self, cx: &mut Context<Self>) {
+        self.adding.ways_drawn = Some(cx.background_executor().now());
+        if let Some(waits) = self.adding.ways_wait.take() {
+            // It may be this very one.
+            waits.detach();
+        }
         let Some(mut s) = self.snap.as_deref().cloned() else { return };
         s.torrents.retain(|t| !t.is_coming());
-        self.adding.under_way.iter().filter(|u| u.shown).for_each(|u| u.put_into(&mut s));
+        put_shown(&self.adding.under_way, &mut s);
         self.drop_missing_targets(&s);
         let was = self.merged();
         self.snap = Some(Arc::new(s));
@@ -322,7 +414,7 @@ mod tests {
                 false => crate::api::IntakeLink::Starting { reason: String::new() },
             };
             (s.torrents[at].state, s.torrents[at].asked) = (state, asked);
-            way.put_into(&mut s);
+            put_shown(std::slice::from_ref(&way), &mut s);
             assert_eq!((s.torrents[at].asked, s.torrents[at].state), want, "{up} {state:?}");
         }
         assert_eq!(s.torrents.len(), n, "one row for one torrent");

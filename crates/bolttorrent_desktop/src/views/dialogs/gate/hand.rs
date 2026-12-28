@@ -94,12 +94,8 @@ impl GateView {
             failed: Rc::default(),
             note: Cell::new(None),
         });
-        let mut line = Vec::new();
-        self.model.update(cx, |m, cx| {
-            for (i, o) in orders.into_iter().enumerate() {
-                let way = (!o.merges).then(|| m.add_begins(&o.req, &o.preview, i == 0, cx));
-                line.push((o, way));
-            }
+        let ways = self.model.update(cx, |m, cx| {
+            m.adds_begin(orders.iter().map(|o| (!o.merges).then_some((&o.req, &*o.preview))), cx)
         });
         let waits = press.clone();
         cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -111,7 +107,7 @@ impl GateView {
         .detach();
         let torrents = self.model.read(cx).backend().torrents();
         cx.spawn(async move |_: WeakEntity<Self>, cx: &mut AsyncApp| {
-            for (order, way) in line {
+            for (order, way) in orders.into_iter().zip(ways) {
                 let Order { id, req, preview, merges } = order;
                 let source = req.source.clone();
                 if let Some(way) = way {

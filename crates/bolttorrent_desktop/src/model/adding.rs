@@ -22,6 +22,9 @@ pub struct Adding {
     /// Torrents the engine was asked to add and has not answered about (`under_way.rs`).
     pub under_way: Vec<super::under_way::UnderWay>,
     pub(super) last_way: u64,
+    /// When the list was last made anew for them, and the next time while it waits (`redraw_soon`).
+    pub(super) ways_drawn: Option<std::time::Instant>,
+    pub(super) ways_wait: Option<Task<()>>,
     /// «Повторить» after a refusal: what the dialog that opens now gets back (`gate::kept`).
     pub again: Option<crate::views::dialogs::gate::Kept>,
     /// Links added in this run and the torrents they gave (`views::have`).
@@ -41,6 +44,8 @@ impl Default for Adding {
             sought: Vec::new(),
             under_way: Vec::new(),
             last_way: 0,
+            ways_drawn: None,
+            ways_wait: None,
             again: None,
             added_links: HashMap::new(),
             fetched_links: HashMap::new(),
