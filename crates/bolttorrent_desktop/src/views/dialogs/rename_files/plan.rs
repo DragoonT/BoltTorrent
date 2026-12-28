@@ -161,6 +161,14 @@ impl Reading {
         format!("{}…", cut[..word].trim_end_matches([' ', ',', '.', '-', '–']))
     }
 
+    /// What of the name of file `at` is always in sight, in the old name as in the new: its ending, with the language of
+    /// subtitles (".ru.srt"). A dot in the middle of a sentence begins none.
+    pub fn kept(&self, at: usize) -> &str {
+        let ending = self.files[at].ending();
+        let tail = self.files[at].video.map_or(ending, |video| self.tail(video, at));
+        [tail, ending].into_iter().find(|t| t.chars().count() <= 20).unwrap_or("")
+    }
+
     /// What subtitles add to the name of their video.
     fn tail(&self, video: usize, mate: usize) -> &str {
         let (video, mate) = (&self.files[video], self.files[mate].name());

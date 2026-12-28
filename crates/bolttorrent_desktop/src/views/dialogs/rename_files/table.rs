@@ -5,8 +5,8 @@ use std::{collections::HashSet, rc::Rc};
 
 use bolttorrent_services::renaming::{Episode, Why};
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, component::input::Input, div,
+    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled, Window, component::input::Input, div,
     prelude::FluentBuilder as _, px,
 };
 
@@ -138,7 +138,7 @@ impl RenameFilesView {
     fn file_line(&mut self, at: usize, editing: bool, r: &Reading, out: &Outcome, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let (file, row) = (&r.files[at], &out.rows[at]);
         let off = matches!(row.why, Some(Why::LeftOut | Why::Sample | Why::Picture | Why::Other));
-        let (stem, ending) = file.name().split_at(file.stem());
+        let (ending, kept) = (file.ending(), r.kept(at));
         let group = SharedString::from(format!("rf-row-{at}"));
         let tick = div()
             .named(format!("rf-tick-{at}"))
@@ -162,7 +162,7 @@ impl RenameFilesView {
             }
             let bad = row.stops().then(|| cards::why(r, out, at));
             div()
-                .w_full()
+                .rest()
                 .col()
                 .gap(px(3.))
                 .ml(px(-9.))
@@ -189,20 +189,24 @@ impl RenameFilesView {
             let hover = p.raise_2;
             div()
                 .named(format!("rf-new-{at}"))
-                .w_full()
-                .row(6.)
+                .relative()
+                .rest()
+                .row(0.)
                 .px(px(6.))
-                .ml(px(-6.))
+                .mx(px(-6.))
                 .py(px(3.))
                 .rounded(theme::r(5.))
                 .text_color(tone)
-                .child(div().min_w_0().truncate().child(words))
+                .map(|d| if row.new.is_some() { d.children(name(&words, kept, tone)) } else { d.child(words) })
                 .when(!off, |d| {
                     d.cursor_text()
                         .key_stop()
                         .hover(move |s| s.bg(hover))
+                        // In the margin: the name has the room.
                         .child(
                             theme::svg_icon("pencil", 12., p.text_3)
+                                .absolute()
+                                .right(px(-14.))
                                 .opacity(0.)
                                 .group_hover(group.clone(), |s| s.opacity(1.)),
                         )
@@ -219,10 +223,10 @@ impl RenameFilesView {
         let tone = if off { p.text_3 } else { p.text_2 };
         let old = div()
             .id(SharedString::from(format!("rf-old-{at}")))
-            .rest()
+            .map(now)
             .row(0.)
-            .child(div().min_w_0().truncate().text_color(tone).child(stem.to_owned()))
-            .child(div().flex_shrink_0().text_color(p.text_3).child(ending.to_owned()))
+            .text_color(tone)
+            .children(name(file.name(), kept, p.text_3))
             .tooltip(tip(file.name().to_owned()));
         line()
             .group(group)
@@ -232,8 +236,7 @@ impl RenameFilesView {
             .child(div().w(px(16.)).flex_shrink_0().child(tick))
             .child(old)
             .child(arrow(p))
-            .child(div().flex_1().flex_basis(gpui_kit::relative(0.12)).min_w_0().child(new))
-            .child(div().w(px(22.)).flex_shrink_0().children(undo))
+            .child(div().map(will_be).row(6.).child(new).children(undo))
             .into_any_element()
     }
 }
@@ -246,6 +249,24 @@ fn arrow(p: &Palette) -> Div {
     theme::svg_icon("arrow-right", 12., p.text_3).flex_shrink_0()
 }
 
+/// The two columns: the new names, which people came for, have the more room.
+fn now<T: Styled>(d: T) -> T {
+    d.flex_grow(2.).flex_shrink(1.).flex_basis(px(0.)).min_w_0()
+}
+
+fn will_be<T: Styled>(d: T) -> T {
+    d.flex_grow(3.).flex_shrink(1.).flex_basis(px(0.)).min_w_0()
+}
+
+/// A name that is cut before `kept`, its ending, where it is too long.
+fn name(whole: &str, kept: &str, tone: Hsla) -> [Div; 2] {
+    let (stem, kept) = whole.strip_suffix(kept).map_or((whole, ""), |stem| (stem, kept));
+    [
+        div().min_w_0().truncate().child(stem.to_owned()),
+        div().flex_shrink_0().text_color(tone).child(kept.to_owned()),
+    ]
+}
+
 /// What the two halves are.
 fn head(p: &Palette) -> Div {
     line()
@@ -253,10 +274,9 @@ fn head(p: &Palette) -> Div {
         .text(12., 16.)
         .text_color(p.text_3)
         .child(div().w(px(16.)).flex_shrink_0())
-        .child(div().rest().child(L("Now", "Как сейчас")))
+        .child(div().map(now).child(L("Now", "Как сейчас")))
         .child(div().w(px(12.)).flex_shrink_0())
-        .child(div().flex_1().flex_basis(gpui_kit::relative(0.12)).min_w_0().child(L("Will be", "Как станет")))
-        .child(div().w(px(22.)).flex_shrink_0())
+        .child(div().map(will_be).child(L("Will be", "Как станет")))
 }
 
 fn folder_line(at: usize, r: &Reading, out: &Outcome, p: &Palette) -> AnyElement {
@@ -286,15 +306,22 @@ fn folder_line(at: usize, r: &Reading, out: &Outcome, p: &Palette) -> AnyElement
 }
 
 fn mate_line(at: usize, r: &Reading, out: &Outcome, p: &Palette) -> AnyElement {
+    let (old, kept) = (r.files[at].name().to_owned(), r.kept(at));
     let new = out.rows[at].new.clone().unwrap_or_default();
+    let half = |id: &str, words: &str| {
+        div()
+            .id(SharedString::from(format!("rf-mate-{id}-{at}")))
+            .row(0.)
+            .children(name(words, kept, p.text_3))
+            .tooltip(tip(words.to_owned()))
+    };
     line()
         .min_h(px(24.))
         .text(12., 17.)
         .text_color(p.text_3)
         .child(div().w(px(16.)).flex_shrink_0())
-        .child(div().rest().truncate().child(r.files[at].name().to_owned()))
+        .child(half("old", &old).map(now))
         .child(arrow(p))
-        .child(div().flex_1().flex_basis(gpui_kit::relative(0.12)).min_w_0().truncate().child(new))
-        .child(div().w(px(22.)).flex_shrink_0())
+        .child(half("new", &new).map(will_be))
         .into_any_element()
 }

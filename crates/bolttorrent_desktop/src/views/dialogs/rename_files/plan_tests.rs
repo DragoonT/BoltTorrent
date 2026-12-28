@@ -244,3 +244,20 @@ fn thousands_of_files_are_planned_quickly() {
         assert!(at.elapsed().as_secs() < 20);
     }
 }
+
+/// What a name that is cut keeps in sight.
+#[test]
+fn the_ending_stays_with_the_language_of_subtitles() {
+    let names = [
+        "Season 1/episode 1.mkv",
+        "Season 1/episode 1.ru.srt",
+        "Season 1/episode 1.mka",
+        "Season 1/episode 1.commentary of the director.srt",
+        "Season 1/Mr. Somebody and a name that never ends",
+    ];
+    let r = Reading::new("Show", &rows(&names), &[], ".!qB");
+    let kept: Vec<&str> = (0..names.len()).map(|at| r.kept(at)).collect();
+    assert_eq!(kept, [".mkv", ".ru.srt", ".mka", ".srt", ""]);
+    let out = work(&r, &Want::default());
+    assert!((0..4).all(|at| out.rows[at].new.as_ref().is_some_and(|new| new.ends_with(kept[at]))));
+}
