@@ -252,14 +252,15 @@ fn the_peer_tables_order_turns_round_and_stays(cx: &mut TestAppContext) {
         w.frames(3);
     };
     show(&mut w, &hash);
-    // The addresses drawn, from the top down. They go by their numbers.
-    let order = |w: &mut Win, h: &str| -> Vec<std::net::SocketAddr> {
+    // The addresses drawn, from the top down. They go by their numbers, and what has none by its letters behind them.
+    type Address = Result<std::net::SocketAddr, String>;
+    let order = |w: &mut Win, h: &str| -> Vec<Address> {
         let peers = futures::executor::block_on(b.swarm().peers(h)).unwrap();
-        let mut v: Vec<(i32, std::net::SocketAddr)> = peers
+        let mut v: Vec<(i32, Address)> = peers
             .into_iter()
             .filter_map(|p| {
                 let at = w.cx.debug_bounds(format!("pane-peer-{}", p.addr).leak())?;
-                Some((at.top().as_f32() as i32, p.addr.parse().unwrap()))
+                Some((at.top().as_f32() as i32, p.addr.parse().map_err(|_| p.addr.to_lowercase())))
             })
             .collect();
         v.sort();
