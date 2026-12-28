@@ -181,10 +181,17 @@ impl Reading {
         if over == 0 {
             return stem.to_owned();
         }
-        let room = stem.chars().count().saturating_sub(over + 1);
-        let cut: String = stem.chars().take(room).collect();
-        let word = cut.rfind(char::is_whitespace).filter(|i| *i > cut.len() / 2).unwrap_or(cut.len());
-        format!("{}…", cut[..word].trim_end_matches([' ', ',', '.', '-', '–']))
+        let mut room = stem.chars().count().saturating_sub(over + 1);
+        loop {
+            let cut: String = stem.chars().take(room).collect();
+            let word = cut.rfind(char::is_whitespace).filter(|i| *i > cut.len() / 2).unwrap_or(cut.len());
+            let short = format!("{}…", cut[..word].trim_end_matches([' ', ',', '.', '-', '–']));
+            // Linux counts bytes, and the sign at the end has three.
+            if room == 0 || self.too_long(at, &format!("{short}{}", self.files[at].ending())) == 0 {
+                return short;
+            }
+            room -= 1;
+        }
     }
 
     /// What of the name of file `at` is always in sight, in the old name as in the new: its ending, with the language of

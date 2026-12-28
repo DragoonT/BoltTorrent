@@ -134,10 +134,11 @@ mod tests {
             set_lang(Lang::En);
             assert!(short(raw).starts_with(en), "{}", short(raw));
             set_lang(Lang::Ru);
-            // The numbers of the system's own reasons are those of Windows.
-            if cfg!(windows) || !raw.contains("(os error 32)") {
-                assert_eq!(short(raw), *ru);
+            // The numbers of the system's own reasons are those of Windows, and only their words are known by them.
+            if !cfg!(windows) && raw.contains("(os error 32)") {
+                continue;
             }
+            assert_eq!(short(raw), *ru);
             assert!(short(raw).chars().count() < 110, "{}", short(raw));
         }
         // What it does not know is told whole.

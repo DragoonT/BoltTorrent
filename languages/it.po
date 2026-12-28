@@ -966,6 +966,7 @@ msgstr "Tag “{tag}” rimosso dai torrent: {back}"
 #: crates/bolttorrent_desktop/src/views/classic/labels.rs
 #: crates/bolttorrent_desktop/src/views/classic/title/mac.rs
 #: crates/bolttorrent_desktop/src/views/details/mod.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
 #: crates/bolttorrent_desktop/src/views/rss/acts.rs
 #: crates/bolttorrent_desktop/src/views/search_plugins.rs
 #: crates/bolttorrent_desktop/src/views/settings/frame.rs
@@ -2748,6 +2749,13 @@ msgstr "In attesa di verifica"
 msgctxt "a heading: the check of files"
 msgid "Checking"
 msgstr "Verifica"
+
+#. Russian: Занимает место
+#: crates/bolttorrent_desktop/src/views/classic/ui.rs
+#: crates/bolttorrent_desktop/src/views/list/facts.rs
+#: crates/bolttorrent_desktop/src/views/remote/words.rs
+msgid "Reserving space"
+msgstr ""
 
 #. Russian: Перенос
 #: crates/bolttorrent_desktop/src/views/classic/ui.rs
@@ -5459,6 +5467,7 @@ msgstr "verifica di {n}, {p}"
 #: crates/bolttorrent_desktop/src/views/dialogs/create/share.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/files.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/several.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
 msgid "file"
 msgid_plural "files"
 msgstr[0] "file"
@@ -6006,6 +6015,7 @@ msgstr "{what}: rimasti sul disco: {n}. Il primo: {why}."
 
 #. Russian: Переименовать
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
 #: crates/bolttorrent_desktop/src/views/keys_card.rs
 #: crates/bolttorrent_desktop/src/views/rss/feeds.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
@@ -6353,6 +6363,7 @@ msgstr "Riproduci “{name}”"
 
 #. Russian: Загружаем список файлов…
 #: crates/bolttorrent_desktop/src/views/details/files.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
 msgid "Loading the file list…"
 msgstr "Caricamento dell'elenco dei file…"
 
@@ -6365,6 +6376,11 @@ msgstr "Nessun file corrisponde."
 #: crates/bolttorrent_desktop/src/views/details/inputs.rs
 msgid "Find a file"
 msgstr "Trova un file"
+
+#. Russian: Найти пира
+#: crates/bolttorrent_desktop/src/views/details/inputs.rs
+msgid "Find a peer"
+msgstr ""
 
 #. Russian: нет
 #: crates/bolttorrent_desktop/src/views/details/inputs.rs
@@ -7014,6 +7030,7 @@ msgstr "Sposta"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/one.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/gate.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/remove.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/replace_trackers.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/speeds.rs
@@ -7831,6 +7848,12 @@ msgstr "La connessione si è interrotta"
 msgid "Checking the files"
 msgstr "Verifica dei file"
 
+#. Russian: Занимает место на диске
+#: crates/bolttorrent_desktop/src/views/details/panel/status.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Reserving disk space"
+msgstr ""
+
 #. Russian: Перенос файлов
 #: crates/bolttorrent_desktop/src/views/details/panel/status.rs
 msgid "Moving the files"
@@ -8072,6 +8095,23 @@ msgstr "di nuovo tra {wait}"
 #, python-brace-format
 msgid "Reconnecting in {wait}"
 msgstr "Riconnessione tra {wait}"
+
+#. Russian: По адресу, клиенту или стране. Одна буква значит флаг: D найдёт тех, у кого мы качаем
+#: crates/bolttorrent_desktop/src/views/details/peers.rs
+msgid "By address, client or country. A letter alone is a flag: D finds those we download from"
+msgstr ""
+
+#. Russian: Пиров по запросу «{q}» нет.
+#: crates/bolttorrent_desktop/src/views/details/peers.rs
+#, python-brace-format
+msgid "No peer matches “{q}”."
+msgstr ""
+
+#. Russian: На связи по запросу «{q}» никого нет. Среди всех известных: {more}.
+#: crates/bolttorrent_desktop/src/views/details/peers.rs
+#, python-brace-format
+msgid "Nobody connected matches “{q}”. Among all known peers: {more}."
+msgstr ""
 
 #. Russian: Не удалось заблокировать пира
 #: crates/bolttorrent_desktop/src/views/details/peers_picked.rs
@@ -9388,6 +9428,7 @@ msgstr "Nessuna cartella scelta"
 
 #. Russian: Изменить
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/folder.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/speeds.rs
 #: crates/bolttorrent_desktop/src/views/hints.rs
 #: crates/bolttorrent_desktop/src/why.rs
@@ -10827,6 +10868,787 @@ msgstr "Elimina anche i file"
 msgid "Delete the files too, {size}"
 msgstr "Elimina anche i file, {size}"
 
+#. Russian: Такое же имя вышло бы у «{other}».
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#, python-brace-format
+msgid "“{other}” would have the same name."
+msgstr ""
+
+#. Russian: Имя длиннее, чем можно, на {n}.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#, python-brace-format
+msgid "The name is {n} too long."
+msgstr ""
+
+#. Russian: Файл остался бы без своего окончания.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "The file would lose its ending."
+msgstr ""
+
+#. Russian: Имя пустое.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "The name is empty."
+msgstr ""
+
+#. Russian: Знак «{sign}» в именах файлов не разрешён.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#, python-brace-format
+msgid "“{sign}” is not allowed in the name of a file."
+msgstr ""
+
+#. Russian: Так файл называться не может.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "A file cannot have this name."
+msgstr ""
+
+#. Russian: Нужна ваша помощь
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Your help is needed"
+msgstr ""
+
+#. Russian: Всё разобрано
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Everything is clear"
+msgstr ""
+
+#. Russian: Ещё без номера: {n}. Их имена останутся прежними, они в списке ниже.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#, python-brace-format
+msgid "{n} more without a number keep their names. They are in the list below."
+msgstr ""
+
+#. Russian: Номера остались как есть
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "The numbers stay as they are"
+msgstr ""
+
+#. Russian: Папки считаются одна за другой
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "The folders are counted one after another"
+msgstr ""
+
+#. Russian: Имена теперь разные
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "The names differ now"
+msgstr ""
+
+#. Russian: Останется: {name}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#, python-brace-format
+msgid "Stays: {name}"
+msgstr ""
+
+#. Russian: В имени нет номера серии
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "There is no episode number in the names"
+msgstr ""
+
+#. Russian: Без него у многих файлов вышло бы одно и то же имя.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Without it many files would get one and the same name."
+msgstr ""
+
+#. Russian: Вернуть номер серии
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Put the number back"
+msgstr ""
+
+#. Russian: Серий здесь нет
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "There are no episodes here"
+msgstr ""
+
+#. Russian: Поэтому предложить имена не из чего. Поправьте имя выше или напишите правило сами.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "So there is nothing to make names from. Correct the name above, or write the rule yourself."
+msgstr ""
+
+#. Russian: Написать правило
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Write the rule"
+msgstr ""
+
+#. Russian: Номера серий не нашлись
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "No numbers of episodes were found"
+msgstr ""
+
+#. Russian: Напишите выше, как назвать этот один файл, и остальные назовутся по нему. Или откройте список ниже и назовите файлы по одному.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Write above what this one file should be called, and the others follow it. Or open the list below and name them one by one."
+msgstr ""
+
+#. Russian: это число есть в имени
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "this number is in the name"
+msgstr ""
+
+#. Russian: этого номера не хватает
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "this number is missing"
+msgstr ""
+
+#. Russian: следующая после последней
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "the next after the last"
+msgstr ""
+
+#. Russian: Серия {n}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#, python-brace-format
+msgid "Episode {n}"
+msgstr ""
+
+#. Russian: иначе имя останется прежним
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "else the name stays"
+msgstr ""
+
+#. Russian: Какая это серия?
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Which episode is this?"
+msgstr ""
+
+#. Russian: Одни и те же номера в нескольких папках
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "The same numbers in several folders"
+msgstr ""
+
+#. Russian: Медиатека примет их за одни и те же серии. С какого номера продолжить каждую папку?
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "A media library would take them for the same episodes. From which number does each folder go on?"
+msgstr ""
+
+#. Russian: Продолжить счёт
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Count on"
+msgstr ""
+
+#. Russian: Оставить так
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Leave them so"
+msgstr ""
+
+#. Russian: У двух файлов один номер
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Two files have one number"
+msgstr ""
+
+#. It may also use: {n}
+#. Russian: Один номер у {n} {ru_files}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#, python-brace-format
+msgid "{files} have one number"
+msgstr ""
+
+#. Russian: Медиатека показала бы только один из них.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "A media library would show only one of them."
+msgstr ""
+
+#. Russian: Два файла получили бы одно имя
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Two files would get one name"
+msgstr ""
+
+#. It may also use: {n}
+#. Russian: Одно имя вышло бы у {n} {ru_files}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#, python-brace-format
+msgid "{files} would get one name"
+msgstr ""
+
+#. Russian: останется как есть
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+msgid "stays as it is"
+msgstr ""
+
+#. Russian: Переименовать
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Rename it"
+msgstr ""
+
+#. Russian: Не трогать
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+#: crates/recover_list.rs
+msgid "Leave it"
+msgstr "Lascia così"
+
+#. Russian: Одному добавить (2)
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Add (2) to one of them"
+msgstr ""
+
+#. Russian: Добавить номера: (2), (3)…
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Number them: (2), (3)…"
+msgstr ""
+
+#. Russian: Второму добавить (2)
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Add (2) to the second"
+msgstr ""
+
+#. Russian: Имя здесь поправлено
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "A name was corrected here"
+msgstr ""
+
+#. Russian: Укоротить
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Shorten"
+msgstr ""
+
+#. Russian: Вернуть
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/cards.rs
+msgid "Put it back"
+msgstr ""
+
+#. Russian: Переименовать файлы
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Rename files"
+msgstr ""
+
+#. Russian: {name} · видео {n}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "{name} · videos: {n}"
+msgstr ""
+
+#. Russian: {name} · видео {n}, субтитров и дорожек {mates}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "{name} · videos: {n}, subtitles and sound tracks: {mates}"
+msgstr ""
+
+#. Russian: {name} · {files}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "{name} · {files}"
+msgstr ""
+
+#. Russian: Для медиатеки
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "For a media library"
+msgstr ""
+
+#. Russian: Коротко
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Short"
+msgstr ""
+
+#. Russian: Своё правило
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Your own rule"
+msgstr ""
+
+#. Russian: По вашему примеру
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "By your example"
+msgstr ""
+
+#. Russian: Написать правило самому
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Write the rule yourself"
+msgstr ""
+
+#. Russian: Поправьте это имя.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Correct this name."
+msgstr ""
+
+#. Russian: Поправьте это имя. Если в нём есть номер, остальные изменятся так же.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Correct this name. If there is a number in it, the others change the same way."
+msgstr ""
+
+#. Russian: По одному имени не понять, как назвать остальные, поэтому так будет назван только этот файл.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "One name does not tell how to name the others, so only this file gets it."
+msgstr ""
+
+#. Russian: пример {i} из {n}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "example {i} of {n}"
+msgstr ""
+
+#. Russian: другой пример
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "another example"
+msgstr ""
+
+#. Russian: Предыдущий пример
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "The example before"
+msgstr ""
+
+#. Russian: Другой пример
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Another example"
+msgstr ""
+
+#. Russian: Как сейчас
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "As it is now"
+msgstr ""
+
+#. Russian: Как должно быть
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "As it should be"
+msgstr ""
+
+#. Russian: Подсказать
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Suggest"
+msgstr ""
+
+#. Russian: Имена, какими их сделала бы программа
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "The names as the program would make them"
+msgstr ""
+
+#. Russian: Прежнее имя
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Former name"
+msgstr ""
+
+#. Russian: Поставить в поле нынешнее имя, чтобы поправить его самому
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Put the name of today into the box, to correct it by hand"
+msgstr ""
+
+#. Russian: подошло {n} из {all}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "fits {n} of {all}"
+msgstr ""
+
+#. Russian: программа разбирает сама
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "the program reads the names itself"
+msgstr ""
+
+#. Russian: Выражение должно подходить ко всему имени вместе с окончанием. То, что оно нашло в круглых скобках, ниже пишется как {one}, {two}.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "The expression has to fit the whole name with its ending. What it finds in round brackets is {one}, {two} below."
+msgstr ""
+
+#. Russian: Вместо слова в скобках встанет то, что в имени каждого файла. {two} пишет 01 вместо 1. Имена, которые не похожи на «Сейчас», программа разберёт сама.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "A word in braces stands for what is in the name of each file. {two} writes 01 instead of 1. Names that are not like “Now” are read by the program itself."
+msgstr ""
+
+#. Russian: Регулярное выражение
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Regular expression"
+msgstr ""
+
+#. Russian: Вернуть как было
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "As it was"
+msgstr ""
+
+#. Russian: Сейчас
+#. Russian: Как сейчас
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+#: crates/bolttorrent_desktop/src/views/settings/vpn/top.rs
+msgid "Now"
+msgstr "Adesso"
+
+#. Russian: Станет
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Becomes"
+msgstr ""
+
+#. Russian: Переименовываем…
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Renaming…"
+msgstr ""
+
+#. Russian: Файлы за это время изменились. Посмотрите на новые имена ещё раз.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "The files have changed meanwhile. Look at the new names once more."
+msgstr ""
+
+#. Russian: Переименовать {files}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "Rename {files}"
+msgstr ""
+
+#. Russian: В правиле ошибка
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "There is a mistake in the rule"
+msgstr ""
+
+#. Russian: Одинаковые имена: {same}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "Same names: {same}"
+msgstr ""
+
+#. Russian: Слишком длинные: {long}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "Too long: {long}"
+msgstr ""
+
+#. Russian: Недопустимые: {not}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "Not allowed: {not}"
+msgstr ""
+
+#. Russian: Переименовывать пока нечего
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Nothing to rename yet"
+msgstr ""
+
+#. Russian: Файлы останутся в своих папках
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "The files stay in their folders"
+msgstr ""
+
+#. Russian: Остальные файлы останутся с прежними именами
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "The other files keep their names"
+msgstr ""
+
+#. Russian: Менять нечего: имена уже такие
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Nothing to change: the names are like this already"
+msgstr ""
+
+#. Russian: Файл без номера останется с прежним именем
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "The file without a number keeps its name"
+msgstr ""
+
+#. Russian: Файлы без номера останутся с прежними именами
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "The files without a number keep their names"
+msgstr ""
+
+#. Russian: Файлы без номера сезона получат сезон {n}.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "Files that name no season get season {n}."
+msgstr ""
+
+#. Russian: Сезон {from} станет сезоном {to}.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "Season {from} becomes season {to}."
+msgstr ""
+
+#. Russian: Из каждого номера сезона {from} вычитается {n}.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "{n} is taken off each number of season {from}."
+msgstr ""
+
+#. Russian: К каждому номеру сезона {from} прибавляется {n}.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "{n} is added to each number of season {from}."
+msgstr ""
+
+#. Russian: Из каждого номера вычитается {n}.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "{n} is taken off each number."
+msgstr ""
+
+#. Russian: «{word}» будет во всех именах.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "“{word}” will be in every name."
+msgstr ""
+
+#. Russian: Поправьте это имя, остальные изменятся так же.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Correct this name, and the others change the same way."
+msgstr ""
+
+#. Russian: Напишите здесь что-нибудь.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Write something here."
+msgstr ""
+
+#. Russian: Скобка {brace} не закрыта.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "There is a {brace} that is not closed."
+msgstr ""
+
+#. Russian: Части «{name}» нет.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "There is no part “{name}”."
+msgstr ""
+
+#. Russian: Часть «{name}» стоит здесь дважды.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+#, python-brace-format
+msgid "The part “{name}” is there twice."
+msgstr ""
+
+#. Russian: Файлы остаются в своих папках, поэтому в имени не бывает / и \.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Files stay in their folders, so a name has no / and no \\ in it."
+msgstr ""
+
+#. Russian: Круглая скобка не закрыта.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "A round bracket is not closed."
+msgstr ""
+
+#. Russian: Лишняя закрывающая круглая скобка.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "There is a closing round bracket too many."
+msgstr ""
+
+#. Russian: Квадратная скобка не закрыта.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "A square bracket is not closed."
+msgstr ""
+
+#. Russian: Перед *, + или ? нечего повторять.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "There is nothing before *, + or ? that could be repeated."
+msgstr ""
+
+#. Russian: Это выражение слишком большое.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "This expression is too large."
+msgstr ""
+
+#. Russian: Просмотр вперёд и назад и ссылки на группы здесь не работают.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "Looking ahead or back and repeating a group by its number do not work here."
+msgstr ""
+
+#. Russian: После \ стоит то, что ничего не значит.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "After \\ stands something that means nothing."
+msgstr ""
+
+#. Russian: Это выражение не разобрать.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "This expression cannot be read."
+msgstr ""
+
+#. Russian: знак, знака, знаков
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/draw.rs
+msgid "character"
+msgid_plural "characters"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Russian: Переименовать файлы…
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "Rename files…"
+msgstr ""
+
+#. Russian: Вернуть имена из торрента
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "Put the torrent's own names back"
+msgstr ""
+
+#. Russian: Закрыть без переименования?
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "Close without renaming?"
+msgstr ""
+
+#. Russian: То, что вы здесь поправили, не сохранится.
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "The names you corrected here are not kept."
+msgstr ""
+
+#. Russian: Закрыть
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
+#: crates/bolttorrent_desktop/src/views/keys_card.rs
+#: crates/bolttorrent_desktop/src/views/mini.rs
+#: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
+#: crates/bolttorrent_setup/src/ui/kit.rs
+#: crates/bolttorrent_setup/src/ui/screens/done.rs
+#: crates/bolttorrent_setup/src/ui/screens/maintenance.rs
+#: crates/bolttorrent_setup/src/ui/screens/problem.rs
+#: crates/bolttorrent_services/src/webui/assets/words.json
+msgid "Close"
+msgstr "Chiudi"
+
+#. Russian: Не удалось переименовать файлы
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "Couldn't rename the files"
+msgstr ""
+
+#. Russian: №
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "No."
+msgstr ""
+
+#. Russian: Переименовано: {files}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+#, python-brace-format
+msgid "Renamed: {files}"
+msgstr ""
+
+#. Russian: Ничего не изменилось: файлы с тех пор переименовали ещё раз
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "Nothing was put back: the files were renamed once more since"
+msgstr ""
+
+#. Russian: Возвращено: {files}. Остальные с тех пор переименовали ещё раз
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+#, python-brace-format
+msgid "Put back: {files}. The others were renamed once more since"
+msgstr ""
+
+#. Russian: Прежние имена на месте
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "The former names are back"
+msgstr ""
+
+#. Russian: Имена снова как в торренте
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "The torrent's own names are back"
+msgstr ""
+
+#. Russian: Возвращаем имена…
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "Putting the names back…"
+msgstr ""
+
+#. Russian: Не удалось вернуть имена
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
+msgid "Couldn't put the names back"
+msgstr ""
+
+#. Russian: название
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/plan.rs
+msgctxt "a word in braces for a part of a file name; one word, each another"
+msgid "show"
+msgstr ""
+
+#. Russian: сезон
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/plan.rs
+msgctxt "a word in braces for a part of a file name; one word, each another"
+msgid "season"
+msgstr ""
+
+#. Russian: серия
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/plan.rs
+msgctxt "a word in braces for a part of a file name; one word, each another"
+msgid "episode"
+msgstr ""
+
+#. Russian: дата
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/plan.rs
+msgctxt "a word in braces for a part of a file name; one word, each another"
+msgid "date"
+msgstr ""
+
+#. Russian: заголовок
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/plan.rs
+msgctxt "a word in braces for a part of a file name; one word, each another"
+msgid "title"
+msgstr ""
+
+#. Russian: остаток
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/plan.rs
+msgctxt "a word in braces for a part of a file name; one word, each another"
+msgid "rest"
+msgstr ""
+
+#. Russian: любое
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/plan.rs
+msgctxt "a word in braces for a part of a file name; one word, each another"
+msgid "any"
+msgstr ""
+
+#. Russian: «{name}»: {why}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/refusal.rs
+#, python-brace-format
+msgid "“{name}”: {why}"
+msgstr ""
+
+#. Russian: Диск с файлами не отвечает. Он подключён?
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/refusal.rs
+msgid "The drive with the files does not answer. Is it connected?"
+msgstr ""
+
+#. Russian: «{name}» уже есть в этой папке, и это другой файл
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/refusal.rs
+#, python-brace-format
+msgid "“{name}” already exists in this folder, and it is another file"
+msgstr ""
+
+#. Russian: «{name}» пропал с диска. Проверьте файлы заново
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/refusal.rs
+#, python-brace-format
+msgid "“{name}” is gone from the disk. Check the files again"
+msgstr ""
+
+#. Russian: В торренте уже есть «{name}»
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/refusal.rs
+#, python-brace-format
+msgid "The torrent already has “{name}”"
+msgstr ""
+
+#. Russian: Готово: {ready} из {all}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+#, python-brace-format
+msgid "Ready: {ready} of {all}"
+msgstr ""
+
+#. Russian: посмотреть и поправить
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+msgid "look at them and correct them"
+msgstr ""
+
+#. Russian: Не трогаем: {n}
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+#, python-brace-format
+msgid "Not touched: {n}"
+msgstr ""
+
+#. Russian: уже так называется
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+msgid "has this name already"
+msgstr ""
+
+#. Russian: не меняется
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+msgid "not changed"
+msgstr ""
+
+#. Russian: нет номера, останется как есть
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+msgid "no number, stays as it is"
+msgstr ""
+
+#. Russian: Исправлено вручную. Вернуть общее правило
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+msgid "Corrected by hand. Back to the rule of all"
+msgstr ""
+
+#. Russian: Как станет
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+msgid "Will be"
+msgstr ""
+
+#. Russian: в имени будет сезон 0, так принято у спецвыпусков
+#: crates/bolttorrent_desktop/src/views/dialogs/rename_files/table.rs
+msgid "season 0 in the names, as servers have it for specials"
+msgstr ""
+
 #. Russian: Заменить адрес трекера…
 #: crates/bolttorrent_desktop/src/views/dialogs/replace_trackers.rs
 msgid "Replace tracker address…"
@@ -11665,19 +12487,6 @@ msgstr "Scegli un altro file…"
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
 msgid "Nothing was changed."
 msgstr "Non è stato modificato nulla."
-
-#. Russian: Закрыть
-#: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
-#: crates/bolttorrent_desktop/src/views/keys_card.rs
-#: crates/bolttorrent_desktop/src/views/mini.rs
-#: crates/bolttorrent_desktop/src/views/search_plugins/sources.rs
-#: crates/bolttorrent_setup/src/ui/kit.rs
-#: crates/bolttorrent_setup/src/ui/screens/done.rs
-#: crates/bolttorrent_setup/src/ui/screens/maintenance.rs
-#: crates/bolttorrent_setup/src/ui/screens/problem.rs
-#: crates/bolttorrent_services/src/webui/assets/words.json
-msgid "Close"
-msgstr "Chiudi"
 
 #. Russian: Импортирую…
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file.rs
@@ -19069,6 +19878,17 @@ msgstr "Disattivato: un file .torrent aperto o trascinato viene aggiunto subito 
 msgid "Seeding through the VPN always asks where your files are."
 msgstr "Il seeding tramite VPN chiede sempre dove si trovano i file."
 
+#. Russian: Удалять исходный файл .torrent
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "Delete the original .torrent"
+msgstr ""
+
+#. Russian: Удалять открытый или перетащенный файл безвозвратно, только если добавлена новая загрузка. У папок слежения своя настройка.
+#: crates/bolttorrent_desktop/src/views/settings/downloads.rs
+msgid "Permanently delete a file you open or drop only after adding a new download. Watch folders have their own setting."
+msgstr ""
+
 #. Russian: Новая загрузка ждёт, пока вы её запустите, даже из папки слежения или по ссылке
 #: crates/bolttorrent_desktop/src/views/settings/downloads.rs
 msgid "A new download waits until you start it, from a watch folder or a link too."
@@ -20537,6 +21357,23 @@ msgstr "Un server attraverso cui BoltTorrent si connette, così i peer vedono il
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
 msgid "socks5h://127.0.0.1:9050 for Tor running on this computer."
 msgstr "socks5h://127.0.0.1:9050 per Tor in esecuzione su questo computer."
+
+#. Russian: RSS и индексаторы через прокси
+#: crates/bolttorrent_desktop/src/views/settings/help.rs
+#: crates/bolttorrent_desktop/src/views/settings/netx.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "RSS and indexers through the proxy"
+msgstr ""
+
+#. Russian: Без этого провайдер видит, к каким сайтам обращаются ленты и поиск, хотя торренты идут через прокси. Если прокси не отвечает, лента или поиск так и скажут, а в обход ничего не уйдёт.
+#: crates/bolttorrent_desktop/src/views/settings/help.rs
+msgid "Without it your provider sees which sites the feeds and the search ask, though the torrents go through a proxy. If the proxy doesn't answer, the feed or the search says so, and nothing goes around it."
+msgstr ""
+
+#. Russian: Плагины поиска — отдельные программы, они идут как обычно, и обновления тоже. Jackett или Prowlarr на этом компьютере опрашивается напрямую.
+#: crates/bolttorrent_desktop/src/views/settings/help.rs
+msgid "Search plugins are programs of their own and go as usual, and so do updates. Jackett or Prowlarr on this computer is asked directly."
+msgstr ""
 
 #. Russian: Системный прокси
 #: crates/bolttorrent_desktop/src/views/settings/help.rs
@@ -22385,6 +23222,11 @@ msgstr "Chiedi al sistema gli indirizzi dei tracker"
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
 msgid "For when a proxy program (TUN) lets no DNS out through this adapter and trackers don't answer. Trackers and peers are still connected to through the adapter only."
 msgstr "Per quando un programma proxy (TUN) non lascia uscire il DNS da questo adattatore e i tracker non rispondono. Tracker e peer continuano a passare solo dall'adattatore."
+
+#. Russian: Ленты, индексаторы и поиск по archive.org тоже идут через него и никогда в обход.
+#: crates/bolttorrent_desktop/src/views/settings/netx.rs
+msgid "Feeds, indexers and the search of archive.org go through it too, and never around it."
+msgstr ""
 
 #. Russian: Не удалось прочитать настройку системного прокси
 #: crates/bolttorrent_desktop/src/views/settings/netx.rs
@@ -24509,11 +25351,6 @@ msgstr "Controlliamo da dove passano i torrent…"
 msgid "The switch turns on {name}, the one you used last"
 msgstr "L'interruttore attiva {name}, l'ultima che hai usato"
 
-#. Russian: Сейчас
-#: crates/bolttorrent_desktop/src/views/settings/vpn/top.rs
-msgid "Now"
-msgstr "Adesso"
-
 #. Russian: Загрузки, раздачи, трекеры, поиск пиров
 #: crates/bolttorrent_desktop/src/views/settings/vpn/top.rs
 msgid "Downloads, seeds, trackers, the search for peers"
@@ -24899,6 +25736,11 @@ msgstr "Questa VPN non ha aperto una porta da sola. Se te ne ha data una nel tuo
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
 msgid "Enter the port"
 msgstr "Inserisci porta"
+
+#. Russian: RSS и поиск
+#: crates/bolttorrent_desktop/src/views/settings/vpn.rs
+msgid "RSS and search"
+msgstr ""
 
 #. Russian: Ваши VPN
 #: crates/bolttorrent_desktop/src/views/settings/vpn.rs
@@ -28604,6 +29446,11 @@ msgstr "Il motore non ha risposto: {why}"
 msgid "Couldn't load the daily history"
 msgstr "Impossibile caricare la cronologia giornaliera"
 
+#. Russian: Раздачу, файлы которой вы переименовывали, убрали
+#: crates/bolttorrent_desktop/src/model.rs
+msgid "The torrent whose files you were renaming was removed"
+msgstr ""
+
 #. Russian: Мало места. Приостановлены загрузки на диске {volume}
 #: crates/bolttorrent_desktop/src/model.rs
 #, python-brace-format
@@ -29204,6 +30051,11 @@ msgstr "Il torrent non è avviato"
 msgid "Torrent is still being checked"
 msgstr "Il torrent è ancora in verifica"
 
+#. Russian: Загрузка занимает место на диске. Когда закончит, её можно будет смотреть
+#: crates/bolttorrent_desktop/src/present/errors.rs
+msgid "Disk space for the download is being reserved. It plays once that is done"
+msgstr ""
+
 #. Russian: У раздачи ошибка
 #: crates/bolttorrent_desktop/src/present/errors.rs
 msgid "Torrent is in an error state"
@@ -29738,6 +30590,11 @@ msgstr "in condivisione"
 msgid "waiting for check"
 msgstr "in attesa di verifica"
 
+#. Russian: занимает место на диске
+#: crates/bolttorrent_desktop/src/present/state.rs
+msgid "reserving disk space"
+msgstr ""
+
 #. Russian: перенос файлов
 #: crates/bolttorrent_desktop/src/present/state.rs
 msgid "moving files"
@@ -29958,6 +30815,12 @@ msgstr "verifica file · {p}"
 #: crates/bolttorrent_desktop/src/present/state.rs
 msgid "check paused · starts over when resumed"
 msgstr "verifica in pausa · alla ripresa ricomincia"
+
+#. Russian: занимает место на диске · {p}
+#: crates/bolttorrent_desktop/src/present/state.rs
+#, python-brace-format
+msgid "reserving disk space · {p}"
+msgstr ""
 
 #. Russian: перенос файлов · {p}
 #: crates/bolttorrent_desktop/src/present/state.rs
@@ -30486,6 +31349,11 @@ msgstr "Meno di {gb} GB liberi sul disco {disk}. Riprende da solo appena c'è sp
 #: crates/bolttorrent_desktop/src/why.rs
 msgid "Its files are checked first; the download goes on by itself after that."
 msgstr "Prima vengono verificati i suoi file; poi il download riprende da solo."
+
+#. Russian: Сначала занимает на диске место под файлы: так задано в настройках. Потом загрузка продолжится сама. На жёстком диске это может длиться минуты.
+#: crates/bolttorrent_desktop/src/why.rs
+msgid "Disk space for its files is reserved first, as set in Settings; the download goes on by itself after that. On a hard disk this can take minutes."
+msgstr ""
 
 #. Russian: Ждёт проверки файлов. Одновременно проверяется не больше {n}.
 #: crates/bolttorrent_desktop/src/why.rs
@@ -31880,6 +32748,11 @@ msgstr "Download completato"
 #: crates/bolttorrent_services/src/programs.rs
 msgid "The program set in Settings was not started"
 msgstr "Il programma impostato nelle Impostazioni non è stato avviato"
+
+#. Russian: Кухня - S01E05 - Kuhnya - 2012.avi = 4
+#: crates/bolttorrent_services/src/renaming/met.rs
+msgid "Kuhnya.S01.E05.2012.avi"
+msgstr ""
 
 #. Russian: Новая версия BoltTorrent
 #: crates/bolttorrent_services/src/update/mod.rs
@@ -33369,6 +34242,36 @@ msgstr "l'elenco del desktop indica ancora un altro programma"
 msgid "Could not write playlist"
 msgstr "Impossibile scrivere la playlist"
 
+#. Russian: Этот файл удалён с диска
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "This file was deleted from the disk"
+msgstr ""
+
+#. Russian: Загрузка ждёт в очереди. Смотреть можно, когда дойдёт её черёд, или сразу, если запустить вне очереди
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The download waits in the queue. It plays when its turn comes, or at once with Force start"
+msgstr ""
+
+#. Russian: Все загрузки на паузе. Сначала продолжите их
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "All downloads are paused. Resume them first"
+msgstr ""
+
+#. Russian: Загрузка остановлена: на её диске почти нет места
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The download is stopped because its drive is almost full"
+msgstr ""
+
+#. Russian: Загрузка ещё не началась. Попробуйте чуть позже
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The download has not started yet. Try again in a moment"
+msgstr ""
+
+#. Russian: Среди выбранных файлов нет ни видео, ни музыки
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "None of the files chosen for download is a video or audio file"
+msgstr ""
+
 #. Russian: Укажите адрес, с которого приходит письмо
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Write the address the mail comes from"
@@ -33570,6 +34473,21 @@ msgstr "la risposta si è interrotta"
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "the request failed"
 msgstr "la richiesta non è riuscita"
+
+#. Russian: прокси SOCKS5 не отвечает
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "the SOCKS5 proxy does not answer"
+msgstr ""
+
+#. Russian: прокси SOCKS5 не принял имя и пароль
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "the SOCKS5 proxy does not accept the name and password"
+msgstr ""
+
+#. Russian: прокси SOCKS5 не достучался до сервера
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "the SOCKS5 proxy could not reach the server"
+msgstr ""
 
 #. Russian: не ответил за {} с
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -33807,6 +34725,28 @@ msgstr "È in corso l'eliminazione di file di questo download. Aspetta che finis
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "A deletion of its files is not finished. Connect their drive and check the files"
 msgstr "L'eliminazione dei suoi file non è terminata. Collega il loro disco e verifica i file"
+
+#. Russian: Переименование её файлов прервалось. Подключён ли диск с {}?
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "The renaming of its files was interrupted. Is the drive of {} connected?"
+msgstr ""
+
+#. Russian: Переименование её файлов прервалось
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "The renaming of its files was interrupted"
+msgstr ""
+
+#. Russian: Не удалось записать, что переименовывается, поэтому ничего не изменилось
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "Could not note what is being renamed, so nothing was"
+msgstr ""
+
+#. Russian: «{}» не переименовать
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "\"{}\" cannot be renamed"
+msgstr ""
 
 #. Russian: Удаление её файлов не закончено. Подключён ли диск с {}?
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -34097,6 +35037,12 @@ msgstr "{} è su un disco senza Cestino, quindi non è stato eliminato nulla. El
 #, python-brace-format
 msgid "{} already exists. Choose a different name"
 msgstr "{} esiste già. Scegli un nome diverso"
+
+#. Russian: {} уже есть
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "{} already exists"
+msgstr ""
 
 #. Russian: {} раздаётся в Эфире («{}»). Выберите другое имя
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -34498,11 +35444,6 @@ msgstr "BoltTorrent — Recupero elenco dei torrent"
 #: crates/recover_list.rs
 msgid "Recover the torrent list?"
 msgstr "Recuperare l'elenco dei torrent?"
-
-#. Russian: Не трогать
-#: crates/recover_list.rs
-msgid "Leave it"
-msgstr "Lascia così"
 
 #. Russian: Восстановить
 #: crates/recover_list.rs
