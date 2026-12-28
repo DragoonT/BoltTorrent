@@ -520,3 +520,18 @@ fn a_long_table_draws_what_is_in_sight(cx: &mut TestAppContext) {
     let last = w.file("Takes that failed");
     assert!(w.here(&format!("rf-new-{last}")));
 }
+
+/// In a low window Tab brings what it comes to into sight.
+#[gpui_kit::test]
+fn tab_brings_the_questions_into_sight(cx: &mut TestAppContext) {
+    let mut w = season(cx, Look::Classic);
+    w.cx.simulate_resize(gpui_kit::size(px(911.), px(480.)));
+    ask(&mut w, "Keeper");
+    let finale = w.file("finale");
+    let id: &'static str = format!("rf-ready-{finale}").leak();
+    w.tab_to(id);
+    w.frames(3);
+    let area = details::bounds(&mut w, "rf-scroll".into()).unwrap();
+    let at = details::bounds(&mut w, id.into()).unwrap();
+    assert!(at.top() >= area.top() && at.bottom() <= area.bottom());
+}

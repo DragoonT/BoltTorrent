@@ -9,6 +9,7 @@ mod cards;
 mod draw;
 mod marks;
 pub mod plan;
+pub mod refusal;
 mod table;
 
 use std::{
@@ -31,7 +32,6 @@ use crate::{
     format::count,
     i18n::{L, Lf},
     model::{AppModel, RenameFiles, ToastAction, ToastTone, UiEvent},
-    present::engine_text,
     theme,
     views::{
         after::After as _,
@@ -158,6 +158,7 @@ impl Key {
 /// What the foot says besides how things stand.
 #[derive(Clone, Debug, PartialEq)]
 enum Said {
+    /// In the engine's words.
     Failed(String),
     /// The files have other names than those the plan was made of.
     Changed,
@@ -250,7 +251,7 @@ impl RenameFilesView {
             match rows {
                 Ok(rows) => this.read(rows, None, cx),
                 Err(e) => {
-                    job.said = Some(Said::Failed(engine_text(&format!("{e:#}"))));
+                    job.said = Some(Said::Failed(format!("{e:#}")));
                     cx.notify();
                 }
             }
@@ -646,7 +647,7 @@ impl RenameFilesView {
                     Ok(Some(rows)) => {
                         this.read(rows.clone(), Some(Said::Changed), cx);
                     }
-                    Err(e) => job.said = Some(Said::Failed(engine_text(&format!("{e:#}")))),
+                    Err(e) => job.said = Some(Said::Failed(format!("{e:#}"))),
                 }
                 cx.notify();
                 true
@@ -657,7 +658,7 @@ impl RenameFilesView {
                 } else if !heard.unwrap_or(false)
                     && let Err(e) = &done
                 {
-                    m.failed(L("Couldn't rename the files", "Не удалось переименовать файлы"), e, cx);
+                    m.names_refused(L("Couldn't rename the files", "Не удалось переименовать файлы"), e, cx);
                 }
             });
         })
@@ -888,6 +889,12 @@ impl AppModel {
         self.putting_back(hash, back, cx);
     }
 
+    /// The note of a refusal: the file and the reason, without the folders.
+    fn names_refused(&mut self, what: &str, e: &anyhow::Error, cx: &mut Context<Self>) {
+        let why = refusal::short(&format!("{e:#}"));
+        self.failed(what, &anyhow::anyhow!(why), cx);
+    }
+
     /// `back` answers with what is to be said of it.
     fn putting_back(&mut self, hash: String, back: Task<anyhow::Result<String>>, cx: &mut Context<Self>) {
         const TOPIC: &str = "former-names";
@@ -906,7 +913,7 @@ impl AppModel {
                         m.names_changed(&hash, cx);
                         m.say(said, ToastTone::Ok, cx);
                     }
-                    Err(e) => m.failed(L("Couldn't put the names back", "Не удалось вернуть имена"), &e, cx),
+                    Err(e) => m.names_refused(L("Couldn't put the names back", "Не удалось вернуть имена"), &e, cx),
                 }
             });
         })

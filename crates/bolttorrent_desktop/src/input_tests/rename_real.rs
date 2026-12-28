@@ -16,6 +16,7 @@ use crate::{
     api::{Backend, live::LiveBackend},
     model::StartOptions,
     prefs::{Look, Prefs},
+    views::dialogs::rename_files,
 };
 
 /// A torrent of real files in a folder of the test's own, all there.
@@ -243,3 +244,52 @@ fn a_path_may_be_longer_than_260_characters(cx: &mut TestAppContext) {
     assert_eq!(disk(&r.home), before);
 }
 
+/// A file another program holds stops the rename: the window stays and says which file and why, and nothing has changed.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_held_file_is_named_in_the_window(cx: &mut TestAppContext) {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let r = real("held", "Lamp", SEASON);
+    let mut w = window(cx, &r);
+    let before = disk(&r.home);
+    ask(&mut w, &r.hash);
+    // As a player opens it: others may read and write it, not take its name away.
+    let held = fs::OpenOptions::new().read(true).share_mode(3).open(r.home.join(SEASON[3])).unwrap();
+    w.click_on("rf-go");
+    w.tick_until("the refusal", |w| w.drawn("rf-refused"));
+    assert!(w.read(|m| m.dialogs.rename_files.is_some()));
+    assert_eq!((disk(&r.home), listed(&mut w, &r.hash)), (before.clone(), before));
+    drop(held);
+    go(&mut w);
+    assert!(disk(&r.home).iter().all(|n| n.contains("Lamp - S01E0")));
+}
+
+/// What the engine says when it refuses begins with the file and has no folder in it. That a whole file is gone only an
+/// engine with an open session knows (`engine::rename_tests`): this one is offline.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn every_refusal_is_short(cx: &mut TestAppContext) {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let r = real("refused", "Lamp", SEASON);
+    let mut w = window(cx, &r);
+    let files = w.read(|m| m.backend()).files();
+    let third = r.home.join(SEASON[3]);
+    let refused = |third: &str, says: &str| {
+        let before = disk(&r.home);
+        let names = [(0u32, "Lamp - S01E01.mkv".to_owned()), (3u32, third.to_owned())].into();
+        let done = block_on(files.rename_files(&r.hash, names));
+        let e = done.expect_err(says);
+        let said = rename_files::refusal::short(&format!("{e:#}"));
+        assert!(said.contains(says) && !said.contains("Season 1"), "{said:?} of {e:#}");
+        assert_eq!(disk(&r.home), before, "{said}");
+    };
+    let held = fs::OpenOptions::new().read(true).share_mode(3).open(&third).unwrap();
+    refused("Lamp - S01E03.mkv", "“episode 3 - Три.mkv”: the file is in use");
+    drop(held);
+    refused("CON.mkv", "“episode 3 - Три.mkv”: ");
+    refused("x.", "a name cannot end with a dot");
+    refused(&format!("{}.mkv", "я".repeat(300)), "the name is too long");
+    refused("Lamp - S01E01.mkv", "The torrent already has “Lamp - S01E01.mkv”");
+    fs::write(r.home.join("Season 1/mine.mkv"), b"mine").unwrap();
+    refused("mine.mkv", "“mine.mkv” already exists");
+}

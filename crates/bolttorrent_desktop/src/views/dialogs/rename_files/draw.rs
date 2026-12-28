@@ -12,7 +12,7 @@ use gpui_kit::{
 use super::{
     Job, Key, RenameFilesView, SHORT_PATTERN, Said, TextBox, files_n, marks,
     plan::{ByHand, Fault, Kind, Outcome, Reading, pattern_of, shown, words},
-    pool,
+    pool, refusal,
 };
 use crate::theme::{KeyStop as _, Words as _};
 use crate::{
@@ -462,9 +462,10 @@ impl RenameFilesView {
     fn foot(&mut self, out: &Outcome, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let waits = self.waits();
         let job = self.job.as_ref().expect("drawn while there is one");
-        let words = |text: String| div().rest().line_clamp(3).text(13., 18.).text_color(p.text_2).child(text);
+        let words = |text: String| div().id("rf-words").rest().line_clamp(3).text_ellipsis().text(13., 18.).text_color(p.text_2).child(text);
         let bad = |text: String| {
             div()
+                .id("rf-why")
                 .rest()
                 .row(8.)
                 .child(theme::svg_icon("triangle-alert", 16., p.red).flex_shrink_0())
@@ -472,13 +473,17 @@ impl RenameFilesView {
         };
         let state = if job.busy {
             div()
+                .id("rf-why")
                 .rest()
                 .row(8.)
                 .child(dialogs::spinner("rf-busy", 16., p))
                 .child(words(L("Renaming…", "Переименовываем…").to_owned()))
         } else {
             match &job.said {
-                Some(Said::Failed(why)) => bad(why.clone()),
+                // The file and the reason in the foot, the whole of it with its folders in the tooltip.
+                Some(Said::Failed(raw)) => bad(refusal::short(raw))
+                    .tooltip(tip(crate::present::engine_text(raw)))
+                    .child(div().size_0().debug_selector(|| "rf-refused".into())),
                 Some(Said::Changed) => bad(
                     L(
                         "The files have changed meanwhile. Look at the new names once more.",
