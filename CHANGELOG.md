@@ -9,6 +9,14 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- **Rename files…** gives a whole season names that Plex, Jellyfin and your TV understand, all at once. You see one name
+  as an example and correct it like any text, and the others follow. BoltTorrent asks only where it is not sure: a file
+  without a number, two files that would get one name, a name that is too long. Subtitles go with their video, and the
+  torrent goes on seeding. It is in the torrent's menu, on the Files tab and in a folder's menu
+- **Put the former names back** takes all of it back, right after renaming or any time later
+
 ## 2.9.2 — 2026-12-28
 
 ![BoltTorrent 2.9.2: a limit is a limit](docs/media/releases/2.9.2/cover.png)

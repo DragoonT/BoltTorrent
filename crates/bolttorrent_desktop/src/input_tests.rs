@@ -61,6 +61,8 @@ mod log;
 mod miles;
 /// Issue #16: the page of a qBittorrent on another computer.
 mod remote;
+/// Issue #170: the files of a season renamed at once.
+mod rename_files;
 /// Issue #60: the ready-made speeds of the menus.
 mod speeds;
 /// Round 44: the speed menu as sliders.

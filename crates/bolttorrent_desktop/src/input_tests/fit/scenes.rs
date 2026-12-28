@@ -26,7 +26,16 @@ const OPENS: [&str; 9] = ["open", "section", "tab", "pick", "mode", "rss", "q", 
 /// What no command line opens, only a press in a scene (`Glass::press_all`): a question over the
 /// files of a torrent, a dialog of the remote page. The presses go one after another: a name of
 /// `debug_selector`, or `=` and the English words (or the name) on screen; `^` is the right button.
-const PRESSED: [&str; 82] = [
+const PRESSED: [&str; 90] = [
+    // Issue #170: "Rename files", its questions, both lists, the rule by hand, a mistake in it, what it offers of discs.
+    "mode=intake&scenario=season&open=renamefiles&pick=Keeper&press=rf-ready",
+    "mode=intake&scenario=season&open=renamefiles&pick=Keeper&press=rf-short+rf-rest",
+    "mode=intake&scenario=season&open=renamefiles&pick=Keeper&press=rf-former",
+    "mode=intake&scenario=season&open=renamefiles&pick=Keeper&press=rf-by-hand",
+    "mode=intake&scenario=season&open=renamefiles&pick=Keeper&press=rf-by-hand+rf-expression",
+    "mode=intake&scenario=season&open=renamefiles&pick=Harbour",
+    "mode=intake&scenario=season&open=renamefiles&pick=Harbour&press=rf-count-on",
+    "mode=intake&scenario=season&open=renamefiles&pick=Harbour&press=rf-alike",
     "mode=intake&press=speed-button",
     "mode=intake&press=speed-button+speed-down-number",
     "mode=intake&press=speed-button+speed-quiet",

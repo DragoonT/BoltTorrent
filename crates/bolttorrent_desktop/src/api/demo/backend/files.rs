@@ -122,6 +122,10 @@ impl FilesApi for DemoCalls {
 
     fn rename_files(&self, hash: &str, names: BTreeMap<u32, String>) -> Call<()> {
         self.now(|s| {
+            #[cfg(test)]
+            if REFUSE_RENAMES.get() {
+                bail!("\"a.mkv\" cannot be renamed");
+            }
             let t = s.find(hash)?;
             let mut paths: Vec<Vec<String>> = t.files.iter().map(|f| f.path.clone()).collect();
             for (index, name) in names {
