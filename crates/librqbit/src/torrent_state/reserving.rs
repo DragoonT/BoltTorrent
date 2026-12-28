@@ -91,7 +91,7 @@ impl Reserving {
 
 /// `paused::size_chosen_files` where that takes the room too. Each portion has a place of its own among the
 /// jobs of the disk: the other torrents need those, and all of it can last. Between two of them it is asked
-/// whether the torrent still `runs`. Returns the files that did not get all.
+/// whether the torrent still `runs` and the file is still `wanted`. Returns the files that did not get all.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn size_in_portions(
     shared: &ManagedTorrentShared,
@@ -101,6 +101,7 @@ pub(crate) async fn size_in_portions(
     on_disk: Option<&[Option<u64>]>,
     keeps_tail: impl Fn(usize) -> bool,
     runs: impl Fn() -> bool,
+    wanted: impl Fn(usize) -> bool,
 ) -> Vec<usize> {
     let to_do = |idx: usize| {
         let length = metadata.file_infos.get(idx).filter(|f| !f.attrs.padding).map_or(0, |f| f.len);
@@ -110,7 +111,7 @@ pub(crate) async fn size_in_portions(
     let _run = shared.reserving.begin(chosen.iter().map(|i| to_do(*i)).sum());
     let mut left = Vec::new();
     for &idx in chosen {
-        if !runs() {
+        if !runs() || !wanted(idx) {
             shared.reserving.file_done(to_do(idx));
             left.push(idx);
             continue;
@@ -132,6 +133,11 @@ pub(crate) async fn size_in_portions(
             }
             shared.reserving.reached(at.done);
             if !runs() {
+                break None;
+            }
+            if !wanted(idx) {
+                let back = || files.give_room_back(idx);
+                shared.spawner.block_in_place_with_semaphore(back).await;
                 break None;
             }
         };

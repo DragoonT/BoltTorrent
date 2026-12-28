@@ -1273,6 +1273,8 @@ impl TorrentStateLive {
                 }
                 left.first().copied()
             };
+            // Issue #176: one that is unchosen is taken out of the list.
+            let waits = |file: usize| state.shared.left_unsized.lock().contains(&file);
             let length = |file: &usize| state.metadata.file_infos.get(*file).map_or(0, |f| f.len);
             let to_come = || state.shared.left_unsized.lock().iter().map(length).sum::<u64>();
             let reserves = state.files.reserves();
@@ -1283,7 +1285,7 @@ impl TorrentStateLive {
                 let is_done = if reserves {
                     state.shared.reserving.to_come(to_come());
                     let (metadata, files, runs) = (&state.metadata, &*state.files, || state.runs());
-                    size_in_portions(&state.shared, metadata, files, &[file], None, is_empty, runs).await.is_empty()
+                    size_in_portions(&state.shared, metadata, files, &[file], None, is_empty, runs, waits).await.is_empty()
                 } else {
                     let size = || {
                         let one = std::iter::once(file);
@@ -1335,6 +1337,7 @@ impl TorrentStateLive {
     ) -> anyhow::Result<()> {
         // Before their pieces are asked for. Whoever chose them holds the torrent's lock.
         let keep_tail = self.files_keep_tail()?;
+        self.shared.unchoose(&*self.files, only_files);
         self.size_or_leave(added.iter().copied(), |i| keep_tail[i]);
         let hns = self
             .lock_write("update_only_files")

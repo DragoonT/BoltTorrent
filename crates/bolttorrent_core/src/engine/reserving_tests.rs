@@ -286,6 +286,57 @@ async fn files_chosen_later_get_their_room_behind() {
     }
 }
 
+/// A file that is unchosen gets no more room, in the middle of it or before its turn, and gets it when it is
+/// chosen again. What it has by then is a file like any other that was unchosen: it can be deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_unchosen_file_gets_no_more_room() {
+    let w = with_a_chosen(false).await;
+    w.engine().set_only_files(&w.hash, vec![0, 1, 2]).await.unwrap();
+    while lengths(&w)[1] == 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    w.engine().set_only_files(&w.hash, vec![0]).await.unwrap();
+    // The portion under way ends.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let there = lengths(&w);
+    assert!(there[1] < 300_000 && there[2] == 0, "{there:?}");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(lengths(&w), there);
+    slow(&w, Duration::ZERO);
+    w.engine().set_only_files(&w.hash, vec![0, 2]).await.unwrap();
+    for _ in 0..500 {
+        if lengths(&w)[2] == 300_000 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(lengths(&w), [300_000, there[1], 300_000]);
+    w.delete(&["b.bin"]).await.unwrap();
+    assert_eq!(lengths(&w), [300_000, 0, 300_000]);
+    w.engine().set_only_files(&w.hash, vec![0, 1, 2]).await.unwrap();
+    whole(&w).await;
+}
+
+/// The same while the torrent has not begun.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_unchosen_before_the_start_gets_no_more_room() {
+    let w = on_a_slow_drive(Duration::from_millis(150)).await;
+    reserving(&w).await;
+    assert!(lengths(&w)[0] > 0);
+    w.engine().set_only_files(&w.hash, vec![2]).await.unwrap();
+    while lengths(&w)[2] == 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let there = lengths(&w);
+    assert!(there[0] < 300_000 && there[1] == 0, "{there:?}");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(lengths(&w)[..2], there[..2]);
+    // Chosen again before the others are done: it is not forgotten.
+    w.engine().set_only_files(&w.hash, vec![0, 1, 2]).await.unwrap();
+    slow(&w, Duration::ZERO);
+    whole(&w).await;
+}
+
 /// Room is taken for minutes on a slow drive. Meanwhile it holds neither a place among the reads of the disk,
 /// which all torrents share, nor one of the checks at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

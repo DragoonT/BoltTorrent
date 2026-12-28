@@ -114,6 +114,7 @@ impl TorrentStatePaused {
     ) -> anyhow::Result<()> {
         self.chunk_tracker
             .update_only_files(&self.metadata.file_infos, only_files)?;
+        self.shared.unchoose(&*self.files, only_files);
         let (chunks, infos) = (&self.chunk_tracker, &self.metadata.file_infos);
         for &i in added {
             let Some(file) = infos.get(i) else { continue };

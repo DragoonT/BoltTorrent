@@ -210,6 +210,10 @@ pub trait TorrentStorage: Send + Sync {
         Ok(())
     }
 
+    /// Nobody wants the file any more: the room taken for it past its end, which nobody would see, goes back.
+    /// Its length stays.
+    fn give_room_back(&self, _file_id: usize) {}
+
     /// Replace the current storage with a dummy, and return a new one that should be used instead.
     /// This is used to make the underlying object useless when e.g. pausing the torrent.
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>>;
@@ -376,6 +380,10 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn size_portion(&self, file_id: usize, length: u64, at: &mut Portions) -> anyhow::Result<()> {
         (**self).size_portion(file_id, length, at)
+    }
+
+    fn give_room_back(&self, file_id: usize) {
+        (**self).give_room_back(file_id);
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {

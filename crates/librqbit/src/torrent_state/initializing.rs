@@ -564,10 +564,12 @@ impl TorrentStateInitializing {
     }
 
     /// `stands`: whether the torrent is paused, asked when every piece is known. Its files are left as they are
-    /// then (issue #115): a check is a question. `slot`: among the checks of the session, if it has one.
+    /// then (issue #115): a check is a question. `chosen_now`: a file may be unchosen while its room is taken
+    /// (issue #176). `slot`: among the checks of the session, if it has one.
     pub(crate) async fn check(
         &self,
         stands: impl Fn() -> bool,
+        chosen_now: impl Fn(usize) -> bool,
         slot: Option<SemaphorePermit<'_>>,
     ) -> anyhow::Result<TorrentStatePaused> {
         // A check paused and started again is this same state: it reads every piece again, so
@@ -1008,8 +1010,10 @@ impl TorrentStateInitializing {
                 |i| keeps_tail[i],
                 // Issue #176: a pause (a removal is one too) or the end of the session does not wait for all of it.
                 || !self.is_pause_requested() && !session.cancellation_token().is_cancelled(),
+                chosen_now,
             )
             .await;
+            // One unchosen may be chosen again by the time the torrent goes on.
             self.shared.leave_unsized(&left);
         } else {
             self.shared

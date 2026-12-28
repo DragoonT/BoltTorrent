@@ -852,6 +852,25 @@ fn room_comes_in_portions_and_a_stopped_one_goes_on() {
     assert!(in_portions(&disk, 0, LENGTH, &mut |_| panic!("it is whole")).unwrap());
 }
 
+/// Room behind the end of a file is seen by nobody: that of a file nobody wants any more goes back.
+#[cfg(target_os = "linux")]
+#[test]
+fn room_behind_the_end_goes_back() {
+    use std::os::unix::fs::MetadataExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("film.mkv");
+    std::fs::write(&path, b"begun").unwrap();
+    let disk = storage(&DiskLayout::new(dir.path(), &meta(&["film.mkv"]), true, false), 1);
+    let taken = || std::fs::metadata(&path).unwrap().blocks() * 512;
+    assert!(!in_portions(&disk, 0, 600 << 20, &mut |_| false).unwrap());
+    if taken() < 256 << 20 {
+        return; // A drive that knows no `fallocate`.
+    }
+    disk.give_room_back(0);
+    assert!(taken() < 1 << 20, "{}", taken());
+    assert_eq!(std::fs::read(&path).unwrap(), b"begun");
+}
+
 /// More than the drive has is said before anything is taken, and the file stays as it was.
 #[cfg(unix)]
 #[test]

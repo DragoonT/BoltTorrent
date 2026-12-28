@@ -331,6 +331,21 @@ impl TorrentStorage for DiskStorage {
         self.write(file_id, |file| Ok(reserve::settle_portion(file)?))
     }
 
+    fn give_room_back(&self, file_id: usize) {
+        let is_there = |p: &Place| p.on_disk().is_some_and(|path| path.is_file());
+        let there = self.layout.places.lock().get(file_id).and_then(Option::as_ref).is_some_and(is_there);
+        if !self.reserves() || !there {
+            return;
+        }
+        let given = self.write_alone(file_id, |_, file| {
+            reserve::give_back(file, 0, false);
+            Ok(())
+        });
+        if let Err(e) = given {
+            tracing::debug!("The room of an unchosen file stays: {e:#}");
+        }
+    }
+
     fn data_flusher(&self) -> Option<librqbit::storage::DataFlusher> {
         let layout = self.layout.clone();
         Some(Arc::new(move || layout.flush_data()))

@@ -244,6 +244,15 @@ impl ManagedTorrentShared {
         }
     }
 
+    /// Issue #176: the others do not wait for their length any more, and what room they had begun to get
+    /// past their end goes back.
+    pub(crate) fn unchoose(&self, files: &dyn crate::storage::TorrentStorage, chosen: &HashSet<usize>) {
+        let gone: Vec<usize> = self.left_unsized.lock().extract_if(.., |i| !chosen.contains(i)).collect();
+        for file in gone {
+            files.give_room_back(file);
+        }
+    }
+
     /// Adds to the ones it asks about.
     pub(crate) fn note_other_files(&self, files: Vec<usize>, there: Vec<usize>) {
         let mut g = self.other_files.lock();
@@ -753,7 +762,8 @@ impl ManagedTorrent {
                                 )
                             };
 
-                            let check_result = init.check(|| t.locked.read().paused, slot).await;
+                            let chosen_now = |i: usize| t.locked.read().only_files.as_ref().is_none_or(|c| c.contains(&i));
+                            let check_result = init.check(|| t.locked.read().paused, chosen_now, slot).await;
                             let mut g = t.locked.write();
                             init.finish_check();
                             if !matches!(&g.state, ManagedTorrentState::Initializing(current) if Arc::ptr_eq(current, &init))
