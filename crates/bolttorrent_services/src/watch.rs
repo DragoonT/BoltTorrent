@@ -454,10 +454,15 @@ mod tests {
         assert!(services.add_any(req.clone()).await.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"broken");
 
-        // A different info hash. Its own saved copy must survive the cleanup.
+        // A different info hash, but the original download already owns a.bin.
         let piece = bytes.len() - 3;
         bytes[piece] = 8;
         std::fs::write(&path, &bytes).unwrap();
+        assert!(services.add_any(req.clone()).await.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+        // A separate destination allows the new download. Keep its saved copy.
+        req.folder = dir.path().join("other");
         let hash = services.add_any(req).await.unwrap();
         assert!(!path.exists());
         let copy = state.engine.data_dir().join("torrents").join(format!("{hash}.torrent"));
