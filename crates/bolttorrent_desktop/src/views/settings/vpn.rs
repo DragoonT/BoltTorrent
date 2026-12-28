@@ -691,10 +691,19 @@ impl SettingsView {
         let (air, waiting) = (self.air_on(cx), self.model.read(cx).air_torrents());
         let now = Now::of(&view, s, snap, air, waiting);
         let mut page = div().flex().flex_col();
+        // The downloads go through a program's proxy: so can the feeds. With one of the Privacy page they go
+        // through that, and the switch stands there.
+        let by_proxy = s.intake_proxy.is_none() && view.ways.iter().any(|w| w.downloads && w.kind == WayKind::Proxy);
+        let feeds = by_proxy.then(|| self.feeds_proxy_row(p, window, cx)).flatten();
+        // Built where it stands: the contents of the page go by that.
+        let feeds = || {
+            feeds.map(|row| ui::Group::new(L("RSS and search", "RSS и\u{a0}поиск")).icon("rss").row(row).build(p))
+        };
         if ui::searching() {
             if let Some(w) = now.way().filter(|_| now.how != How::Lost) {
                 page = page.child(self.vpn_rules(w, s, snap, p, cx));
             }
+            page = page.children(feeds());
         } else {
             page = page.child(self.vpn_top(&now, s, snap, p, window, cx));
             // While it is gone nothing can be tried through it. While none is on: what the next one carries, for
@@ -703,7 +712,7 @@ impl SettingsView {
             if if now.ways.is_empty() { last } else { now.how != How::Lost } {
                 page = page.child(self.vpn_choices(&now, p, cx));
             }
-            page = page.children(self.vpn_week(p, window, cx));
+            page = page.children(feeds()).children(self.vpn_week(p, window, cx));
         }
 
         let add = ui::button("set-vpn-add", Some("plus"), L("Add", "Добавить"), p)

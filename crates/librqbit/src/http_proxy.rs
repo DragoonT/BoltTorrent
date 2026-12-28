@@ -89,6 +89,9 @@ pub enum HttpRoute {
     Direct,
     /// Through this proxy (the settings' socks5:// or socks5h://), for every address.
     Own(String),
+    /// Through this proxy as well, but this computer's own addresses straight (issue #175): an
+    /// indexer that runs here.
+    OwnOutside(String),
     /// Through the environment's proxies, as curl goes; this computer's own addresses straight.
     Env(EnvProxy),
 }
@@ -101,6 +104,11 @@ impl HttpRoute {
             HttpRoute::Direct => builder,
             HttpRoute::Own(url) => builder.proxy(
                 Proxy::all(url.as_str()).context("error creating socks5 proxy for HTTP")?,
+            ),
+            HttpRoute::OwnOutside(url) => builder.proxy(
+                Proxy::all(url.as_str())
+                    .context("error creating socks5 proxy for HTTP")?
+                    .no_proxy(NoProxy::from_string(THIS_COMPUTER)),
             ),
             HttpRoute::Env(env) => env.apply(builder),
         })
@@ -249,5 +257,11 @@ mod tests {
         let own = HttpRoute::Own(proxy.clone());
         assert_eq!(fetch(&own, &target).await.as_deref(), Some("proxy"));
         assert_eq!(through.load(Ordering::SeqCst), 3);
+
+        // Or every address but this computer's.
+        let outside = HttpRoute::OwnOutside(proxy.clone());
+        assert_eq!(fetch(&outside, &target).await.as_deref(), Some("target"));
+        assert_eq!(fetch(&outside, far).await.as_deref(), Some("proxy"));
+        assert_eq!(through.load(Ordering::SeqCst), 4);
     }
 }

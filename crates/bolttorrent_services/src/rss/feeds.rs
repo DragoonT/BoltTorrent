@@ -641,7 +641,7 @@ pub(super) fn refresh_all(
             let host = hosts.get(&id).cloned().unwrap_or_default();
             async move {
                 let _mark = mark;
-                let read = || async { st.rss.read_feed(&st.http(), &st.indexers, &id, whole).await };
+                let read = || async { st.rss.read_feed(&st.feeds_http(), &st.indexers, &id, whole).await };
                 let got = st.rss.sites.read(&host, asked, pause, end, read).await;
                 got.inspect_err(|e| st.rss.failed(&id, e, now_unix()))
             }

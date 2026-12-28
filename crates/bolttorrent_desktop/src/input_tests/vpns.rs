@@ -415,6 +415,17 @@ fn the_system_can_be_asked_for_names_only_past_an_ordinary_adapter(cx: &mut Test
     }
 }
 
+/// Issue #175: a program's proxy that the downloads go through can carry the feeds too; a VPN of another
+/// kind cannot, and there is no switch for it.
+#[gpui_kit::test]
+fn the_feeds_can_go_through_a_programs_proxy(cx: &mut TestAppContext) {
+    let mut w = page(cx, Scenario::VpnPast, Prefs::default());
+    until(&mut w, "the switch", |w| w.drawn("set-net-feeds"));
+    let mut w = page(cx, Scenario::VpnOn, Prefs::default());
+    w.frames(3);
+    assert!(!w.drawn("set-net-feeds"));
+}
+
 /// The VPN is gone: the title, the list of what to mend and the page say that the torrents wait for it.
 #[gpui_kit::test]
 fn a_vpn_that_is_gone_is_told_of_by_name(cx: &mut TestAppContext) {

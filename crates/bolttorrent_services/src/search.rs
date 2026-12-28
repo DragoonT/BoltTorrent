@@ -300,7 +300,7 @@ impl crate::Services {
                 "No search indexers are switched on. Add a Jackett or Prowlarr indexer in Settings"
             );
         }
-        let found = ask_all(&self.state.http(), on, query, category, SEARCH_TIMEOUT).await;
+        let found = ask_all(&self.state.feeds_http(), on, query, category, SEARCH_TIMEOUT).await;
         tracing::info!(
             "Search: {} results, {} indexer errors",
             found.results.len(),

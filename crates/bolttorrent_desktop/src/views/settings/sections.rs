@@ -338,6 +338,8 @@ impl SettingsView {
             SettingsSection::Vpn => {
                 self.load_vpns(cx);
                 self.look_for_vpns(cx);
+                // For the feeds, which can go through a VPN's proxy.
+                self.load_net_extras(cx);
                 self.poll_status(s, cx);
             }
             SettingsSection::Privacy => self.load_net_extras(cx),

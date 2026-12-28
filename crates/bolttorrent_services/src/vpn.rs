@@ -276,6 +276,17 @@ fn proxy_of(text: &str) -> Result<Address> {
     Ok(Address { host, port, login })
 }
 
+/// The proxy as an HTTP client takes it; it looks the names up itself.
+fn url_of(at: &Address) -> String {
+    let Ok(mut url) = url::Url::parse(&format!("socks5h://{}", place(&at.host, at.port))) else {
+        return crate::route::NOWHERE.to_owned();
+    };
+    if let Some((name, word)) = &at.login {
+        let _ = (url.set_username(name), url.set_password(Some(word)));
+    }
+    url.to_string()
+}
+
 impl Kept {
     fn system_name(&self) -> String {
         format!("{VIRTUAL}{}", self.id)
@@ -525,6 +536,19 @@ impl Vpns {
     pub fn name_of(&self, adapter: &str) -> Option<String> {
         let id = adapter.trim().strip_prefix(VIRTUAL)?;
         self.all().into_iter().find(|k| k.id == id).map(|k| k.name)
+    }
+
+    /// For what goes through the proxy itself (issue #175): the address of the one that `adapter` is.
+    /// None: it is no proxy. One whose saved password cannot be read leads nowhere.
+    pub fn proxy_of_adapter(&self, adapter: &str) -> Option<String> {
+        let id = adapter.trim().strip_prefix(VIRTUAL)?;
+        if let Some(Running { way: Way::Proxy(p), .. }) = self.live.lock().running.get(id) {
+            return Some(url_of(p.address()));
+        }
+        let kept = self.saved.lock().ways.iter().find(|k| k.id == id && k.kind == KeptKind::Proxy).cloned()?;
+        let secret = if kept.sealed.is_empty() { Ok(String::new()) } else { self.safe.unprotect(&kept.sealed) };
+        let at = secret.and_then(|s| kept.address(&s));
+        Some(at.map_or_else(|_| crate::route::NOWHERE.to_owned(), |at| url_of(&at)))
     }
 
     /// Whether the downloads' adapter is a VPN's. One that is not there is what it was before; when nobody

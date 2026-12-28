@@ -455,6 +455,22 @@ fn the_same_choice_after_the_downloads_is_saved_again(cx: &mut TestAppContext) {
     assert_eq!(choose(&mut c).after_done, AfterDone::Sleep);
 }
 
+/// "RSS and indexers through the proxy" is off at first, and saved with its neighbours (issue #175).
+#[gpui_kit::test]
+fn the_feeds_switch_is_saved_and_undone(cx: &mut TestAppContext) {
+    let mut c = card(cx);
+    let saved = |c: &mut Card| {
+        c.cx.run_until_parked();
+        futures::executor::block_on(c.demo.network().net_extras()).unwrap().settings.feeds_by_proxy
+    };
+    c.edit(|v, cx| v.load_net_extras(cx));
+    assert!(!saved(&mut c));
+    c.edit(|v, cx| v.save_net(cx, |s| s.feeds_by_proxy = true));
+    c.until("the engine has it", |c| saved(c));
+    c.undo();
+    c.until("it is off again", |c| !saved(c));
+}
+
 /// "Use the system proxy" is off at first; its switch reaches the engine, and «Отменить» puts it
 /// back.
 #[gpui_kit::test]

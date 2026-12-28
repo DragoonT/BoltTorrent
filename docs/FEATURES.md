@@ -353,7 +353,8 @@ All of it: [VPN](VPN.md).
 - Private torrents get no DHT and no peer exchange. Personal tracker keys never show in the window or the log
 - A SOCKS5 proxy: with it set, no torrent traffic of the regular network goes around it. The system proxy of `HTTP_PROXY`
   and `HTTPS_PROXY` is used only if you turn it on. Seeding through the VPN never uses either. A proxy chosen in **Settings → VPN**
-  also carries DHT and uTP, if it can
+  also carries DHT and uTP, if it can. RSS feeds, indexers and the search of archive.org go through the same proxy if you turn that on; an
+  indexer on this computer is asked directly
 - An IP blocklist from a URL or a file (P2P or eMule format); bans of a peer, an address, a subnet or a range,
   one or a pasted list, copied or saved as an `ipfilter.dat`
 - Anonymous mode

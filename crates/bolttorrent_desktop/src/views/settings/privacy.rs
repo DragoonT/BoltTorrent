@@ -186,6 +186,7 @@ impl SettingsView {
                     )
                 }),
             );
+        let feeds = s.intake_proxy.is_some().then(|| self.feeds_proxy_row(p, window, cx)).flatten();
         let system_proxy = self.system_proxy_row(air, p, window, cx);
         let anon = self.anon_row(p, window, cx);
         let intake = ui::Group::new(L("Proxy and anonymity", "Прокси и анонимность"))
@@ -196,6 +197,7 @@ impl SettingsView {
                 "Как скрыть от других, куда идут ваши загрузки",
             ))
             .row(proxy)
+            .rows(feeds)
             .row(system_proxy)
             .row(anon);
 
