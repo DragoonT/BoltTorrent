@@ -620,16 +620,20 @@ impl Renaming {
     }
 }
 
-/// The torrent's top folder, else its name, without the season and the marks of the quality.
+/// The torrent's top folder, else its name, without its season, the range of its episodes and the marks of the
+/// quality.
 fn show(name: &str, files: &[FileOf]) -> String {
     let mut tops = files.iter().filter(|f| f.kind == Kind::Episode).map(|f| &f.path);
     let top = tops.next().filter(|p| p.len() > 1).map(|p| &p[0]);
-    if let Some(top) = top.filter(|top| !parts::is_sorting(top))
-        && tops.all(|p| p.len() > 1 && p[0] == *top)
-    {
-        return parts::without_season(&parts::show_of(top)).to_owned();
-    }
-    parts::without_season(&parts::show_of(name)).to_owned()
+    let is_shared = |top: &&String| !parts::is_sorting(top) && tops.all(|p| p.len() > 1 && p[0] == **top);
+    let show = parts::show_of(top.filter(is_shared).map_or(name, String::as_str));
+    let show = parts::without_range(&show, |name| {
+        let words = parts::show_words(name);
+        let episodes = files.iter().filter(|f| f.kind == Kind::Episode);
+        let numbers = episodes.filter_map(|f| parts::read(&f.name()[..f.ending], &words).numbers());
+        numbers.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    });
+    parts::without_season(show).to_owned()
 }
 
 /// Reads every name, then takes the parts with what the names beside each say.

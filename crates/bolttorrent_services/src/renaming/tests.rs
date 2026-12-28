@@ -210,6 +210,26 @@ fn the_season_is_no_part_of_the_name_of_the_show() {
     assert_eq!(auto("Kaze no Umi S2", &both)[1], "Kaze no Umi - S02E02.mkv");
 }
 
+/// How many episodes a torrent has is no part of the show's name, when its files say the same.
+#[test]
+fn the_range_of_the_episodes_is_no_part_of_the_name_of_the_show() {
+    let piece = ["One Piece - 1001.mkv", "One Piece - 1002.mkv", "One Piece - 1003.mkv"];
+    for name in ["One Piece 1001-1003", "One Piece (1001-1003)", "[Grp] One Piece - 1001-1003 [1080p]", "One Piece 1001 ~ 1003"] {
+        assert_eq!(auto(name, &piece)[0], "One Piece - S01E1001.mkv", "{name}");
+    }
+    assert_eq!(auto("Show 01-02", &["01.mkv", "02.mkv"]), ["Show - S01E01.mkv", "Show - S01E02.mkv"]);
+    assert_eq!(auto("Show S2 01-02", &["01.mkv", "02.mkv"]), ["Show - S02E01.mkv", "Show - S02E02.mkv"]);
+    assert_eq!(auto("Area 51 1-2", &["Area 51 - 01.mkv", "Area 51 - 02.mkv"])[1], "Area 51 - S01E02.mkv");
+    // Its files say another thing: it belongs to the name.
+    assert_eq!(auto("Apollo 11-13", &["01.mkv", "02.mkv"])[0], "Apollo 11-13 - S01E01.mkv");
+    // Years, and a name that is nothing else.
+    let years = ["1917 - episode 1.mkv", "1918 - episode 2.mkv"];
+    assert_eq!(of("War 1917-1918", &years).show(), "War 1917-1918");
+    assert_eq!(of("War 1917-1918", &["1917.mkv", "1918.mkv"]).show(), "War 1917-1918");
+    assert_eq!(of("1917-1918", &["1917.mkv", "1918.mkv"]).show(), "1917-1918");
+    assert_eq!(of("7-8", &["7.mkv", "8.mkv"]).show(), "7-8");
+}
+
 /// What one name leaves open the others of its folder may say.
 #[test]
 fn a_folder_says_more_than_a_name() {

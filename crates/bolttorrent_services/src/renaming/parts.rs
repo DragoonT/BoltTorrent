@@ -125,6 +125,9 @@ static SAMPLE: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}(?:sample
 /// How many episodes a torrent has, behind the name: "(01-28)".
 static SPAN: LazyLock<Regex> =
     LazyLock::new(|| re(r"\s*[\[(]\s*\d{1,3}\s?[-–~]\s?\d{1,4}\s*[\])]\s*$"));
+/// The same with a number of any length, in brackets or not.
+static RANGE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"\s[\[(]?\s*(\d{1,4})\s?[-–~]\s?(\d{1,4})\s*[\])]?\s*$"));
 /// The end of a companion's name that says what it is: ".ru", ".eng.forced".
 static LANGUAGE: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)(?:[._ ](?:ru|rus|en|eng|uk|ukr|de|ger|deu|fr|fre|fra|es|spa|it|ita|pt|por|pt-br|pl|pol|ja|jp|jpn|zh|chi|zho|ko|kor|be|kk|kz|tr|tur|hu|hun|cs|cze|nl|dut|sv|swe|ar|ara|he|heb|forced|full|sdh|cc|signs|songs|default|надписи|полные|форсированные))+$")
@@ -775,6 +778,12 @@ pub(super) fn says_episodes(name: &str) -> bool {
 }
 
 impl Read {
+    /// The first and the last number that is its episode's, or may be.
+    pub(super) fn numbers(&self) -> Option<(u32, u32)> {
+        let found = self.episode.as_ref().map(|(first, last, _)| (*first, *last));
+        found.or(self.unclear.as_ref().map(|d| (d.n, d.n)))
+    }
+
     fn pack(&mut self, n: u32, at: Range<usize>) {
         self.unclear = Some(Doubt { n, at, leads: false, padded: false, joined: true });
     }
@@ -935,6 +944,19 @@ pub(super) fn show_of(name: &str) -> String {
         _ => release.name,
     };
     clean(&SPAN.replace(&show, ""))
+}
+
+/// "One Piece 1001-1003": how many the torrent has. `numbers`: the first and the last episode of its files,
+/// for a name may end so by itself. Two years are none.
+pub(super) fn without_range(show: &str, numbers: impl FnOnce(&str) -> Option<(u32, u32)>) -> &str {
+    let Some(c) = RANGE.captures(show) else { return show };
+    let (Some(first), Some(last)) = (number(&c, 1), number(&c, 2)) else { return show };
+    let name = &show[..c.get(0).map_or(show.len(), |m| m.start())];
+    let is_name = name.contains(char::is_alphanumeric) && first < last && !(is_year(first) && is_year(last));
+    match is_name && numbers(name) == Some((first, last)) {
+        true => name.trim_end_matches(|c: char| c.is_whitespace() || GAPS.contains(&c)),
+        false => show,
+    }
 }
 
 /// "Kaze no Umi S2" is the second season of "Kaze no Umi": the season has its own place in a name.
