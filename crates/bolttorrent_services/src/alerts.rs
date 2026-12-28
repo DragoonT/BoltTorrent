@@ -292,12 +292,13 @@ pub fn on_event(state: &Arc<AppState>, e: &Event) {
                     name.clone(),
                 );
             }
-            if let Some(p) = a.run_on_added.as_deref()
-                && !state.refused.refuses(&state.engine, &hash, p)
-            {
+            if let Some(p) = a.run_on_added.as_deref() {
                 let snap = state.engine.snapshot();
                 if let Some(row) = snap.torrents.iter().find(|t| t.info_hash == hash) {
                     let v = programs::Values::of(&state.engine, row);
+                    if state.refused.refuses(&state.engine, &hash, p, &v) {
+                        return;
+                    }
                     match programs::run(p, &v, a.console) {
                         Ok(()) => tracing::info!("Started the \"on added\" program for \"{name}\""),
                         Err(e) => tracing::warn!(

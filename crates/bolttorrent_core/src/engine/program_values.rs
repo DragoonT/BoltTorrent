@@ -29,6 +29,12 @@ impl Engine {
         Some(file.path.iter().fold(seed.folder, |p, part| p.join(part)))
     }
 
+    /// The torrent or link of the list, of either kind, that has `path` among its files, or some of
+    /// its files in it: a program there came with the torrent (issue #183). Asks the disk.
+    pub fn brought_by(&self, path: &Path) -> anyhow::Result<Option<String>> {
+        off_workers(|| self.shared.brought_by(path))
+    }
+
     pub fn program_values(&self, hash: &str) -> anyhow::Result<ProgramValues> {
         if let Some(file) = self.shared.direct_file(hash) {
             return Ok(ProgramValues { content_path: file, files: 1, ..Default::default() });

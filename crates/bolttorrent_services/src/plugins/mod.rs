@@ -998,12 +998,49 @@ pub fn id_from_url(url: &str) -> Option<String> {
 /// Largest plugin file.
 const MAX_PLUGIN_BYTES: usize = 2 * 1024 * 1024;
 
-/// A plugin's text over https only (a redirect to plain http is refused too), read piece by
-/// piece and given up as soon as it passes `MAX_PLUGIN_BYTES`.
+/// A redirect led to a plain http:// address.
+#[derive(Debug)]
+struct PlainHttp;
+
+impl std::fmt::Display for PlainHttp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the link led to a plain http:// address; plugins come only over https")
+    }
+}
+
+impl std::error::Error for PlainHttp {}
+
+/// https, or the tests' own server on this computer, which speaks plain http.
+fn may_bring_plugins(url: &reqwest::Url) -> bool {
+    url.scheme() == "https" || cfg!(test) && url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
+}
+
+/// The client for plugins' files, going `way` as BoltTorrent's other requests do. Each redirect is
+/// looked at before it is followed: nothing is asked over plain http, not even on the way to an
+/// https address.
+pub(crate) fn client(way: &bolttorrent_core::HttpRoute) -> reqwest::Client {
+    crate::feed::client_following(way, || {
+        reqwest::redirect::Policy::custom(|next| {
+            if may_bring_plugins(next.url()) {
+                // As many as a client follows by itself.
+                reqwest::redirect::Policy::default().redirect(next)
+            } else {
+                next.error(PlainHttp)
+            }
+        })
+    })
+}
+
+/// What went wrong with a request of `client`.
+fn fetch_error(e: reqwest::Error) -> anyhow::Error {
+    let mut causes = std::iter::successors(std::error::Error::source(&e), |e| e.source());
+    if causes.any(|e| e.is::<PlainHttp>()) { PlainHttp.into() } else { crate::feed::http_error(e) }
+}
+
+/// A plugin's text over https only, read piece by piece and given up as soon as it passes
+/// `MAX_PLUGIN_BYTES`. `http` is one of `client`: it is what refuses a redirect to plain http.
 async fn fetch_text(http: &reqwest::Client, url: &str) -> anyhow::Result<String> {
-    // the tests' own server on this computer speaks plain http
-    let test_server = |u: &str| cfg!(test) && u.starts_with("http://127.0.0.1:");
-    if !url.to_ascii_lowercase().starts_with("https://") && !test_server(url) {
+    if !reqwest::Url::parse(url).is_ok_and(|url| may_bring_plugins(&url)) {
         bail!("Plugins are installed only from https:// links or from a file on this computer");
     }
     let mut resp = http
@@ -1011,9 +1048,9 @@ async fn fetch_text(http: &reqwest::Client, url: &str) -> anyhow::Result<String>
         .timeout(Duration::from_secs(30))
         .send()
         .await
-        .map_err(crate::feed::http_error)?;
-    if resp.url().scheme() != "https" && !test_server(resp.url().as_str()) {
-        bail!("the link led to a plain http:// address; plugins come only over https");
+        .map_err(fetch_error)?;
+    if !may_bring_plugins(resp.url()) {
+        return Err(PlainHttp.into());
     }
     if !resp.status().is_success() {
         bail!("the server answered {}", resp.status());
@@ -1090,7 +1127,7 @@ impl crate::Services {
     }
 
     pub async fn install_plugin(&self, source: &str) -> anyhow::Result<SearchPlugin> {
-        self.state.plugins.install(&self.state.http(), source).await
+        self.state.plugins.install(&self.state.plugins_http(), source).await
     }
 
     pub async fn uninstall_plugin(&self, id: &str) -> anyhow::Result<()> {
@@ -1098,7 +1135,7 @@ impl crate::Services {
     }
 
     pub async fn update_plugins(&self) -> anyhow::Result<Vec<PluginUpdated>> {
-        self.state.plugins.update_all(&self.state.http()).await
+        self.state.plugins.update_all(&self.state.plugins_http()).await
     }
 
     pub async fn plugin_search_start(
@@ -1247,6 +1284,67 @@ mod tests {
         let base = crate::testserver::serve(move |_| crate::testserver::Reply::ok(&big)).await;
         let e = fetch_text(&http, &format!("{base}/big.py")).await.unwrap_err();
         assert!(format!("{e:#}").contains("too big"), "{e:#}");
+    }
+
+    /// Issue #184: a plain http address is not asked at all, in the middle of the way or at its end.
+    #[tokio::test]
+    async fn a_redirect_over_plain_http_is_never_followed() {
+        use crate::testserver::{Reply, serve};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        let to = |url: String| Reply::Full(302, format!("Location: {url}\r\n"), Vec::new());
+        // Stands for https: the tests' server by its number. The same by name is plain http.
+        let good = serve(|_| Reply::ok("class a:")).await;
+        let asked = Arc::new(AtomicUsize::new(0));
+        let (count, end) = (asked.clone(), good.clone());
+        let plain = serve(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            to(format!("{end}/a.py"))
+        })
+        .await
+        .replace("127.0.0.1", "localhost");
+        let (good2, plain2) = (good.clone(), plain.clone());
+        let start = serve(move |path| match path {
+            "/fine.py" => to("/again.py".into()),
+            "/again.py" => to(format!("{good2}/a.py")),
+            "/deep.py" => to("/down.py".into()),
+            "/round.py" => to("/round.py".into()),
+            _ => to(format!("{plain2}/a.py")),
+        })
+        .await;
+        let http = client(&bolttorrent_core::HttpRoute::Direct);
+        assert_eq!(fetch_text(&http, &format!("{start}/fine.py")).await.unwrap(), "class a:");
+        for path in ["down.py", "deep.py"] {
+            for e in [
+                fetch_text(&http, &format!("{start}/{path}")).await.unwrap_err(),
+                fetch_update(&http, &format!("{start}/{path}")).await.unwrap_err(),
+            ] {
+                assert!(e.is::<PlainHttp>(), "{path}: {e:#}");
+            }
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 0, "nothing was sent to it");
+        let e = fetch_text(&http, &format!("{start}/round.py")).await.unwrap_err();
+        assert!(format!("{e:#}").contains("too many redirects"), "{e:#}");
+        // An ordinary client does go there: the server above can be reached and counts.
+        let usual = crate::feed::client(&bolttorrent_core::HttpRoute::Direct);
+        usual.get(format!("{start}/down.py")).send().await.unwrap();
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+    }
+
+    /// It goes the way of the settings: a proxy that cannot be used is not gone around.
+    #[tokio::test]
+    async fn plugins_go_the_way_of_the_settings() {
+        use crate::testserver::{Reply, serve};
+        use bolttorrent_core::HttpRoute;
+        let base = serve(|_| Reply::ok("class a:")).await;
+        let url = format!("{base}/a.py");
+        assert!(fetch_text(&client(&HttpRoute::Direct), &url).await.is_ok());
+        for proxy in [crate::route::NOWHERE, "not a proxy"] {
+            let http = client(&HttpRoute::Own(proxy.into()));
+            assert!(fetch_text(&http, &url).await.is_err(), "{proxy}");
+        }
     }
 
     #[tokio::test]
