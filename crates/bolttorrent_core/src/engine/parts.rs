@@ -82,7 +82,7 @@ pub(super) struct PartsState {
     refused: Mutex<HashMap<String, PathBuf>>,
     /// Folders the small files of a torrent that left the list are still to go from. They go in a
     /// moment, on a thread of their own, and the torrent may be back by then.
-    leaving: Arc<Mutex<HashMap<String, PathBuf>>>,
+    leaving: Arc<leaving::Leaving>,
 }
 
 impl PartsState {

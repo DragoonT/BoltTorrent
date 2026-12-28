@@ -33,7 +33,7 @@ impl Shared {
     pub(in crate::engine) fn forget_parts(&self, seed: &Seed) {
         if let Some(parts) = seed.parts.clone().filter(|p| !p.files.is_empty()) {
             let (hash, leaving) = (seed.info_hash.clone(), self.parts.leaving.clone());
-            leaving.lock().insert(hash.clone(), parts.folder);
+            leaving.lock().insert(hash.clone(), (parts.folder, Arc::default()));
             self.on_blocking(move || sweep_leaving(&leaving, &hash));
         }
         self.parts.due.lock().remove(&seed.info_hash);
@@ -44,19 +44,37 @@ impl Shared {
     /// The torrent has its small files in `folder` from now on: what was to go from there when it left
     /// the list the last time stays, for they are the same files. Before the list says so.
     pub(in crate::engine) fn parts_come(&self, hash: &str, folder: &Path) {
-        let mut leaving = self.parts.leaving.lock();
-        let is_it = |from: &PathBuf| crate::disk::same_folder(from, folder).unwrap_or(true);
-        if leaving.get(hash).is_some_and(is_it) {
-            leaving.remove(hash);
+        let Some((from, going)) = self.parts.leaving.lock().get(hash).cloned() else { return };
+        if !crate::disk::same_folder(&from, folder).unwrap_or(true) {
+            return;
         }
+        // Going at this moment, they are waited for: only by the torrent whose they are.
+        let _held = going.lock();
+        take_off(&self.parts.leaving, hash, &going);
+    }
+}
+
+/// The torrents whose small files are to go, with the folder. The lock of each is held while they go; the one around all
+/// of them never while a drive is asked.
+pub(super) type Leaving = Mutex<HashMap<String, (PathBuf, Arc<Mutex<()>>)>>;
+
+fn take_off(leaving: &Leaving, hash: &str, going: &Arc<Mutex<()>>) {
+    let mut leaving = leaving.lock();
+    // It may have been back and gone again.
+    if leaving.get(hash).is_some_and(|(_, now)| Arc::ptr_eq(now, going)) {
+        leaving.remove(hash);
     }
 }
 
 /// The small files of a torrent that left the list go, unless it is back (`Shared::parts_come`, which
 /// waits for this).
-pub(super) fn sweep_leaving(leaving: &Mutex<HashMap<String, PathBuf>>, hash: &str) {
-    let mut leaving = leaving.lock();
-    if let Some(folder) = leaving.remove(hash) {
+pub(super) fn sweep_leaving(leaving: &Leaving, hash: &str) {
+    let Some((folder, going)) = leaving.lock().get(hash).cloned() else { return };
+    let _held = going.lock();
+    // Noted until they are gone: `parts_come` waits for the end then.
+    let is_still = leaving.lock().get(hash).is_some_and(|(_, now)| Arc::ptr_eq(now, &going));
+    if is_still {
         sweep(&folder, hash, |_| false);
+        take_off(leaving, hash, &going);
     }
 }

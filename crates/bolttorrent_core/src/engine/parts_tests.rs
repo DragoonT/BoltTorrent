@@ -598,7 +598,7 @@ async fn a_torrent_that_is_back_at_once_keeps_its_parts() {
     let mut case = Case::new(|w| leftover(w, LEFT)).await;
     case.turn_on(&case.folder).await;
     let (sh, hash) = (case.sh().clone(), case.w.hash.clone());
-    let leaves = || drop(sh.parts.leaving.lock().insert(hash.clone(), case.folder.clone()));
+    let leaves = || drop(sh.parts.leaving.lock().insert(hash.clone(), (case.folder.clone(), Arc::default())));
     leaves();
     sh.parts_come(&hash, &case.folder.join("..").join("Parts"));
     sweep_leaving(&sh.parts.leaving, &hash);
@@ -609,6 +609,24 @@ async fn a_torrent_that_is_back_at_once_keeps_its_parts() {
     sweep_leaving(&sh.parts.leaving, &hash);
     assert!(!case.folder.join(&hash).exists() && sh.parts.leaving.lock().is_empty());
     drop(sh);
+    case.w.close().await;
+}
+
+/// The small files of one torrent go from a drive that takes its time: another one that comes does not wait for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_leaves_holds_up_no_other() {
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
+    let (slow, hash) = (Arc::new(Mutex::new(())), case.w.hash.clone());
+    case.sh().parts.leaving.lock().insert("f".repeat(40), (case.folder.clone(), slow.clone()));
+    let is_going = slow.lock();
+    let (sh, folder) = (case.sh().clone(), case.folder.clone());
+    let came = tokio::task::spawn_blocking(move || {
+        sh.parts_come(&hash, &folder);
+        sh.parts.leaving.lock().insert(hash.clone(), (folder, Arc::default()));
+        sweep_leaving(&sh.parts.leaving, &hash);
+    });
+    tokio::time::timeout(Duration::from_secs(20), came).await.expect("it waited").unwrap();
+    drop(is_going);
     case.w.close().await;
 }
 
