@@ -9,79 +9,152 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
-## Next
+## 2.9.2 — 2026-12-28
 
+![BoltTorrent 2.9.2: a limit is a limit](docs/media/releases/2.9.2/cover.png)
+
+**A limit is a limit.** [What is new, in films](docs/releases/2.9.2.md)
+
+### Speed limits
+
+- BoltTorrent takes in no more than the download limit, whatever the peers do. Until now the limit held back only new requests, and what had
+  been asked for before came as fast as the peers could send it: many times the limit for seconds. A limit you set or lower during a download
+  holds within a few seconds, for web seeds too. If a limit felt right before, it may feel slower now: raise it.
+- With a speed limit, a download or an upload that starts or goes on after a rest no longer takes twice the limit in its first second.
+
+### Your files
+
+- Checking a stopped download no longer changes its files. Until now a check gave each unfinished file the length from the torrent, also when
+  the download had never been started, and an unrelated longer file of the same name lost its end. Files get their length when you start the download.
+- If a longer file with nothing of the torrent in it lies in the place of a download's file, the download does not start over it. BoltTorrent leaves the
+  file as it is, names it in the events and waits: move it away and check again, or choose **Download the rest here** to write over it.
 - Removing a download that never finished offers to delete its files as well: when all of them came through BoltTorrent and go
   to the Recycle Bin, **Delete the files too** is ticked already. Take the tick off and they stay. The setting **Where deleted
   files go** now says that it is about that tick.
 - Unticked files that are still on the disk can be deleted with a button over the list on the **Files** tab, **Delete unticked**.
   Until now that was only in the menu of a right click.
-- Classic: with the details beside the list, the **Files** tab shows the names of the files. What is left, the
-  priority and the play button give way to them there. The priority and **Play** are in the menu of a right click.
-- The add dialog has two more options, for one torrent or several: **Download in sequential order** and **Download first and last
-  pieces first**. In Settings → Downloads you can turn them on for every new download, also for those from links, watch folders, RSS
-  and the Web UI. Both are off unless you want them: a download in order can be slower and helps the other peers less.
-- In the DHT, BoltTorrent no longer shows which program it is. Until now its number there began with the engine's letters, in
-  anonymous mode too.
+- If another program holds a file for a moment, or a network share does not answer in time, a download goes on by itself. It tries that file again for
+  about a minute. If that does not help, it stops with the error as before and is started again every 5 minutes, without a new message each time.
+- On Linux and the Mac, a download whose drive is not mounted no longer makes its folder on the system disk and goes on there. BoltTorrent remembers
+  the drive each download is on, and without it a download that has no files yet says **Is its drive connected?**, as one with files does. Connect the drive and resume it.
+- **Check every download again when it completes** reads the files a second time only when something of them was downloaded. A torrent whose
+  files are all there already is read once.
+- With **Check every download again when it completes** on, the program for finished downloads, the notification and the e-mail wait until
+  that check is over. If it finds damage, the download goes on, and they come when it is really complete.
+- When you change the category of a torrent in automatic mode while its files are being moved, they go on to the folder of the new category
+  as soon as that move is over. Until now they stayed in the folder of the old one.
+- On Windows, a file that BoltTorrent moves to another folder on the same drive gets the rights of the new folder, as a copied file would: from a private folder for
+  unfinished downloads into a shared one everybody there may read it, and the other way round no longer. Until now it kept those of the old folder. A
+  file with rights of its own, or with a second name (a hard link), stays as it is, and so do files on a network share.
+- On Windows and on a Mac, renaming a folder of a torrent so that only capital and small letters change renames it on the disk too. Until now
+  only the list had the new name.
+- Spaces at the beginning and the end of a new file or folder name are left out, in the window and in the Web API. Names that a torrent has
+  itself stay as they are.
+- A torrent made from files that something still writes to, such as a recording that goes on, is refused: BoltTorrent names the file that
+  changed and writes no .torrent. Until now it said the torrent was ready, though nobody could ever have downloaded it whole. The
+  same goes for torrents made through the Web API.
 - On a Mac, a folder on another computer or a NAS works also when that share does not know the Mac's own order to put a
   file safely on the disk. Moving finished files there or downloading a file by its link could fail, and the progress of a
   torrent there could be forgotten.
 - On a Mac, finished files can be moved to another drive or share that cannot itself promise not to write over a file, such as
   exFAT, FAT32 or a folder of another computer. Until now the copy was made and then the move failed at its last step.
+- "Seed at once, check each piece on its first upload" (Settings → Advanced) has a second switch under it, off by default: **Check only a few pieces of each torrent**.
+  When these are right, the rest are sent without being read whole first. With big pieces on hard disks and slow peers it saves most of the reading. The price: a piece damaged
+  where nobody can see it may be sent, and the other side throws it away. A file whose size or time changed is checked again. The statistics show what was read for this check
+  in a line of its own, no longer as "Read in vain".
+- If `seeds.json` or another file of BoltTorrent's data folder is a symbolic link, saving writes the file it leads to, and the link stays. Until
+  now the first save put an ordinary file in the place of the link, and the real one stayed old.
+
+### Links and adding
+
 - A slow disk no longer keeps you in the add dialog. If it has not answered in a quarter of a second, the dialog closes and the torrent stands in the
   list as "Adding…", with what it waits for. This also holds for several torrents at once and for the small window of a link from the browser. If the
   torrent cannot be added after all, BoltTorrent says why, and **Retry** brings the dialog back with the files, names and options you had chosen.
 - If you quit while torrents are still being added, or while the files of a link are looked for, a notification says that they may be missing from the list.
+- The add dialog has two more options, for one torrent or several: **Download in sequential order** and **Download first and last
+  pieces first**. In Settings → Downloads you can turn them on for every new download, also for those from links, watch folders, RSS
+  and the Web UI. Both are off unless you want them: a download in order can be slower and helps the other peers less.
+- The folder menu in the add dialog also offers the folders your downloads are in already, the most used first. Until now, with a list
+  brought over from qBittorrent or another computer and no folders set for categories, **Change…** opened only the system's folder picker
+  until you had chosen a folder once.
+- A magnet link that arrives with `%3F` in place of its question mark, as some browsers and Linux desktops pass it on, is understood, also when all
+  of it is encoded that way.
+- A magnet link that has the hash of another network beside its own (`urn:sha1:`, `urn:ed2k:`) is added. It used to be refused.
+- A link to a site or an indexer such as Jackett that leads on to a magnet link is added as that magnet link, with the folder, the category and
+  everything else you chose for it. This goes for the add dialog, RSS, the search and the Web UI. Until now such links were refused.
+- With **Add these trackers to new downloads** on, BoltTorrent also asks those trackers for the files of a magnet link that names no tracker.
+  Until now it turned to them only once the files were known, and without the DHT that was never. A link with its own trackers is still
+  asked of them alone, because its torrent may be private. A torrent from a link without trackers no longer has an empty line among them.
+- A search result or an RSS item with a very long download link, as Prowlarr and Jackett give them, is downloaded. Until now a link of more than 2048
+  characters was refused as no web address. One that is still too long says so.
+- **Pause after adding** set to **File list received** holds a .torrent file too, from every way of adding it, as qBittorrent does now. Until now
+  only magnet links were paused, and a .torrent began to download at once.
+- Watch folders: a .torrent that arrives slowly, from a share, a sync program or a browser, is added once it is whole. Until now half
+  of it was taken for a broken file, and on Linux and the Mac the torrent was lost. A file that does not read is renamed to `.error` only
+  when it has not changed for a minute, and an empty one is left alone.
+- At its first start BoltTorrent downloads into the **Downloads** folder that the system names: on the other drive if you have moved it there
+  in Windows, and under its own name on Linux. Where you have used BoltTorrent before, your folder stays as it is. The windows for saving a file open there too.
+
+### The window
+
+- **Open folder** says so when the folder is not there any more, or when a download has not made it yet, and opens the nearest one above it. Until now
+  that one opened without a word.
+- **Open folder** of a torrent that is a single file opens its folder with the file selected, in the list, the details, the tray and the notification.
+- Windows: folders open in the file manager you have set for them, such as Directory Opus or Total Commander. Until now it was always Explorer.
+- While the window is locked, **Quit** in the tray, in the menus and by the keys asks for the password whatever **Ask before quitting** says. The right
+  password quits at once; **Don't quit** keeps BoltTorrent running. Signing out, updates and the installer never wait for it. On a Mac, **Quit** in the Dock's
+  menu does not ask yet.
+- Classic: with the details beside the list, the **Files** tab shows the names of the files. What is left, the
+  priority and the play button give way to them there. The priority and **Play** are in the menu of a right click.
+- Sorted by the date completed, by the time left, by category or by any other column, torrents that have nothing in it stand last in both directions.
+- Names are sorted by the alphabet in every list: "ё" stands beside "е" and "č" beside "c", no longer after the last letter. The files of a torrent follow the same order.
+- Peers sorted by address go by the numbers in it: 10.0.0.2 comes before 10.0.0.10.
+- On a small or strongly scaled screen the window fits: its smallest size is no longer more than the screen has room for, and a window left bigger than its screen opens at the screen's size.
+- On Windows, **Start with Windows** goes on working after BoltTorrent was moved to another folder, as a portable copy may be: at its next start it puts its new
+  place into the entry. Until now the setting stayed on and Windows started nothing. An entry for another copy that is still there, or one you
+  switched off in Task Manager, stays as it is.
+
+### Network
+
 - BoltTorrent tells trackers and other peers its own name: `BoltTorrent/` and its version, and a peer id that begins with `-Bo`.
   Until now it said `rqbit 9.1.0`, the name of the engine it is built on. If a private tracker had allowed that name, ask it to allow
   the new one. `peer_id_prefix` in config.toml changes the peer id, now for downloads as well as for seeding through a VPN.
-- The server starts also when the folder of the alternative Web UI is gone or its drive is not connected. Until now it ended with
-  "Folder not found" and nothing was seeded. The log says that the page is missing, the setting stays, and the page is back with the folder.
-- A link sent through the Web UI, from Sonarr or a browser extension that could not be added after all is no longer lost in silence: the
-  journal has a line with its name and the reason, a notification comes, and the built-in page says it. For other programs the last ten are
-  in `bolt_failed_links` of `sync/maindata`.
-- The watched folders can be set over the Web API: `scan_dirs` of `app/setPreferences` is saved now, in qBittorrent's terms (`0` the folder itself,
-  `1` the usual download folder, or a full path). Until now it was answered with 200 and forgotten. What a folder has besides, such as its
-  category, stays. `app/preferences` shows all the folders that are watched, not only those with options of their own.
-- In the Web API, `uploaded_session` and `downloaded_session` of a torrent are what it moved since BoltTorrent started. Until now they
-  repeated the totals of all time, also right after a start. The same goes for both `…_session` fields of `torrents/properties`.
+- In the DHT, BoltTorrent no longer shows which program it is. Until now its number there began with the engine's letters, in
+  anonymous mode too.
 - Whether others can connect to you is told by peers from the internet now. Until now any connection counted, also one from the
   same computer or the home network, and a closed port on the router went unnoticed. This goes for **Incoming connections** in Settings → Network,
   for the hint at a download that stands, and for `connection_status` of the Web API. Behind a VPN, a proxy or in a container peers of the internet
   can look like local ones, so there all peers count as before.
-- The Web UI works behind reverse proxies and in portals that change or hide `Origin` and `Referer`: when the browser itself says that the request
-  comes from the Web UI's own page (`Sec-Fetch-Site`), that decides, as in qBittorrent. Requests from other sites are refused as before. Browser
-  extensions that were given access to the address are let in too, and need a sign-in like any other client.
-- `torrents/removeTrackers` of the Web API, and with it the built-in page, removes a tracker with `|` in its address too, sent as it is or
-  percent-encoded. Until now the answer was "All urls were not found".
-- A .torrent whose file name has `; name=` in it can be uploaded over the Web API. Until now it was refused with "Missing required parameter".
-- `rss/renameRule` of the Web API with the name the rule has already answers 200 and changes nothing, instead of "A rule with this name already exists".
-- Watch folders: a .torrent that arrives slowly, from a share, a sync program or a browser, is added once it is whole. Until now half
-  of it was taken for a broken file, and on Linux and the Mac the torrent was lost. A file that does not read is renamed to `.error` only
-  when it has not changed for a minute, and an empty one is left alone.
-- A torrent made from files that something still writes to, such as a recording that goes on, is refused: BoltTorrent names the file that
-  changed and writes no .torrent. Until now it said the torrent was ready, though nobody could ever have downloaded it whole. The
-  same goes for torrents made through the Web API.
-- With **Add these trackers to new downloads** on, BoltTorrent also asks those trackers for the files of a magnet link that names no tracker.
-  Until now it turned to them only once the files were known, and without the DHT that was never. A link with its own trackers is still
-  asked of them alone, because its torrent may be private. A torrent from a link without trackers no longer has an empty line among them.
-- A link to a site or an indexer such as Jackett that leads on to a magnet link is added as that magnet link, with the folder, the category and
-  everything else you chose for it. This goes for the add dialog, RSS, the search and the Web UI. Until now such links were refused.
-- A magnet link that has the hash of another network beside its own (`urn:sha1:`, `urn:ed2k:`) is added. It used to be refused.
-- A magnet link that arrives with `%3F` in place of its question mark, as some browsers and Linux desktops pass it on, is understood, also when all
-  of it is encoded that way.
-- At its first start BoltTorrent downloads into the **Downloads** folder that the system names: on the other drive if you have moved it there
-  in Windows, and under its own name on Linux. Where you have used BoltTorrent before, your folder stays as it is. The windows for saving a file open there too.
-- Checking a stopped download no longer changes its files. Until now a check gave each unfinished file the length from the torrent, also when
-  the download had never been started, and an unrelated longer file of the same name lost its end. Files get their length when you start the download.
-- If a longer file with nothing of the torrent in it lies in the place of a download's file, the download does not start over it. BoltTorrent leaves the
-  file as it is, names it in the events and waits: move it away and check again, or choose **Download the rest here** to write over it.
-- If another program holds a file for a moment, or a network share does not answer in time, a download goes on by itself. It tries that file again for
-  about a minute. If that does not help, it stops with the error as before and is started again every 5 minutes, without a new message each time.
-- On Linux and the Mac, a download whose drive is not mounted no longer makes its folder on the system disk and goes on there. BoltTorrent remembers
-  the drive each download is on, and without it a download that has no files yet says **Is its drive connected?**, as one with files does. Connect the drive and resume it.
-- If `seeds.json` or another file of BoltTorrent's data folder is a symbolic link, saving writes the file it leads to, and the link stays. Until
-  now the first save put an ordinary file in the place of the link, and the real one stayed old.
+- **Announce now** says so when a tracker allows it only later: its line in the Trackers tab reads **Waits, the tracker allows it in 8 min**, and BoltTorrent
+  asks it then by itself. If all trackers of the torrent hold back, a short message says it right after the press. In the Web API `next_announce` and
+  `min_announce` are the true times now.
+- Peers can no longer be added by hand to a private torrent: its peers come from its trackers only, and a tracker may ban an account for others.
+  **Add peers…** is grey there, and its hint says why. `torrents/addPeers` of the Web API refuses such a torrent, goes on with the others, and answers as qBittorrent
+  does: how many peers each torrent took.
+- The name of a peer's client is one line of plain text of up to 64 characters, whatever the peer sends. Line breaks and characters that turn the
+  direction of the text used to spoil its row.
+- **Find peers without a tracker** in Settings → Network turned off the DHT only, though it named PEX too: peers went on telling BoltTorrent of
+  other peers. There are two switches now, **DHT** and **Peer exchange (PEX)**, and off means that nothing is told and nothing taken, in I2P too. If you had
+  the old switch off, both are off after the update. The Web UI has both, and `pex` of the Web API is read and set.
+- A web seed with a few damaged pieces gives all the others without a pause. A piece whose hash does not match is left for later and
+  asked for less and less often. Until now BoltTorrent asked for the same one again and again and rested after each try, up to five
+  minutes. A web seed that sends nothing but damaged pieces is still left alone for a while.
+- Opening the port works with more routers: those that dial in themselves (PPPoE) and offer the service `WANPPPConnection`, and those that offer
+  version 2 of `WANIPConnection` only. When a router has two connections, the port is opened on the one that is connected.
+- In the router's list of forwarded ports BoltTorrent's entry is called **BoltTorrent**, with the protocol and the port. It used to be "rust UPnP".
+- Downloads start on a Linux system where IPv6 is switched off in the kernel, as on some NAS boxes and in some containers. Until now
+  BoltTorrent said "Could not find a free TCP and UDP port" again and again, and nothing was downloaded or seeded. When the system does
+  not let it listen on any port for another reason, the message tells that reason.
+- Downloads tied to one network adapter take incoming peers over IPv6 too, at the same port, when the adapter has an IPv6 address. Until now
+  only IPv4 was listened on there, and behind some providers IPv6 is the only way in. Air listens as before.
+- With a SOCKS5 proxy, downloads tied to an adapter without IPv6 no longer skip IPv6 peers: the proxy makes the connection, and it may well have IPv6.
+- A SOCKS5 proxy that is given by its name is looked up in DNS once in five minutes, not again for every peer. When it does not answer, its
+  other addresses are tried and the name is looked up anew; a DNS server that is silent for a moment no longer stops new connections.
+- In anonymous mode HTTP trackers get an ordinary `User-Agent`, `curl/7.81.0`, the one libtorrent sends in that mode. Until now they got none, and
+  some trackers refuse such a request. Peers, web seeds and other sites are still told no name.
+
+### RSS
+
 - An RSS feed that could not be reached, for example because the computer had just started and the network or the VPN was not up yet, is tried
   again after 1, 2, 5 and 10 minutes, not only after its whole interval. When the connection for downloads or for seeding comes up, such feeds
   are checked at once. A feed that its site does not have (404) still waits its interval.
@@ -95,78 +168,29 @@ items into the signed update file. -->
 - **Each episode once** in an RSS rule means more now: it counts whole seasons too. If the rule took `S01E01`, it no longer downloads `S01`, the whole
   season, beside it, and once it took the season, it skips its episodes. Until now it took both. If you want the season as well, make
   a rule for it without this tick. Titles that name neither a season nor an episode are taken as before.
-- **Check every download again when it completes** reads the files a second time only when something of them was downloaded. A torrent whose
-  files are all there already is read once.
-- With **Check every download again when it completes** on, the program for finished downloads, the notification and the e-mail wait until
-  that check is over. If it finds damage, the download goes on, and they come when it is really complete.
-- When you change the category of a torrent in automatic mode while its files are being moved, they go on to the folder of the new category
-  as soon as that move is over. Until now they stayed in the folder of the old one.
-- **Pause after adding** set to **File list received** holds a .torrent file too, from every way of adding it, as qBittorrent does now. Until now
-  only magnet links were paused, and a .torrent began to download at once.
-- On Windows and on a Mac, renaming a folder of a torrent so that only capital and small letters change renames it on the disk too. Until now
-  only the list had the new name.
-- Spaces at the beginning and the end of a new file or folder name are left out, in the window and in the Web API. Names that a torrent has
-  itself stay as they are.
-- On Windows, **Start with Windows** goes on working after BoltTorrent was moved to another folder, as a portable copy may be: at its next start it puts its new
-  place into the entry. Until now the setting stayed on and Windows started nothing. An entry for another copy that is still there, or one you
-  switched off in Task Manager, stays as it is.
+
+### Web UI and Web API
+
 - The sign-in page of the Web UI has a box, **Stay signed in**. With it you are still signed in after the browser was closed, for as long as the session timeout
   in the settings says, counted from your last visit. Without it the sign-in ends with the browser, as before. After a restart of BoltTorrent
   you sign in again either way.
-- On Windows, a file that BoltTorrent moves to another folder on the same drive gets the rights of the new folder, as a copied file would: from a private folder for
-  unfinished downloads into a shared one everybody there may read it, and the other way round no longer. Until now it kept those of the old folder. A
-  file with rights of its own, or with a second name (a hard link), stays as it is, and so do files on a network share.
-- Downloads start on a Linux system where IPv6 is switched off in the kernel, as on some NAS boxes and in some containers. Until now
-  BoltTorrent said "Could not find a free TCP and UDP port" again and again, and nothing was downloaded or seeded. When the system does
-  not let it listen on any port for another reason, the message tells that reason.
-- A SOCKS5 proxy that is given by its name is looked up in DNS once in five minutes, not again for every peer. When it does not answer, its
-  other addresses are tried and the name is looked up anew; a DNS server that is silent for a moment no longer stops new connections.
-- In anonymous mode HTTP trackers get an ordinary `User-Agent`, `curl/7.81.0`, the one libtorrent sends in that mode. Until now they got none, and
-  some trackers refuse such a request. Peers, web seeds and other sites are still told no name.
-- Downloads tied to one network adapter take incoming peers over IPv6 too, at the same port, when the adapter has an IPv6 address. Until now
-  only IPv4 was listened on there, and behind some providers IPv6 is the only way in. Air listens as before.
-- With a SOCKS5 proxy, downloads tied to an adapter without IPv6 no longer skip IPv6 peers: the proxy makes the connection, and it may well have IPv6.
-- **Find peers without a tracker** in Settings → Network turned off the DHT only, though it named PEX too: peers went on telling BoltTorrent of
-  other peers. There are two switches now, **DHT** and **Peer exchange (PEX)**, and off means that nothing is told and nothing taken, in I2P too. If you had
-  the old switch off, both are off after the update. The Web UI has both, and `pex` of the Web API is read and set.
-- A web seed with a few damaged pieces gives all the others without a pause. A piece whose hash does not match is left for later and
-  asked for less and less often. Until now BoltTorrent asked for the same one again and again and rested after each try, up to five
-  minutes. A web seed that sends nothing but damaged pieces is still left alone for a while.
-- Opening the port works with more routers: those that dial in themselves (PPPoE) and offer the service `WANPPPConnection`, and those that offer
-  version 2 of `WANIPConnection` only. When a router has two connections, the port is opened on the one that is connected.
-- In the router's list of forwarded ports BoltTorrent's entry is called **BoltTorrent**, with the protocol and the port. It used to be "rust UPnP".
-- Peers can no longer be added by hand to a private torrent: its peers come from its trackers only, and a tracker may ban an account for others.
-  **Add peers…** is grey there, and its hint says why. `torrents/addPeers` of the Web API refuses such a torrent, goes on with the others, and answers as qBittorrent
-  does: how many peers each torrent took.
-- The name of a peer's client is one line of plain text of up to 64 characters, whatever the peer sends. Line breaks and characters that turn the
-  direction of the text used to spoil its row.
-- **Announce now** says so when a tracker allows it only later: its line in the Trackers tab reads **Waits, the tracker allows it in 8 min**, and BoltTorrent
-  asks it then by itself. If all trackers of the torrent hold back, a short message says it right after the press. In the Web API `next_announce` and
-  `min_announce` are the true times now.
-- The folder menu in the add dialog also offers the folders your downloads are in already, the most used first. Until now, with a list
-  brought over from qBittorrent or another computer and no folders set for categories, **Change…** opened only the system's folder picker
-  until you had chosen a folder once.
-- While the window is locked, **Quit** in the tray, in the menus and by the keys asks for the password whatever **Ask before quitting** says. The right
-  password quits at once; **Don't quit** keeps BoltTorrent running. Signing out, updates and the installer never wait for it. On a Mac, **Quit** in the Dock's
-  menu does not ask yet.
-- A search result or an RSS item with a very long download link, as Prowlarr and Jackett give them, is downloaded. Until now a link of more than 2048
-  characters was refused as no web address. One that is still too long says so.
-- **Open folder** says so when the folder is not there any more, or when a download has not made it yet, and opens the nearest one above it. Until now
-  that one opened without a word.
-- **Open folder** of a torrent that is a single file opens its folder with the file selected, in the list, the details, the tray and the notification.
-- Windows: folders open in the file manager you have set for them, such as Directory Opus or Total Commander. Until now it was always Explorer.
-- Sorted by the date completed, by the time left, by category or by any other column, torrents that have nothing in it stand last in both directions.
-- Peers sorted by address go by the numbers in it: 10.0.0.2 comes before 10.0.0.10.
-- Names are sorted by the alphabet in every list: "ё" stands beside "е" and "č" beside "c", no longer after the last letter. The files of a torrent follow the same order.
-- On a small or strongly scaled screen the window fits: its smallest size is no longer more than the screen has room for, and a window left bigger than its screen opens at the screen's size.
-- BoltTorrent takes in no more than the download limit, whatever the peers do. Until now the limit held back only new requests, and what had
-  been asked for before came as fast as the peers could send it: many times the limit for seconds. A limit you set or lower during a download
-  holds within a few seconds, for web seeds too. If a limit felt right before, it may feel slower now: raise it.
-- With a speed limit, a download or an upload that starts or goes on after a rest no longer takes twice the limit in its first second.
-- "Seed at once, check each piece on its first upload" (Settings → Advanced) has a second switch under it, off by default: **Check only a few pieces of each torrent**.
-  When these are right, the rest are sent without being read whole first. With big pieces on hard disks and slow peers it saves most of the reading. The price: a piece damaged
-  where nobody can see it may be sent, and the other side throws it away. A file whose size or time changed is checked again. The statistics show what was read for this check
-  in a line of its own, no longer as "Read in vain".
+- The Web UI works behind reverse proxies and in portals that change or hide `Origin` and `Referer`: when the browser itself says that the request
+  comes from the Web UI's own page (`Sec-Fetch-Site`), that decides, as in qBittorrent. Requests from other sites are refused as before. Browser
+  extensions that were given access to the address are let in too, and need a sign-in like any other client.
+- The server starts also when the folder of the alternative Web UI is gone or its drive is not connected. Until now it ended with
+  "Folder not found" and nothing was seeded. The log says that the page is missing, the setting stays, and the page is back with the folder.
+- A link sent through the Web UI, from Sonarr or a browser extension that could not be added after all is no longer lost in silence: the
+  journal has a line with its name and the reason, a notification comes, and the built-in page says it. For other programs the last ten are
+  in `bolt_failed_links` of `sync/maindata`.
+- The watched folders can be set over the Web API: `scan_dirs` of `app/setPreferences` is saved now, in qBittorrent's terms (`0` the folder itself,
+  `1` the usual download folder, or a full path). Until now it was answered with 200 and forgotten. What a folder has besides, such as its
+  category, stays. `app/preferences` shows all the folders that are watched, not only those with options of their own.
+- In the Web API, `uploaded_session` and `downloaded_session` of a torrent are what it moved since BoltTorrent started. Until now they
+  repeated the totals of all time, also right after a start. The same goes for both `…_session` fields of `torrents/properties`.
+- `torrents/removeTrackers` of the Web API, and with it the built-in page, removes a tracker with `|` in its address too, sent as it is or
+  percent-encoded. Until now the answer was "All urls were not found".
+- A .torrent whose file name has `; name=` in it can be uploaded over the Web API. Until now it was refused with "Missing required parameter".
+- `rss/renameRule` of the Web API with the name the rule has already answers 200 and changes nothing, instead of "A rule with this name already exists".
 
 ## 2.9.1 — 2026-12-27
 
