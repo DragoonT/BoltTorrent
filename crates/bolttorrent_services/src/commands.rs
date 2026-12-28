@@ -125,7 +125,20 @@ impl Services {
 
     /// `add` for the window: what the link gives is downloaded, a torrent or a file.
     pub async fn add_any(&self, req: AddRequest) -> Result<String> {
-        self.told_rss(&req.source.clone(), self.state.engine.add_any(req)).await
+        let engine = &self.state.engine;
+        if req.kind == Kind::Intake
+            && let Source::File(path) = &req.source
+            && path.is_absolute()
+            && engine.snapshot().settings.adding.delete_manual_torrent
+            && let Some(file) = crate::watch::ManualFile::prepare(path, engine.data_dir())
+        {
+            let (hash, added) = engine.add_request_with_status(req).await?;
+            if added {
+                file.delete();
+            }
+            return Ok(hash);
+        }
+        self.told_rss(&req.source.clone(), engine.add_any(req)).await
     }
 
     pub async fn add(&self, req: AddRequest) -> Result<String> {

@@ -43,6 +43,8 @@ torrent's name and size, the download folder, one line with the other options, a
   pointer. The main window stays where it is: in the tray, minimized, behind the browser or on another monitor
 - The add dialog can be switched off (Settings → Downloads): then a torrent is added at once with your settings, no
   window comes up, and a notification says that it was added
+- Settings → Downloads → When adding → **Delete the original .torrent** permanently deletes a file you open or drop
+  only after a new download is saved, even when added paused. Off by default. Watch folders have their own setting.
 - `.torrent` files and magnet links open in BoltTorrent, if you want
 - Magnet links with `so=`, `ws=` and `x.pe=`; BitTorrent v2 and hybrid torrents (BEP 52)
 
