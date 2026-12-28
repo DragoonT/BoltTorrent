@@ -105,10 +105,13 @@ impl Reading {
             place[*i] = n;
             files[*i].mates.iter().for_each(|m| place[*m] = n);
         }
-        // Videos without a number may be a series all the same: that is a question. One of them alone is a film.
+        // Videos without a number may be a series all the same: that is a question. One of them alone is a film, and
+        // a few beside more tracks are the clips of an album.
         let none = |at: &usize| base.get(*at).is_some_and(|l| l.why == Some(Why::NoNumber));
-        let endings: BTreeSet<String> = main.iter().map(|at| files[*at].ending().to_lowercase()).collect();
-        let no_episodes = main.iter().all(none) && (main.len() < 2 || endings.iter().all(|e| is_sound(e)));
+        let mut endings: BTreeMap<String, usize> = BTreeMap::new();
+        main.iter().for_each(|at| *endings.entry(files[*at].ending().to_lowercase()).or_default() += 1);
+        let tracks: usize = endings.iter().filter(|(ending, _)| is_sound(ending)).map(|(_, n)| n).sum();
+        let no_episodes = main.iter().all(none) && (main.len() < 2 || tracks * 2 > main.len());
         let (name, suffix) = (name.to_owned(), suffix.to_owned());
         Self { files, main, extra, no_episodes, place, name, suffix, reader }
     }

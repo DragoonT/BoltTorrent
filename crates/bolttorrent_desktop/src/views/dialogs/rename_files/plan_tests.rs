@@ -273,6 +273,8 @@ fn where_there_are_no_episodes_it_is_said_once() {
         &["IMG_0001.jpg", "IMG_0002.jpg"],
         &["CD1/01 - Intro.mp3", "CD1/02 - Song.mp3", "CD2/01 - Live.mp3"],
         &["Film.2021.1080p.mkv", "Film.2021.1080p.srt"],
+        &["01 - Intro.flac", "02 - Song.flac", "03 - End.flac", "Bonus/Making of.mkv"],
+        &["01 - Intro.dts", "02 - Song.dts"],
         &album,
     ] {
         let r = reading(files);

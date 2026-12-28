@@ -108,7 +108,6 @@ static COUNTED: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Several episodes are meant by this word: "episode 5-10 best" is no 5 to 10.
 static SEVERAL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:episodes|сери[ий]|эпизоды|выпуски)"));
-static ANY_EPISODES: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}{EPISODES}{R}")));
 /// How many there are, and not which: «10 серий», "8 episodes".
 static COUNT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^\d+\s?(?:серий|серии|эпизоды|выпуски|episodes)$"));
 /// Marks of the quality that end a name by themselves.
@@ -158,7 +157,16 @@ pub(super) fn is_video(name: &str) -> bool {
     has_ending(name, VIDEO)
 }
 
-/// `with_video`: the torrent has a video. In one without, what sounds is the episodes.
+/// What music comes in. The others that sound are tracks of films: ".mka", ".ac3".
+pub(super) fn is_music(name: &str) -> bool {
+    has_ending(name, AUDIO) || has_ending(name, &["dts"])
+}
+
+pub(super) fn is_sound(name: &str) -> bool {
+    is_music(name) || has_ending(name, &["mka", "ac3", "eac3"])
+}
+
+/// `with_video`: the torrent is of its videos. In one that is not, what sounds may be the episodes.
 pub(super) fn kind(path: &[String], with_video: bool) -> Kind {
     let Some((name, folders)) = path.split_last() else { return Kind::Other };
     let sample = |s: &String| SAMPLE.is_match(s);
@@ -168,7 +176,7 @@ pub(super) fn kind(path: &[String], with_video: bool) -> Kind {
         && (sample(name) || folders.last().is_some_and(sample))
     {
         Kind::Sample
-    } else if has_ending(name, VIDEO) || !with_video && has_ending(name, AUDIO) {
+    } else if has_ending(name, VIDEO) || !with_video && is_sound(name) {
         Kind::Episode
     } else if has_ending(name, COMPANION) {
         Kind::Companion
@@ -287,7 +295,7 @@ pub(super) struct Read {
 }
 
 /// How plainly a name says that it is of a series.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Said {
     /// By a number at most.
     #[default]
@@ -760,24 +768,22 @@ pub(super) fn three_figures(folders: &mut [OfSeason]) {
     }
 }
 
-/// The sound files of one folder, in a torrent without a video: `reads` lose their numbers when most of the
-/// names say no season and no episode. They are tracks then, and "01 - Intro" is not the first episode.
+/// The files of one folder, in a torrent that is of no videos. "01 - Intro" is a track and not the first episode:
+/// only a name that says so itself is of one, whatever lies beside it and whatever its folder is called. A
+/// word is not enough where most of the names have none: a song may be called "Episode 3".
 pub(super) fn tracks(reads: &mut [&mut Read]) {
     let said = reads.iter().filter(|r| r.said != Said::Not).count();
-    if said * 2 >= reads.len() {
-        return;
+    let least = if said * 2 >= reads.len() { Said::InWords } else { Said::Exactly };
+    for read in reads.iter_mut().filter(|r| r.said < least) {
+        read.forget_number();
     }
-    for read in reads.iter_mut().filter(|r| r.said != Said::Exactly) {
-        (read.season, read.episode, read.unclear, read.bare) = (None, None, None, false);
-    }
-}
-
-/// The name of a folder or a torrent has a word for its episodes: «Выпуски 1-50».
-pub(super) fn says_episodes(name: &str) -> bool {
-    ANY_EPISODES.is_match(name)
 }
 
 impl Read {
+    pub(super) fn forget_number(&mut self) {
+        (self.season, self.episode, self.unclear, self.bare) = (None, None, None, false);
+    }
+
     /// The first and the last number that is its episode's, or may be.
     pub(super) fn numbers(&self) -> Option<(u32, u32)> {
         let found = self.episode.as_ref().map(|(first, last, _)| (*first, *last));
