@@ -638,6 +638,17 @@ fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
     let of_torrent = parts::season_in(name, false).map(|(n, at)| Season { n, span: Span::new(At::Torrent, at) });
     let mut reads: Vec<parts::Read> =
         files.iter().map(|f| parts::read(&f.name()[..f.ending], &words)).collect();
+    let season_over = |folders: &[String]| {
+        let folder = folders.iter().rev().find_map(|f| parts::season_of_folder(f));
+        folder.map(|(n, _)| n).or(of_torrent.map(|s| s.n))
+    };
+    for (file, read) in files.iter().zip(&mut reads).filter(|(_, read)| read.season_in_title) {
+        // «4 сезон/08. Сезон 5 на носу»: the folder says it, and in the name it is a title.
+        let said = read.season.as_ref().map(|(n, _)| *n);
+        if season_over(&file.path[..file.path.len() - 1]).is_some_and(|n| said != Some(n)) {
+            read.season = None;
+        }
+    }
     {
         let mut folders: HashMap<&[String], Vec<(&str, &mut parts::Read)>> = HashMap::new();
         for (file, read) in files.iter().zip(&mut reads) {
@@ -646,10 +657,14 @@ fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
                 folders.entry(folder).or_default().push((&file.name()[..file.ending], read));
             }
         }
-        for (folders, reads) in &mut folders {
-            let season = folders.iter().rev().find_map(|f| parts::season_of_folder(f)).map(|(n, _)| n);
-            parts::agree(reads, season.or(of_torrent.map(|s| s.n)));
-        }
+        let mut folders: Vec<parts::OfSeason> = folders
+            .into_iter()
+            .map(|(folders, mut reads)| {
+                parts::agree(&mut reads);
+                (season_over(folders), reads)
+            })
+            .collect();
+        parts::three_figures(&mut folders);
     }
     let begin = |f: &FileOf, read: &parts::Read| {
         let season = read.season.as_ref().map(|(_, at)| at.start);
