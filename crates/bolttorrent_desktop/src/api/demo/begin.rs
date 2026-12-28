@@ -156,6 +156,7 @@ impl State {
             refuse_late: Default::default(),
             #[cfg(test)]
             settings_file: Vec::new(),
+            i2p: i2p::begins(),
             qb_at: None,
             qb_imported: false,
             r: Rng::new(20261207),

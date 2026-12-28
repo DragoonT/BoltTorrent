@@ -5,6 +5,7 @@ use super::*;
 impl State {
     pub(super) fn peers(&mut self, h: &str) -> anyhow::Result<Vec<PeerDetail>> {
         let app = self.app.clone();
+        let i2p = self.i2p.state.connected;
         let dt = self.find(h)?;
         let files: Vec<String> = dt
             .files
@@ -108,6 +109,7 @@ impl State {
         i2p::add_peers(
             &mut out,
             seed,
+            i2p,
             t.kind == Kind::Intake && live > 0,
             t.total_bytes,
         );

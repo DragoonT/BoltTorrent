@@ -176,6 +176,8 @@ struct State {
     #[cfg(test)]
     settings_file: Vec<String>,
     opts: DemoOptions,
+    /// Each demo's own: tests run side by side.
+    i2p: I2pView,
     /// The import from qBittorrent: how far it is, and whether it is over.
     qb_at: Option<usize>,
     qb_imported: bool,
