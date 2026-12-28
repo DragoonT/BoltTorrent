@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use bolttorrent_core::{AddRequest, PartsIn, Source};
+use bolttorrent_core::{AddRequest, EventKind, PartsIn, SeedState, Source};
 use crate::common::{
     pack::{PIECE, Pack, Peer, seeding, started},
     *,
@@ -102,6 +102,64 @@ async fn a_finished_download_brings_its_parts_home() {
         assert_eq!(names(&dl.join("Pack")), ["a.bin", "c.bin"]);
         let peer = Peer::connect(&engine, &hash).await;
         assert!(peer.has(2) && peer.has(5));
+        engine.shutdown().await;
+        source.stop().await;
+    }
+}
+
+/// The hidden folder is deleted while the program is off, and its saved pieces say that all is there. The shared ones
+/// are offered to nobody and sent to nobody, whatever says how a start trusts them; nothing stops, and they are
+/// downloaded again as soon as somebody has them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_deleted_while_the_program_was_off() {
+    init_logs();
+    for verify_on_upload in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let tracker = FakeTracker::start().await;
+        let pack = Pack::make(tmp.path(), &FILES, &tracker).await;
+        let source = pack.served(&tracker).await;
+        let cfg = test_config(tmp.path());
+        let engine = started(&cfg).await;
+        if verify_on_upload {
+            let mut behaviour = engine.snapshot().settings.behaviour.clone();
+            behaviour.verify_on_upload = true;
+            engine.set_behaviour(behaviour).await.unwrap();
+        }
+        let dl = tmp.path().join("dl");
+        let hash = engine.add_request(request(&pack, dl.clone())).await.unwrap();
+        seeding(&engine, &hash).await;
+        engine.shutdown().await;
+        source.stop().await;
+        std::fs::remove_dir_all(dl.join(HIDDEN)).unwrap();
+
+        let engine = started(&cfg).await;
+        seeding(&engine, &hash).await;
+        let mut peer = Peer::connect(&engine, &hash).await;
+        assert_eq!((0..10).filter(|p| peer.has(*p)).collect::<Vec<_>>(), [0, 1, 6, 7, 8, 9]);
+        for piece in [2, 5] {
+            // Asked for all the same: no answer, and above all no wrong one.
+            let said = tokio::time::timeout(std::time::Duration::from_secs(2), peer.ask(piece, 0, PIECE)).await;
+            assert!(!matches!(said, Ok(Some(_))), "{piece}");
+            peer = Peer::connect(&engine, &hash).await;
+        }
+        assert!(engine.snapshot().parts_gone.is_none());
+
+        let source = pack.served(&tracker).await;
+        wait_until("the shared pieces are here again", 90, || {
+            std::fs::metadata(part(&dl, &hash)).is_ok_and(|m| m.len() == ENDS)
+                && engine.files(&hash).unwrap()[1].have_bytes == ENDS
+        })
+        .await;
+        let mut peer = Peer::connect(&engine, &hash).await;
+        for piece in [2, 5] {
+            assert_eq!(peer.ask(piece, 0, PIECE).await.unwrap(), pack.piece(piece));
+        }
+        assert_eq!(row(&engine, &hash).state, SeedState::Seeding);
+        assert_eq!(engine.events().iter().filter(|e| e.kind == EventKind::TorrentError).count(), 0);
+        assert_eq!(names(&dl.join("Pack")), ["a.bin", "c.bin"]);
+        for name in ["a.bin", "c.bin"] {
+            assert_eq!(std::fs::read(dl.join("Pack").join(name)).unwrap(), pack.original(name));
+        }
         engine.shutdown().await;
         source.stop().await;
     }
