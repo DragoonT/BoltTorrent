@@ -485,7 +485,7 @@ pub(super) fn parts(path: &[String], stem: usize, read: &Read, show: &[String], 
     taken.sort_by_key(|t| t.start);
     let mut from = 0;
     let mut gaps = Vec::new();
-    for t in taken.iter().cloned().chain([stem..stem]) {
+    for t in taken.iter().cloned().chain(std::iter::once(stem..stem)) {
         if t.start > from {
             gaps.extend(trim(stem_text, from..t.start, dotted));
         }
