@@ -1,8 +1,15 @@
 //! The folders and drives of this computer.
 
-use super::{Call, DirLook, DiskRoom, Shown};
+use super::{Call, DirLook, DiskJob, DiskRoom, JobCounts, Shown};
 
 pub trait DisksApi: Send + Sync + 'static {
+    /// What the program does with the disk now and what waits for it, in the order to show it. Asked
+    /// for once a second while somebody looks at the list.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the window that shows them is still to come (issue #181)"))]
+    fn disk_jobs(&self) -> Call<Vec<DiskJob>>;
+    /// How many there are, for a place that shows no list.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the window that shows them is still to come (issue #181)"))]
+    fn disk_job_counts(&self) -> Call<JobCounts>;
     fn free_space(&self, path: &str) -> Call<Option<u64>>;
     /// The drive `path` is on: its size and what is left; None when it does not answer.
     fn disk_room(&self, path: &str) -> Call<Option<DiskRoom>>;

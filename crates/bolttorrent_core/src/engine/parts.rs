@@ -977,6 +977,7 @@ impl Shared {
                 Err(settled) => return Ok(settled),
             }
         };
+        let _working = self.works.begin(What::MoveParts, hash, None, None);
         let (sh, look) = (self.clone(), seed.clone());
         let looked = tokio::task::spawn_blocking(move || {
             if !is_beside(&aim.folder) && !aim.folder.is_dir() {

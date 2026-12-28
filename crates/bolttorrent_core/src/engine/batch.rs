@@ -323,6 +323,20 @@ impl Shared {
                 if !paused && seed.has_no_files() && matches!(which, Which::One(_)) {
                     batch.fail(&seed.info_hash, &anyhow!(super::load::NO_FILES));
                 }
+                // Without files it stands already: a pause of it by name says that it is not to go on by itself
+                // once some are chosen again (issue #178).
+                if paused
+                    && !matches!(which, Which::All(_))
+                    && seed.before_none.as_ref().is_some_and(|had| had.pause_reason.is_none())
+                {
+                    let before = seed.clone();
+                    if let Some(had) = &mut seed.before_none {
+                        had.pause_reason = Some(PauseReason::Manual);
+                    }
+                    batch.done.push(seed.info_hash.clone());
+                    was.note(before, seed);
+                    continue;
+                }
                 let failed = errored.contains(&seed.info_hash);
                 let Some(step) = pause_step(seed, &which, paused, failed, some_held) else {
                     continue;

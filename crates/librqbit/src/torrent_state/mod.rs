@@ -68,7 +68,7 @@ use self::paused::TorrentStatePaused;
 pub use self::stats::{
     CheckFiles, CheckPhase, CheckStats, CheckedFile, RestOfCheck, TorrentStats, TorrentStatsState,
 };
-pub use self::reserving::ReservedRoom;
+pub use self::reserving::{DiskWork, ReservedRoom};
 pub use self::streaming::FileStream;
 pub use self::upload_gate::UploadCheckFailure;
 
@@ -1105,6 +1105,17 @@ impl ManagedTorrent {
     /// nothing any more.
     pub fn is_reserving(&self) -> bool {
         self.shared.reserving.is_on()
+    }
+
+    /// BoltTorrent (issue #181): how far the room for its files is taken now, and how far the check that reads
+    /// them is. Asks for a few numbers, and copies nothing.
+    pub fn disk_work(&self) -> (Option<DiskWork>, Option<DiskWork>) {
+        let check = match &self.locked.read().state {
+            ManagedTorrentState::Initializing(i) => i.disk_work(),
+            ManagedTorrentState::Live(l) => l.rest_disk_work(),
+            _ => None,
+        };
+        (self.shared.reserving.work(), check)
     }
 
     /// Get stats.

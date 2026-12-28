@@ -111,7 +111,7 @@ later goes to the log.
 | `session` | waits for the paused session |
 | `low_disk` | has too little free space on its disk |
 | `partial_files` | has only part of its files in the folder chosen for it |
-| `no_files` | was added with no file chosen and does not start before some are |
+| `no_files` | has no file chosen, added so or with `torrents/filePrio` 0 for every file, and does not run before some are. One that ran before goes on by itself then |
 | `queue` | waits its turn in the queue |
 
 ### Fields of a file
@@ -246,6 +246,22 @@ whether that would show other people your usual address (`exposes`). A way has a
 | `bolt_dht` | the DHT's nodes, buckets, searches and traffic, for downloads (`intake`) and Air (`air`) apart |
 | `bolt_read_cache` | what the read cache saved. `read_to_check` is the bytes read to check pieces before their first upload; they are not in `wasted`, the bytes read in vain |
 | `bolt_failed_links` | the last ten links that `torrents/add` answered with `pending_count` and that could not be added after all, the newest first: `id` (it only grows), `time`, `name`, the `hash` of a magnet and the `reason`. They are also in the journal |
+
+`GET transfer/diskJobs` returns what the program does with the disk now and what waits for it: how many jobs are `running`, `queued` and
+`waiting`, how many of those need you (`needs_user`), and the `jobs`, running ones first. It changes nothing. A job has:
+
+| Field | Meaning |
+| --- | --- |
+| `id` | the same for as long as the job is there |
+| `kind` | `reserving`, `moving`, `moving_back` (a move that was cut off), `deleting` (a removed torrent), `deleting_files`, `deleting_originals` (left behind by a move), `checking`, `checking_files`, `checking_folder`, `renaming`, `moving_parts` or `creating` |
+| `state` | `running`, `queued` with its `place` in the line, or `waiting` |
+| `waits_for` | `drive`, `user`, `other_job` (of the same torrent), `list_opening` or `next_try`, with the seconds until then in `next_try` when they are known |
+| `hash`, `name`, `folder`, `to`, `file` | the torrent, where its files are, where they go and the file under way. A torrent that is not in the list any more (`listed` is false) has only its `hash` |
+| `files` | how many of the torrent's files it is about; null for all of them |
+| `done`, `total`, `unit` | how far it is, in `bytes` or `files`; `total` is 0 while that is not known |
+| `since`, `last_progress` | seconds since it began and since something of it was last done |
+| `at_once` | the system does this step in one piece and reports nothing meanwhile, so a long `last_progress` does not mean that it is stuck |
+| `note` | the reason in words, when there is one |
 
 Two calls are for the page itself. `GET transfer/speedHistory` returns the last half hour of the speed chart: `down` and `up`,
 oldest first, each number the average of `step` seconds in bytes a second. `GET app/windowLook` returns the themes and the

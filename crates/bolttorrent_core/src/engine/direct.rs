@@ -134,6 +134,11 @@ impl Directs {
         self.get(id).map(|d| d.added_unix)
     }
 
+    /// The file each has or gets, with its name in the list.
+    pub(super) fn files(&self) -> Vec<(PathBuf, String)> {
+        self.list.lock().iter().map(|d| (d.file(), d.shown_name().to_owned())).collect()
+    }
+
     pub(super) fn get(&self, id: &str) -> Option<Direct> {
         self.list.lock().iter().find(|d| d.id == id).cloned()
     }
@@ -589,14 +594,13 @@ impl Shared {
             let Some((at, d)) = gone else { continue };
             batch.done.push(id.clone());
             if delete_files {
+                let working = self.works.begin(What::DeleteLink, &id, Some(&d.name), None);
+                let pace = working.pace();
+                pace.goes(&d.folder, &d.folder);
                 let kept = tokio::task::spawn_blocking(move || {
                     let file = if d.finished_unix.is_some() { d.file() } else { d.part() };
                     let files: Vec<PathBuf> = [file].into_iter().filter(|f| f.is_file()).collect();
-                    match mode {
-                        _ if files.is_empty() => Vec::new(),
-                        crate::adding::RemoveMode::RecycleBin => crate::adding::recycle(&files, attended),
-                        crate::adding::RemoveMode::Delete => crate::adding::delete(&files),
-                    }
+                    pace.delete(&files, mode, attended)
                 });
                 if let Ok(Some(k)) = kept.await.map(|k| k.into_iter().next()) {
                     let text = format!("Removed from the list, but {} stays: {}", k.path.display(), k.why);

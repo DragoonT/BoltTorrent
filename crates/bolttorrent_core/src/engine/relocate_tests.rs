@@ -345,6 +345,8 @@ async fn a_pause_stops_the_check() {
     let gate = hold(&hash);
     let task = tokio::spawn(engine.use_folder(&hash, there.clone()));
     wait_checking(&engine, &hash).await;
+    let kinds = || engine.disk_jobs().iter().map(|j| j.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(), [crate::JobKind::CheckingFolder]);
     engine.pause_one(&hash, true).await.unwrap();
     gate.add_permits(1);
     let err = task.await.unwrap().unwrap_err();
@@ -355,6 +357,7 @@ async fn a_pause_stops_the_check() {
     assert!(!seed.folder_by_hand);
     assert!(engine.shared.moving.lock().is_empty());
     assert!(engine.shared.verifying.lock().is_empty());
+    assert_eq!(kinds(), []);
     GATES.lock().remove(&hash);
 }
 

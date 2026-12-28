@@ -27,6 +27,13 @@ pub(super) struct Pending {
     pub(super) files: super::moves::files::FileMoves,
 }
 
+impl Pending {
+    /// The checks on completion that are due.
+    pub(super) fn checks_after_moves(&self) -> Vec<String> {
+        self.rechecks.lock().clone()
+    }
+}
+
 /// What `plan_add` decided for one add.
 #[derive(Debug, Default)]
 pub(super) struct Plan {
@@ -66,7 +73,8 @@ impl Deletion {
     /// torrent's files and the folders they leave empty go; a folder the files were put
     /// straight into (no folder of their own) stays. Returns the files that stay, and how many
     /// there were. Waits for the disk, and for the user when Windows asks him.
-    fn run(self) -> (Vec<adding::Kept>, usize) {
+    fn run(self, pace: &Pace) -> (Vec<adding::Kept>, usize) {
+        pace.begin();
         let own = self.seed.owns_folder(self.meta.multi_file);
         let (mut files, mut dirs) = (Vec::new(), Vec::new());
         for (folder, meta) in places(&self.seed, &self.meta) {
@@ -85,10 +93,7 @@ impl Deletion {
             .collect();
         let of_deleted: Vec<PathBuf> = files.extract_if(.., |p| small.contains(p)).collect();
         adding::delete(&of_deleted);
-        let kept = match self.mode {
-            RemoveMode::Delete => adding::delete(&files),
-            RemoveMode::RecycleBin => adding::recycle(&files, self.attended),
-        };
+        let kept = pace.delete(&files, self.mode, self.attended);
         for dir in dirs {
             // Fails on a folder that still holds something: it stays.
             let _ = std::fs::remove_dir(dir);
@@ -105,6 +110,17 @@ fn every_piece(pieces: u32) -> Box<[u8]> {
         *last = 0xff << (8 - tail);
     }
     map.into_boxed_slice()
+}
+
+/// Files of a removed download on their way out (`Shared::deleting`).
+#[derive(Clone)]
+pub(super) struct Going {
+    pub(super) folder: PathBuf,
+    pub(super) meta: Arc<Metainfo>,
+    /// As the list showed it.
+    pub(super) name: String,
+    /// Of all its files, those it kept apart too.
+    pub(super) pace: Arc<Pace>,
 }
 
 /// The entry of `Shared::deleting` for the files a removed download kept apart.
@@ -233,7 +249,7 @@ fn auto_category(req: &AddRequest, meta: &Metainfo, settings: &EngineSettings) -
 
 /// The folder a download in automatic mode belongs in: its category's, else the download
 /// folder. None while neither is known.
-fn auto_folder(settings: &EngineSettings, category: Option<&str>) -> Option<PathBuf> {
+pub(super) fn auto_folder(settings: &EngineSettings, category: Option<&str>) -> Option<PathBuf> {
     match category {
         Some(c) => adding::category_folder(
             &settings.categories,
@@ -575,10 +591,17 @@ impl Shared {
     /// theirs.
     pub(super) fn reserve_deletion(&self, seed: &Seed, meta: &Arc<Metainfo>) {
         let mut deleting = self.deleting.lock();
-        deleting.insert(seed.info_hash.clone(), (seed.folder.clone(), meta.clone()));
+        let going = |folder: &Path, meta, pace| Going {
+            folder: folder.to_owned(),
+            meta,
+            name: seed.shown_name().to_owned(),
+            pace,
+        };
+        let pace: Arc<Pace> = Arc::default();
+        deleting.insert(seed.info_hash.clone(), going(&seed.folder, meta.clone(), pace.clone()));
         if let Some(split) = &seed.split {
             let apart = Arc::new(paths::only_files(meta, &split.files));
-            deleting.insert(apart_key(&seed.info_hash), (split.folder.clone(), apart));
+            deleting.insert(apart_key(&seed.info_hash), going(&split.folder, apart, pace));
         }
     }
 
@@ -589,7 +612,8 @@ impl Shared {
             return Ok(());
         };
         let seed = deletion.seed.clone();
-        let kept = tokio::task::spawn_blocking(move || deletion.run()).await;
+        let pace = self.deleting.lock().get(&seed.info_hash).map(|g| g.pace.clone()).unwrap_or_default();
+        let kept = tokio::task::spawn_blocking(move || deletion.run(&pace)).await;
         self.forget_deleted_names(&seed.info_hash);
         {
             let mut deleting = self.deleting.lock();

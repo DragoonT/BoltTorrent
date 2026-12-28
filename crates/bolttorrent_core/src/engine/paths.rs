@@ -230,6 +230,37 @@ impl Shared {
         Ok(None)
     }
 
+    /// See `Engine::brought_by`. By any name an unfinished file may have too; where the files of a
+    /// torrent are not known, everything in its folder counts as its.
+    pub(super) fn brought_by(&self, path: &Path) -> anyhow::Result<Option<String>> {
+        let key = path_key(path)?;
+        let key_of = |p: &Path| path_key(p).unwrap_or_else(|_| normalize_path_case(p.as_os_str()));
+        for (file, name) in self.directs.files() {
+            if key_of(&file).starts_with(&key) {
+                return Ok(Some(name));
+            }
+        }
+        let moving = self.moving.lock().clone();
+        let seeds: Vec<Seed> = self.store.lock().seeds.to_vec();
+        for seed in &seeds {
+            let split = seed.split.as_ref().map(|s| &s.folder);
+            let folders = std::iter::once(&seed.folder).chain(split).chain(moving.get(&seed.info_hash));
+            for folder in folders {
+                let root = key_of(folder);
+                if !key.starts_with(&root) && !root.starts_with(&key) {
+                    continue;
+                }
+                let meta = self
+                    .metainfo(&seed.info_hash)
+                    .or_else(|_| read_seed_metainfo(seed).map(|(_, meta)| Arc::new(meta)));
+                if meta.map_or(true, |meta| download_names(&root, &meta).any(|p| p.starts_with(&key))) {
+                    return Ok(Some(seed.shown_name().to_owned()));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// The first of `part` (some files of a download, in `folder`) that Air or another download
     /// of the list has as well, with its name: issue #34 deletes no file from under a torrent.
     pub(super) fn used_elsewhere(
@@ -499,7 +530,7 @@ impl Shared {
             return Ok(());
         }
         let wanted: HashSet<_> = download_names(&path_key(folder)?, meta).collect();
-        for (old, info) in deleting {
+        for placing::Going { folder: old, meta: info, .. } in deleting {
             if download_names(&path_key(&old)?, &info).any(|p| wanted.contains(&p)) {
                 return Err(MoveBusy(format!(
                     "The files of \"{}\" in this folder are still being deleted. Try again when that is done",

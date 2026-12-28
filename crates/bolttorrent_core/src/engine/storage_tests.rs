@@ -290,7 +290,7 @@ async fn files_are_deleted_without_holding_the_engine() {
     };
     assert!(sh.seed(&hash).is_err());
     assert!(file.exists(), "left for after the lock");
-    let (folder, meta) = sh.deleting.lock().get(&hash).cloned().unwrap();
+    let placing::Going { folder, meta, .. } = sh.deleting.lock().get(&hash).cloned().unwrap();
     let taken = sh.check_download_paths(&folder, &meta).unwrap_err();
     assert!(format!("{taken:#}").contains("still being deleted"), "{taken:#}");
     sh.delete_content(deletion).await.unwrap();
@@ -739,7 +739,7 @@ fn a_copy_to_another_drive_keeps_the_mark_and_the_holes() {
         total: 64 * MIB,
         done: 0,
         logged: Instant::now(),
-        share: &MoveShare::default(),
+        share: &Pace::default(),
         rights_told: false,
     };
     copy_to_volume(&src, &dst, &mut progress, None).unwrap();

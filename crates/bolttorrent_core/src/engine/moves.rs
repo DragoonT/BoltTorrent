@@ -3,7 +3,7 @@ use super::*;
 pub(super) mod files;
 pub(super) mod journal;
 pub(super) mod waiting;
-use std::{collections::BTreeSet, sync::atomic::AtomicU64};
+use std::collections::BTreeSet;
 
 use journal::{DriveAway, Journal, Stamp};
 use waiting::{MoveBusy, Turn, WorkerFlag, move_retry_delay};
@@ -11,24 +11,16 @@ use waiting::{MoveBusy, Turn, WorkerFlag, move_retry_delay};
 /// What the name of a file being copied to another drive begins with, until it is whole.
 const COPY_PREFIX: &str = ".bolttorrent-";
 
-/// How far a move is, in bytes; 0 of 0 while it waits for its turn.
-#[derive(Debug, Default)]
-pub(super) struct MoveShare {
-    done: AtomicU64,
-    total: AtomicU64,
-}
-
-impl MoveShare {
-    pub fn fraction(&self) -> f32 {
-        let done = self.done.load(Ordering::Relaxed);
-        let total = self.total.load(Ordering::Relaxed).max(1);
-        (done as f64 / total as f64).min(1.0) as f32
-    }
-
-    pub fn set(&self, done: u64, total: u64) {
-        self.total.store(total, Ordering::Relaxed);
-        self.done.store(done, Ordering::Relaxed);
-    }
+/// A move that waits for the user (`Shared::hold_move`).
+#[derive(Clone, Debug)]
+pub(super) struct HeldMove {
+    /// What the row says.
+    pub(super) text: String,
+    /// One of its drives is not there.
+    pub(super) away: bool,
+    pub(super) since: Instant,
+    /// From where, and where to.
+    pub(super) way: Option<(PathBuf, PathBuf)>,
 }
 
 impl Engine {
@@ -77,7 +69,7 @@ impl Shared {
             }
             None => None,
         };
-        let share = Arc::new(MoveShare::default());
+        let share = Arc::new(Pace::default());
         let (seed, meta, new_folder) = {
             let _guard = self.lock_open().await?;
             // A recheck can invalidate the saved completion while this move waits.
@@ -245,6 +237,8 @@ impl Shared {
             self.moving
                 .lock()
                 .insert(hash.to_owned(), new_folder.clone());
+            share.goes(&seed.folder, &new_folder);
+            share.begin();
             self.move_shares.lock().insert(hash.to_owned(), share.clone());
             if by_hand && let Some(seed) = self.store.lock().find_mut(hash) {
                 // The user's folder stands. A category it gets from here on is followed again.
@@ -430,7 +424,10 @@ impl Shared {
     /// does with the download settles it (`settle_held_move`).
     pub(super) fn hold_move(&self, hash: &str, error: anyhow::Error) {
         let Ok(seed) = self.seed(hash) else { return };
-        let text = match journal::folders(self, hash) {
+        let away = error.downcast_ref::<DriveAway>().is_some();
+        let folders = journal::folders(self, hash);
+        let way = folders.clone().map(|[from, to]| (from, to));
+        let text = match folders {
             Some([from, to]) => {
                 let other = if seed.folder == to { &from } else { &to };
                 self.moving.lock().insert(hash.to_owned(), other.clone());
@@ -454,7 +451,8 @@ impl Shared {
             ),
         };
         tracing::warn!("\"{}\": {text}", seed.shown_name());
-        self.held_moves.lock().insert(hash.to_owned(), text.clone());
+        let held = HeldMove { text: text.clone(), away, since: Instant::now(), way };
+        self.held_moves.lock().insert(hash.to_owned(), held);
         self.record_fault(&seed, anyhow!(text));
     }
 
@@ -550,7 +548,7 @@ struct MoveProgress<'a> {
     total: u64,
     done: u64,
     logged: Instant,
-    share: &'a MoveShare,
+    share: &'a Pace,
     /// It was said already that a file kept the rights of its old folder.
     rights_told: bool,
 }
@@ -681,6 +679,8 @@ fn copy_across(
         if let Ok(modified) = input.metadata().and_then(|m| m.modified()) {
             let _ = output.as_file().set_modified(modified);
         }
+        // All of it may lie in the system's memory still, and the drive says nothing meanwhile.
+        progress.share.at_once(true);
         librqbit::sync::sync_all(output.as_file())?;
         let tmp = output.into_temp_path();
         if let Some(proof) = proof {

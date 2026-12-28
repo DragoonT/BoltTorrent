@@ -743,10 +743,19 @@ pub(crate) struct Kept {
     pub why: String,
 }
 
+/// Told of each file before it goes.
+pub(crate) type Next<'a> = &'a (dyn Fn(&Path) + Sync);
+
 /// Deletes files for good, as many as it can, and returns the ones that stay.
 pub(crate) fn delete(paths: &[PathBuf]) -> Vec<Kept> {
+    delete_telling(paths, &|_| {})
+}
+
+/// `delete` that tells of each file before it goes.
+pub(crate) fn delete_telling(paths: &[PathBuf], next: Next) -> Vec<Kept> {
     paths
         .iter()
+        .inspect(|path| next(path))
         .filter_map(|path| match std::fs::remove_file(path) {
             Ok(()) => None,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -859,6 +868,12 @@ fn test_bin(path: &Path) -> Option<Option<PathBuf>> {
 /// Puts files into the Recycle Bin (the Trash on a Mac) and returns the ones that stay
 /// (`recycle_by_system`).
 pub(crate) fn recycle(paths: &[PathBuf], ask: bool) -> Vec<Kept> {
+    recycle_telling(paths, ask, &|_| {})
+}
+
+/// `recycle` that tells of each file before it goes. Where Windows may ask, it takes all of them in one
+/// call, and nothing is told.
+pub(crate) fn recycle_telling(paths: &[PathBuf], ask: bool, next: Next) -> Vec<Kept> {
     #[cfg(test)]
     if paths.first().is_some_and(|p| test_bin(p).is_some()) {
         use anyhow::Context as _;
@@ -869,20 +884,21 @@ pub(crate) fn recycle(paths: &[PathBuf], ask: bool) -> Vec<Kept> {
         };
         let kept = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok());
         return kept
+            .inspect(|path| next(path))
             .filter_map(|path| into(path).err().map(|e| Kept {
                 path: path.clone(),
                 why: format!("{e:#}"),
             }))
             .collect();
     }
-    recycle_by_system(paths, ask)
+    recycle_by_system(paths, ask, next)
 }
 
 /// `recycle` by Windows. Where Windows cannot recycle a file (larger than the bin, or the bin
 /// set to delete at once), it asks before deleting it for good when somebody is there to answer
 /// (`ask`); else the file stays. Waits for Windows, and for the answer.
 #[cfg(windows)]
-fn recycle_by_system(paths: &[PathBuf], ask: bool) -> Vec<Kept> {
+fn recycle_by_system(paths: &[PathBuf], ask: bool, next: Next) -> Vec<Kept> {
     if paths.is_empty() {
         return Vec::new();
     }
@@ -890,7 +906,7 @@ fn recycle_by_system(paths: &[PathBuf], ask: bool) -> Vec<Kept> {
         recycle_or_ask(paths)
     } else {
         // On a thread of its own: the pool's may have been set up for COM in another way.
-        std::thread::scope(|s| s.spawn(|| recycle_quietly(paths)).join())
+        std::thread::scope(|s| s.spawn(|| recycle_quietly(paths, next)).join())
             .unwrap_or_else(|_| Err(anyhow::anyhow!("the Recycle Bin worker stopped")))
     };
     let mut why = match done {
@@ -1017,7 +1033,7 @@ fn bin_setting(folder: &Path, value: &str) -> Option<u32> {
 
 /// Without a question or a window: a file that would be deleted for good stays.
 #[cfg(windows)]
-fn recycle_quietly(paths: &[PathBuf]) -> anyhow::Result<Vec<Kept>> {
+fn recycle_quietly(paths: &[PathBuf], next: Next) -> anyhow::Result<Vec<Kept>> {
     use windows::Win32::{
         System::Com::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
@@ -1047,6 +1063,7 @@ fn recycle_quietly(paths: &[PathBuf]) -> anyhow::Result<Vec<Kept>> {
     // file too large for the bin for good without a word.
     let capacity = paths.first().and_then(|p| recycle_bin_capacity(p));
     for path in paths {
+        next(path);
         let Ok(size) = std::fs::symlink_metadata(path).map(|m| m.len()) else {
             continue;
         };
@@ -1209,10 +1226,11 @@ mod keep_unrecyclable {
 /// `recycle` into the Trash: on a drive without one (a network share) macOS refuses, and
 /// nothing is deleted for good.
 #[cfg(target_os = "macos")]
-fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
+fn recycle_by_system(paths: &[PathBuf], _ask: bool, next: Next) -> Vec<Kept> {
     use objc2_foundation::{NSFileManager, NSString, NSURL};
     paths
         .iter()
+        .inspect(|path| next(path))
         .filter(|path| std::fs::symlink_metadata(path).is_ok())
         .filter_map(|path| {
             let result = objc2::rc::autoreleasepool(|_| {
@@ -1234,9 +1252,10 @@ fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
 /// `recycle` into the Trash of the desktop. Where a file could only be copied to another drive
 /// (`mounts::has_trash`), or the Trash refuses it, it stays.
 #[cfg(target_os = "linux")]
-fn recycle_by_system(paths: &[PathBuf], _ask: bool) -> Vec<Kept> {
+fn recycle_by_system(paths: &[PathBuf], _ask: bool, next: Next) -> Vec<Kept> {
     paths
         .iter()
+        .inspect(|path| next(path))
         .filter(|path| std::fs::symlink_metadata(path).is_ok())
         .filter_map(|path| {
             let why = if path.parent().is_some_and(crate::mounts::has_trash) {

@@ -14,6 +14,7 @@ pub mod category;
 pub mod config;
 pub mod direct;
 pub mod disk;
+mod disk_jobs;
 pub mod engine;
 mod file_found;
 #[cfg(target_os = "linux")]
@@ -68,6 +69,7 @@ pub use librqbit::{
 };
 /// A magnet link as it was meant, when its `?` came encoded.
 pub use librqbit::mended_magnet;
+pub use disk_jobs::{DiskJob, JobCounts, JobKind, JobState, JobUnit, WaitsFor};
 pub use direct::{DirectLook, DirectRetry, DirectRow};
 pub use i2p::{I2pSettings, I2pState, I2pView};
 pub use known_vpn::{KnownVpn, VpnQuestion};

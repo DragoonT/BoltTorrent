@@ -3423,7 +3423,7 @@ fn the_built_in_page_does_what_it_shows() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_page_asks_for_the_window_s_look_and_its_chart() {
     let mut t = start(|_| {}).await;
-    for path in ["app/windowLook", "transfer/speedHistory"] {
+    for path in ["app/windowLook", "transfer/speedHistory", "transfer/diskJobs"] {
         assert_eq!(t.get(path).await.0, 403, "{path}: only for those who signed in");
     }
     t.login().await;
@@ -3434,6 +3434,8 @@ async fn the_page_asks_for_the_window_s_look_and_its_chart() {
     )
     .unwrap();
     assert_eq!(t.json("app/windowLook").await, serde_json::json!({ "tablo_dark": "graphite" }));
+    let nothing = serde_json::json!({ "running": 0, "queued": 0, "waiting": 0, "needs_user": 0, "jobs": [] });
+    assert_eq!(t.json("transfer/diskJobs").await, nothing);
     let h = t.json("transfer/speedHistory").await;
     assert_eq!(h["step"], 15);
     for k in ["down", "up"] {
@@ -3728,6 +3730,23 @@ async fn a_torrent_with_no_file_chosen_waits_for_one() {
     let (status, body) = t.post("torrents/start", &[("hashes", &hash)]).await;
     assert_eq!(status, 200, "{body}");
     until("it runs", || {
+        let snap = t.state.engine.torrents_snapshot();
+        snap.torrents.iter().any(|x| x.info_hash == hash && x.state == bolttorrent_core::SeedState::Downloading)
+    })
+    .await;
+
+    // Issue #178: priority 0 for every file, as scripts do before they pick some. It stands, and goes on with them.
+    let none = [("hash", hash.as_str()), ("id", "0|1"), ("priority", "0")];
+    let (status, body) = t.post("torrents/filePrio", &none).await;
+    assert_eq!(status, 200, "{body}");
+    let x = t.json(&info).await[0].clone();
+    assert_eq!((&x["state"], &x["stop_reason"]), (&json!("stoppedDL"), &json!("no_files")), "{x}");
+    assert_eq!((&x["size"], &x["progress"], &x["completion_on"]), (&json!(0), &json!(0.0), &json!(-1)));
+    let files = t.json(&format!("torrents/files?hash={hash}")).await;
+    assert!(files.as_array().unwrap().iter().all(|f| f["priority"] == json!(0)), "{files}");
+    let (status, body) = t.post("torrents/filePrio", &chosen).await;
+    assert_eq!(status, 200, "{body}");
+    until("it goes on by itself", || {
         let snap = t.state.engine.torrents_snapshot();
         snap.torrents.iter().any(|x| x.info_hash == hash && x.state == bolttorrent_core::SeedState::Downloading)
     })

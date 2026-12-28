@@ -15,6 +15,7 @@ items into the signed update file. -->
   the files were still being deleted.
 - With **Reserve disk space for whole files** on, a download that is getting its space says so, **Reserving disk space**, and how far it is. Until now it
   said "Checking 100%" for as long as that took. The browser page and the Web API (`allocating`) say it too.
+- Web API: `transfer/diskJobs` lists what BoltTorrent is doing with the disk now (checks, moves, deletions, reserved space) and what waits, with the torrent and the folder.
 - Pausing or removing a download stops the reserving within moments. What is reserved stays, and resuming goes on from there. A file
   you unselect gets no more space.
 - On a Mac, a big download into reserved space no longer stands still after its first pieces while macOS fills the whole file with zeros. That is now done
@@ -40,6 +41,18 @@ items into the signed update file. -->
 - RSS feeds and indexers can go through the SOCKS5 proxy of your downloads: **Settings → Privacy → RSS and indexers through the proxy**, or on the **VPN** page
   when a program's proxy was chosen there. It is off until you turn it on. If the proxy doesn't answer, the feed says so and nothing goes around it. An indexer on this
   computer, such as Jackett or Prowlarr, is still asked directly. Search plugins and updates go as before. In the Web API it is qBittorrent's `proxy_rss`.
+- You can untick every file of a torrent that is in the list already, on its **Files** tab or in the Web API. It stops and says **No files chosen**, and what is
+  downloaded stays on the disk. Tick some files again and it goes on as before, without downloading or checking again what it had.
+- In the classic look every column of the **Files** tab can be dragged wider or narrower by its edge: **Done**, **Priority**, **Size** and **Left** too, as on
+  Peers and Trackers. A double click puts a width back. Each column is wide enough for its name in your language: the longer ones were cut at the start.
+- **Run external program**: on a Mac, programs that start others, such as `sudo`, `ssh`, `nice` or `caffeinate`, no longer get a torrent's name or paths in their
+  arguments, as on Linux before. On every system the same goes for more shells and interpreters, such as `ksh`, `tcsh`, `nu`, `swift` and `irb`. A name written to do harm
+  could have run as a command there. If your command line is one of these, the journal says so: let your script read `BOLTTORRENT_NAME` and the others instead.
+- **Run external program**: a torrent can no longer choose which program is started. `%N`, `%F`, `%R` and `%T` are refused in the path of the program itself; in its arguments
+  nothing changes. `%D` there is now the folder you chose for the download, without the torrent's own folder, so `"%D\tools\done.exe"` finds your program
+  for torrents of several files too. A program that came with a torrent in your list is not started. The journal says the reason once.
+- Installing and updating search plugins never asks a plain `http://` address, also when an `https://` link redirects to one on its way. Until now such a request was sent
+  first and refused after, or not noticed when the way ended at `https://` again.
 
 ## 2.9.2 — 2026-12-28
 

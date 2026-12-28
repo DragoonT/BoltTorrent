@@ -70,8 +70,8 @@ use rules::{Fault, Words};
 use scene::{Cut, Frame, Reader, Rect};
 use scenes::Scene;
 
-/// As high as any page of the window with all of its rows.
-const TALL: f32 = 3000.;
+/// As high as any page of the window with all of its rows, the changes of a version with many of them too.
+const TALL: f32 = 5000.;
 
 /// A size of the window and of its text, in %.
 #[derive(Clone, Copy, Debug, PartialEq)]

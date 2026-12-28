@@ -281,11 +281,6 @@ async fn file_priorities_are_kept_and_skip_leaves_a_file_out() {
         assert_eq!(row(engine, &hash).selected_bytes, 700_000 + 1_300_000);
     };
     check(&engine);
-    let err = engine
-        .set_file_priority(&hash, vec![a, b, notes], FilePriority::Skip)
-        .await
-        .unwrap_err();
-    assert!(format!("{err:#}").contains("At least one file"), "{err:#}");
     assert!(
         engine
             .set_file_priority(&hash, vec![99], FilePriority::High)

@@ -1,4 +1,4 @@
-//! The columns of the pane's tables (Peers, Files) under the user's hand: an edge of the header is
+//! The columns of the pane's tables (Peers, Trackers, Files) under the user's hand: an edge of the header is
 //! dragged, the width is kept with the layout, a double click gives it back (issue #81).
 
 use gpui_kit::{AppContext as _, ClickEvent, DragMoveEvent};

@@ -1064,3 +1064,21 @@ async fn unfinished_and_missing_files_get_their_names_too() {
     assert_eq!(listed(&w), ALL);
     w.close().await;
 }
+
+/// Issue #181: a rename is among the disk's jobs while it goes on, also one that fails.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rename_is_a_job_while_it_lasts() {
+    let mut w = World::new(SEASON).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (engine, told) = (w.engine().clone(), seen.clone());
+    hook(&w, move |_| told.lock().extend(engine.disk_jobs()));
+    w.engine().rename_files(&w.hash, names([(0, "x.mkv"), (1, "y.mkv")])).await.unwrap();
+    let jobs = std::mem::take(&mut *seen.lock());
+    assert!(jobs.len() >= 3 && jobs.iter().all(|j| j.kind == crate::JobKind::Renaming), "{jobs:?}");
+    assert!(jobs.iter().all(|j| (j.state, j.files) == (crate::JobState::Running, Some(2))));
+    assert_eq!(w.engine().disk_jobs(), []);
+    HOOKS.lock().retain(|(hash, _)| *hash != w.hash);
+    refused(&w, names([(0, "y.mkv")])).await;
+    assert_eq!(w.engine().disk_jobs(), []);
+    w.close().await;
+}

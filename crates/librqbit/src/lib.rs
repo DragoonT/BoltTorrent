@@ -65,6 +65,7 @@ pub mod journal;
 pub mod limits;
 mod listen;
 mod merge_streams;
+mod moment;
 mod mse;
 mod on_demand;
 mod peer_cap;
@@ -138,7 +139,7 @@ pub use torrent_state::live::peer::stats::snapshot::{
     PeerStats, PeerStatsFilter, PeerStatsFilterState, PeerStatsSnapshot,
 };
 pub use torrent_state::{
-    AskedPiece, CheckFiles, CheckPhase, CheckStats, CheckedFile, FileStream, FoundPiece, HandMade,
+    AskedPiece, CheckFiles, CheckPhase, CheckStats, CheckedFile, DiskWork, FileStream, FoundPiece, HandMade,
     ManagedTorrent, ManagedTorrentShared, ManagedTorrentState, PieceToRead, ReservedRoom, RestOfCheck,
     TorrentFile, TorrentFileSource, TorrentMetadata, TorrentStateLive, TorrentStats,
     TorrentStatsState, TrackerStatus, UploadCheckFailure, OtherFiles,

@@ -25,6 +25,11 @@ pub struct ReservedRoom {
 
 struct Run {
     since: Instant,
+    /// Issue #181: when a portion or a file was last done, and the file under way.
+    moved: Option<Instant>,
+    file: Option<usize>,
+    /// That file gets its room in one piece: nothing is heard of it until it is over.
+    at_once: bool,
     /// Of the files that are done.
     before: u64,
     room: ReservedRoom,
@@ -32,6 +37,20 @@ struct Run {
 
 #[derive(Default)]
 pub(crate) struct Reserving(Mutex<Option<Box<Run>>>);
+
+/// Issue #181: what a torrent does with the disk now, in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiskWork {
+    pub done: u64,
+    pub total: u64,
+    /// The file under way, by index.
+    pub file: Option<usize>,
+    pub since: Instant,
+    /// When something of it was last done.
+    pub moved: Option<Instant>,
+    /// The drive does it in one piece: until that is over there is nothing to tell.
+    pub at_once: bool,
+}
 
 /// Ends the run it began.
 pub(crate) struct Begun<'a>(Option<&'a Reserving>);
@@ -52,7 +71,14 @@ impl Reserving {
             return Begun(None);
         }
         let room = ReservedRoom { done: 0, total };
-        *run = Some(Box::new(Run { since: Instant::now(), before: 0, room }));
+        *run = Some(Box::new(Run {
+            since: Instant::now(),
+            moved: None,
+            file: None,
+            at_once: false,
+            before: 0,
+            room,
+        }));
         Begun(Some(self))
     }
 
@@ -60,6 +86,7 @@ impl Reserving {
     pub(crate) fn reached(&self, of_file: u64) {
         if let Some(run) = &mut *self.0.lock() {
             run.room.done = (run.before + of_file).min(run.room.total);
+            run.moved = Some(Instant::now());
         }
     }
 
@@ -68,6 +95,10 @@ impl Reserving {
         if let Some(run) = &mut *self.0.lock() {
             run.before += length;
             run.room.done = run.before.min(run.room.total);
+            (run.file, run.at_once) = (None, false);
+            if length > 0 {
+                run.moved = Some(Instant::now());
+            }
         }
     }
 
@@ -76,6 +107,25 @@ impl Reserving {
         if let Some(run) = &mut *self.0.lock() {
             run.room.total = run.before + bytes;
         }
+    }
+
+    /// The room for this file comes now.
+    fn file(&self, file: usize, at_once: bool) {
+        if let Some(run) = &mut *self.0.lock() {
+            (run.file, run.at_once) = (Some(file), at_once);
+        }
+    }
+
+    /// What is done now, however short that is (issue #181).
+    pub(crate) fn work(&self) -> Option<DiskWork> {
+        self.0.lock().as_ref().map(|run| DiskWork {
+            done: run.room.done,
+            total: run.room.total,
+            file: run.file,
+            since: run.since,
+            moved: run.moved,
+            at_once: run.at_once,
+        })
     }
 
     /// Room is taken now, however short that is.
@@ -120,6 +170,7 @@ pub(crate) async fn size_in_portions(
             shared.reserving.file_done(to_do(idx));
             continue;
         };
+        shared.reserving.file(idx, !files.takes_portions(idx, fi.len));
         let _ours = own_change(shared, files, idx, fi.len, on_disk);
         let now = Instant::now();
         let mut at = Portions::default();

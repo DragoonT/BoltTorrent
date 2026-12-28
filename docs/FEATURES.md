@@ -34,6 +34,7 @@ torrent's name and size, the download folder, one line with the other options, a
 - You are told before the start how much space the ticked files lack, whether the drive is connected, whether the folder
   can be written to, and which files are in it already
 - Added paused, a torrent may have no file ticked at all: you choose them later on its Files tab, and it starts only then
+- Untick every file of a torrent in the list and it stops, with what is downloaded left on the disk. Tick some again and it goes on from there
 - Options as in qBittorrent: add paused, stop once the file list is there (a `.torrent` has it from the start) or the
   files are checked, first in the queue, skip the hash check, content layout (original, with a subfolder, without one), file names left out by mask
 - A torrent that is in the list already is shown there, and its new trackers are added to it with one button
@@ -202,7 +203,9 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - Notifications about added and finished torrents, errors and the VPN, with or without a sound
 - An e-mail when a download finishes: several recipients, STARTTLS or SSL/TLS
 - A program of yours when a torrent is added or finishes, with all of qBittorrent's parameters
-  (`%N %L %G %F %R %D %C %Z %T %I %J %K`)
+  (`%N %L %G %F %R %D %C %Z %T %I %J %K`). In the path of the program itself `%N`, `%F`, `%R` and `%T` are refused, because the
+  torrent's author would choose what is started; `%D` is there the folder you chose, without the torrent's own folder, and a
+  program that came with a torrent of the list is not started
 - The computer can be kept awake while something downloads or seeds
 - Quitting waits for the trackers to be told, no longer than you allow (Settings → Advanced)
 

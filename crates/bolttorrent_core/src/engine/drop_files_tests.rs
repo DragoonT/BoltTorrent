@@ -1345,3 +1345,32 @@ async fn many_files_at_once() {
     assert_eq!(fs::read_dir(w.home()).unwrap().count(), 7, "{:?}", tree(&w.home()));
     w.close().await;
 }
+
+/// Issue #181: chosen files on their way off the disk are a job, until they are gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_deletion_of_files_is_a_job_while_it_lasts() {
+    let mut w = World::new(PACK).await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (engine, told) = (w.engine().clone(), seen.clone());
+    HOOKS.lock().push((
+        w.hash.clone(),
+        Arc::new(move |at| {
+            if matches!(at, At::BeforeDelete | At::AfterDelete) {
+                told.lock().push(engine.disk_jobs());
+            }
+        }),
+    ));
+    w.delete(&["b.bin"]).await.unwrap();
+    let seen = std::mem::take(&mut *seen.lock());
+    let of = |i: usize| {
+        assert_eq!(seen[i].len(), 1, "{seen:?}");
+        assert_eq!((seen[i][0].kind, seen[i][0].files), (crate::JobKind::DeletingFiles, Some(1)));
+        (seen[i][0].done, seen[i][0].total)
+    };
+    assert_eq!((of(0), of(1)), ((0, 0), (1, 1)));
+    assert_eq!(seen[1][0].file.as_deref(), Some(Path::new("b.bin")));
+    w.settle().await;
+    assert_eq!(w.engine().disk_jobs(), []);
+    HOOKS.lock().retain(|(hash, _)| *hash != w.hash);
+    w.close().await;
+}

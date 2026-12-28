@@ -310,6 +310,13 @@ impl Returning {
             // Not chosen there yet, or nothing is left of what was: it is not a finished one.
             seed.finished_unix = None;
         }
+        seed.before_none = seed.before_none.take().filter(|_| seed.has_no_files()).and_then(|mut had| {
+            if let Some(files) = &mut had.files {
+                files.retain(|i| !seed.deleted_files.contains_key(i));
+                meta.validate_selection(files).ok()?;
+            }
+            Some(had)
+        });
         let known: BTreeSet<usize> = meta.files.iter().map(|f| f.index).collect();
         seed.high_files.retain(|i| known.contains(i));
         seed.parts = seed.parts.take().filter(|p| p.folder.is_absolute() || crate::disk::is_beside(&p.folder));

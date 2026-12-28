@@ -16,6 +16,7 @@ mod controls;
 mod delete_files;
 mod direct;
 mod disk_files;
+mod disk_jobs;
 mod features;
 mod i2p;
 mod left_out;

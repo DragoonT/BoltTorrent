@@ -1,6 +1,9 @@
 //! What a check of chosen files has to read, has read, and what that says of each file.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    time::Instant,
+};
 
 use librqbit::{PieceRead, TorrentLayout};
 
@@ -49,6 +52,9 @@ pub(super) struct Work {
     /// Bytes to read in all, and read.
     pub(super) total: u64,
     done: u64,
+    began: Option<Instant>,
+    /// When a piece was last read.
+    moved: Option<Instant>,
     unsaved: Vec<(u32, bool)>,
     lost: bool,
     gained: bool,
@@ -73,6 +79,8 @@ impl Work {
             new_files: false,
             total: 0,
             done: 0,
+            began: None,
+            moved: None,
             unsaved: Vec::new(),
             lost: false,
             gained: false,
@@ -142,6 +150,7 @@ impl Work {
     }
 
     pub(super) fn opened(&mut self, reader: &super::Reader) {
+        self.began.get_or_insert_with(Instant::now);
         self.on_disk.extend(reader.lengths.iter().map(|(i, len)| (*i, *len)));
     }
 
@@ -188,6 +197,7 @@ impl Work {
         self.lost |= lost;
         self.gained |= gained;
         self.done += self.piece_len(piece);
+        self.moved = Some(Instant::now());
         self.todo.remove(&piece);
         self.note(piece, Told { read, lost })
     }
@@ -236,6 +246,17 @@ impl Work {
     /// Whether pieces that were here are gone, and whether some were found.
     pub(super) fn changed(&self) -> (bool, bool) {
         (self.lost, self.gained)
+    }
+
+    pub(super) fn disk_work(&self, asked_at: Instant) -> librqbit::DiskWork {
+        librqbit::DiskWork {
+            done: self.done.min(self.total),
+            total: self.total,
+            file: self.reading_now().map(|f| f.index),
+            since: self.began.unwrap_or(asked_at),
+            moved: self.moved,
+            at_once: false,
+        }
     }
 
     pub(super) fn fraction(&self) -> f32 {

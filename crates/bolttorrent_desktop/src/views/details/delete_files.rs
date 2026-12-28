@@ -328,7 +328,8 @@ impl DetailsView {
         for line in self.check_items(t, &menu.files, menu.folder, p, cx) {
             card = card.child(line);
         }
-        if t.kind == Kind::Intake {
+        // One file at least stays: with none chosen there is nothing to delete beside it.
+        if t.kind == Kind::Intake && !t.no_files {
             let these = self.deletable(Some(&menu.files));
             let unticked = self.deletable(None);
             let all = (unticked.len() > 1 && unticked != these).then(|| {
@@ -427,7 +428,7 @@ impl DetailsView {
                 .on_click(
                     cx.listener(move |this, _, _, cx| this.ask_delete_files(files.clone(), cx)),
                 );
-        Some(self.apply_part(words, div().child(delete), p))
+        Some(self.apply_part(words, 110., div().child(delete), p))
     }
 
     /// Looks at the files on the disk, then asks; yes deletes them.

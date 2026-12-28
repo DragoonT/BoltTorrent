@@ -133,6 +133,12 @@ pub(super) fn checks_to_start(waiting: &[CheckWait], running: usize, max: usize)
     if running >= max {
         return start;
     }
+    start.extend(in_turn(waiting).into_iter().take(max - running));
+    start
+}
+
+/// The waiting torrents that need a place, in the order they get one.
+fn in_turn(waiting: &[CheckWait]) -> Vec<usize> {
     let mut rest: Vec<usize> = (0..waiting.len())
         .filter(|&i| !waiting[i].reads_nothing() && !waiting[i].makes_way())
         .collect();
@@ -141,8 +147,7 @@ pub(super) fn checks_to_start(waiting: &[CheckWait], running: usize, max: usize)
         let w = waiting[i];
         (!w.asked, !w.air, !w.sample, if w.asked { 0 } else { w.bytes })
     });
-    start.extend(rest.into_iter().take(max - running));
-    start
+    rest
 }
 
 /// Whether a torrent waits for its check to be started: added with the check deferred, or paused
@@ -256,7 +261,7 @@ impl Shared {
             let max = self.store.lock().settings.behaviour.max_checking;
             max.clamp(1, crate::behaviour::MAX_CHECKING) as usize
         };
-        let (mut line, mut running) = self.check_line(kind, session, max);
+        let (mut line, mut running) = self.check_line(Some((kind, session)), max);
         // Issue #42: chosen files somebody waits for go before everything else that waits, and
         // their torrent's own check after them.
         running += self.start_file_checks(kind, session, max.saturating_sub(running));
@@ -297,17 +302,25 @@ impl Shared {
         chosen
     }
 
+    /// Issue #181: the torrents whose own check waits, in the order they get their places, then those that
+    /// make way for the list of their drive.
+    pub(super) fn waiting_checks(&self) -> (Vec<String>, Vec<String>) {
+        let (mut line, _) = self.check_line(None, usize::MAX);
+        line.retain(|w| !w.starts);
+        let waits: Vec<CheckWait> = line.iter().map(|w| w.wait).collect();
+        let make_way = line.iter().filter(|w| !w.wait.reads_nothing() && w.wait.makes_way());
+        let make_way = make_way.map(|w| w.hash.clone()).collect();
+        (in_turn(&waits).into_iter().map(|i| line[i].hash.clone()).collect(), make_way)
+    }
+
     /// Every torrent of both sessions that waits for its check, in the order of the line, and
     /// how many checks are under way in both (the trusted ones read nothing and are not counted).
-    /// `kind`'s session is `session`: a starting one is not published yet.
-    fn check_line(&self, kind: Kind, session: &Arc<Session>, max: usize) -> (Vec<Waiting>, usize) {
+    /// `this`: a session that is starting is not published yet.
+    fn check_line(&self, this: Option<(Kind, &Arc<Session>)>, max: usize) -> (Vec<Waiting>, usize) {
         let sessions = self.view.lock().sessions.clone();
-        let session_of = |k: Kind| {
-            if k == kind {
-                Some(session)
-            } else {
-                sessions.get(k)
-            }
+        let session_of = |k: Kind| match this {
+            Some((kind, session)) if k == kind => Some(session),
+            _ => sessions.get(k),
         };
         // Whether the check under way of this torrent reads nothing: trusted, or none of its files there.
         let reads_nothing = |t: &ManagedTorrent| {

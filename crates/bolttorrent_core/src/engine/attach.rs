@@ -358,7 +358,7 @@ impl Shared {
     ) {
         let held = self.held_moves.lock().get(&seed.info_hash).cloned();
         if let Some(reason) = held {
-            self.record_fault(seed, anyhow!(reason));
+            self.record_fault(seed, anyhow!(reason.text));
         } else if self.moving.lock().contains_key(&seed.info_hash) {
             // Its files are on their way; the move attaches it when done.
         } else if seed.has_no_files() {
