@@ -46,7 +46,7 @@ const SEASON: [&str; 8] = [
 #[test]
 fn files_stand_by_their_folders_and_subtitles_by_their_video() {
     let r = reading(&SEASON);
-    assert_eq!((&r.main[..], &r.extra[..]), (&[4, 1, 0, 5, 6][..], &[7][..]));
+    assert_eq!((&r.main[..], &r.extra[..]), (&[1, 0, 4, 5, 6][..], &[7][..]));
     assert_eq!(r.files[1].mates, [2, 3]);
     assert_eq!((r.files[2].video, r.files[3].video, r.files[0].video), (Some(1), Some(1), None));
     // Without a video what sounds is the episodes.
@@ -67,14 +67,14 @@ fn only_what_is_unclear_is_asked_and_answers_are_kept() {
     let r = reading(&SEASON);
     let mut want = Want::default();
     let out = work(&r, &want);
-    assert_eq!(open_cards(&out), [(Kind::Number, vec![6]), (Kind::Same, vec![4, 0])]);
+    assert_eq!(open_cards(&out), [(Kind::Number, vec![6]), (Kind::Same, vec![0, 4])]);
     assert!(out.stopped());
     assert_eq!(ready(&r, &want, &out, 6, 0), Some(Ready::Missing(3)));
     assert_eq!(ready(&r, &want, &out, 6, 1), Some(Ready::Next(5)));
 
     want.numbers.insert(6, Number { season: None, first: 5, last: 5 });
     want.choice.typed.insert(0, "Two again.mkv".into());
-    want.answered = vec![Card { kind: Kind::Same, files: vec![4, 0] }, Card { kind: Kind::Number, files: vec![6] }];
+    want.answered = vec![Card { kind: Kind::Same, files: vec![0, 4] }, Card { kind: Kind::Number, files: vec![6] }];
     let out = work(&r, &want);
     assert!(!out.stopped() && out.open() == 0 && out.cards.len() == 2);
     assert_eq!(
@@ -92,7 +92,7 @@ fn only_what_is_unclear_is_asked_and_answers_are_kept() {
     );
     assert_eq!((out.goes, out.names(&r).len()), (7, 7));
 
-    // The number told goes with every kind of name.
+    // The number that was told goes with every kind of name.
     want.choice.how = How::Auto { pattern: SHORT_PATTERN.into() };
     let out = work(&r, &want);
     assert_eq!(out.rows[6].new.as_deref(), Some("S01E05 - finale - Five.mkv"));
@@ -114,6 +114,12 @@ fn a_corrected_example_teaches_or_stays_alone() {
     assert!(out.alone && !out.learned);
     assert_eq!(out.rows[5].new.as_deref(), Some("Something else.mkv"));
     assert_eq!(out.rows[1].new.as_deref(), Some("Show - S01E01 - One.mkv"));
+    // Another season, counted from another number: all of the season go on from there.
+    want.example = Some((5, "Show - S02E14 - Four.mkv".into()));
+    let out = work(&r, &want);
+    assert!(out.learned);
+    assert_eq!(out.rows[1].new.as_deref(), Some("Show - S02E11 - One.mkv"));
+    assert_eq!(ready(&r, &want, &out, 6, 0), Some(Ready::Missing(13)));
     // What it would be called anyway is nothing new.
     want.example = Some((5, "Show - S01E04 - Four.mkv".into()));
     let out = work(&r, &want);
@@ -150,8 +156,13 @@ fn folders_that_count_alike_are_asked_about_and_counted_on() {
     let out = work(&r, &want);
     assert_eq!(new_names(&out)[2..], ["Show - S01E03.mkv", "Show - S01E04-E05.mkv"]);
     assert_eq!(out.open(), 0);
-    let left = Want { alike: true, ..Want::default() };
+    let left = Want { left: [2, 3].into(), ..Want::default() };
     assert_eq!(work(&r, &left).open(), 0);
+    // Two files side by side with one number, but not one name.
+    let r = reading(&["episode 1 - One.mkv", "episode 1 - Other.mkv", "episode 2.mkv"]);
+    let out = work(&r, &Want::default());
+    assert_eq!(open_cards(&out), [(Kind::Twice, vec![0, 1])]);
+    assert!(!out.stopped());
     // Seasons have the same numbers, as they should.
     let r = reading(&["Season 1/episode 1.mkv", "Season 2/episode 1.mkv"]);
     assert_eq!(work(&r, &Want::default()).open(), 0);

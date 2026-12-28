@@ -55,7 +55,7 @@ impl File {
 /// The files of a torrent (or of one of its folders), read.
 pub struct Reading {
     pub files: Vec<File>,
-    /// The videos, folder by folder in the order of their names; then what is not touched.
+    /// The videos, folder by folder in the order of their numbers; then what is not touched.
     pub main: Vec<usize>,
     pub extra: Vec<usize>,
     /// The place of each file in those two.
@@ -86,10 +86,15 @@ impl Reading {
             file.extra = matches!(line.why, Some(Why::Sample | Why::Picture | Why::Other));
         }
         find_videos(&reader, &mut files);
+        // In a folder as they are told, one without a number last.
+        let in_turn = |at: usize| match base.get(at).map(|l| l.parts.episode) {
+            Some(Episode::Found { first, .. }) => first,
+            _ => u32::MAX,
+        };
         let sorted = |extra: bool| {
             let mut of: Vec<usize> =
                 (0..files.len()).filter(|i| files[*i].extra == extra && files[*i].video.is_none()).collect();
-            of.sort_by(|a, b| by_path(&files[*a], &files[*b]));
+            of.sort_by(|a, b| by_folder(&files[*a], &files[*b]).then_with(|| in_turn(*a).cmp(&in_turn(*b))).then(a.cmp(b)));
             of
         };
         let (main, extra) = (sorted(false), sorted(true));
@@ -173,7 +178,7 @@ impl Reading {
         }
         let read = numbers.iter().map(|(at, n)| {
             let (file, parts) = (&self.files[*at], &lines[*at].parts);
-            let season = n.season.or(parts.season.map(|s| s.n)).unwrap_or(choice.season);
+            let season = n.season.unwrap_or_else(|| season_of(choice, parts));
             let mut gone: Vec<Span> = parts.season.map(|s| s.span).into_iter().chain(parts.show).collect();
             if let Episode::Found { span, .. } = parts.episode {
                 gone.push(span);
@@ -215,7 +220,14 @@ impl Reading {
             let lines = self.reader.plan(choice)?;
             Ok(lines
                 .into_iter()
-                .map(|l| Row { by_hand: choice.typed.contains_key(&l.index), new: l.new, why: l.why, parts: l.parts })
+                .map(|l| Row {
+                    by_hand: choice.typed.contains_key(&l.index),
+                    new: l.new,
+                    why: l.why,
+                    parts: l.parts,
+                    number: l.number,
+                    same_number: l.same_number,
+                })
                 .collect())
         };
         let mut rows = plan(choice)?;
@@ -273,14 +285,13 @@ fn find_videos(reader: &Renaming, files: &mut [File]) {
     }
 }
 
-fn by_path(a: &File, b: &File) -> Ordering {
+fn by_folder(a: &File, b: &File) -> Ordering {
     // What lies in no folder comes after the folders, as in the list of files.
     let folders = a.folder().is_empty().cmp(&b.folder().is_empty());
-    let mut both = a.path.iter().zip(&b.path);
+    let mut both = a.folder().iter().zip(b.folder());
     folders
         .then_with(|| both.find_map(|(a, b)| Some(cmp_names(a, b)).filter(|o| o.is_ne())).unwrap_or(Ordering::Equal))
         .then(a.path.len().cmp(&b.path.len()))
-        .then(a.index.cmp(&b.index))
 }
 
 /// The number the person told of a file.
@@ -308,8 +319,8 @@ pub struct Want {
     pub example: Option<(usize, String)>,
     pub numbers: BTreeMap<usize, Number>,
     pub by_hand: Option<ByHand>,
-    /// Several folders that count alike are left so.
-    pub alike: bool,
+    /// Videos that may have the number another one has.
+    pub left: BTreeSet<usize>,
     /// The questions the person did something about: they stay in sight, folded.
     pub answered: Vec<Card>,
 }
@@ -320,6 +331,9 @@ pub struct Row {
     pub new: Option<String>,
     pub why: Option<Why>,
     pub parts: Parts,
+    /// The season and the episodes of its new name, and another video that has the same.
+    pub number: Option<(u32, u32, u32)>,
+    pub same_number: Option<usize>,
     /// Its name or its number is the person's.
     pub by_hand: bool,
 }
@@ -339,6 +353,13 @@ impl Row {
     }
 }
 
+/// The season a file is of in its new name.
+pub fn season_of(choice: &Choice, parts: &Parts) -> u32 {
+    let found = parts.season.map(|s| s.n);
+    let another = choice.seasons.get(&found).and_then(|s| s.season);
+    another.or(found).unwrap_or(choice.season)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     /// The names are without the number of the episode, and many of them meet.
@@ -349,6 +370,8 @@ pub enum Kind {
     Number,
     /// One number in several folders.
     Alike,
+    /// One number in one folder, under names that differ.
+    Twice,
     /// These would get one name.
     Same,
     Long,
@@ -469,7 +492,8 @@ fn read(text: &str, ending: bool) -> String {
         let w = w.to_lowercase();
         all.iter().find(|(_, shown)| shown.to_lowercase() == w).map(|(own, _)| *own)
     });
-    if out.trim().is_empty() || !ending || out.contains("{ext}") { out } else { out + ".{ext}" }
+    let broken = out.matches('{').count() != out.matches('}').count();
+    if out.trim().is_empty() || !ending || broken || out.contains("{ext}") { out } else { out + ".{ext}" }
 }
 
 impl ByHand {
@@ -643,52 +667,53 @@ fn questions(r: &Reading, want: &Want, pattern: &str, rows: &[Row]) -> (Vec<Card
         more = asks.len().saturating_sub(ASKED);
         cards.extend(asks.into_iter().take(ASKED).map(|at| Card { kind: Kind::Number, files: vec![at] }));
     }
-    if !want.alike && pattern.contains("{episode") {
-        cards.extend(alike(r, rows));
+    if pattern.contains("{episode") {
+        cards.extend(alike(r, want, rows, &seen));
     }
     (cards, more)
 }
 
-/// Folders that count the episodes of one season each from its beginning ("Disc 1", "Disc 2"): a server would take them for one.
-fn alike(r: &Reading, rows: &[Row]) -> Option<Card> {
-    let mut first: HashMap<(Option<u32>, u32), &[String]> = HashMap::new();
+/// Videos with one number, which stops nothing, but a server would take them for one: folders that count each from its
+/// beginning ("Disc 1", "Disc 2"), and files side by side.
+fn alike(r: &Reading, want: &Want, rows: &[Row], seen: &BTreeSet<usize>) -> Vec<Card> {
+    let folder = |at: usize| r.files[at].folder();
+    let twins = |at: &usize| rows[*at].same_number.filter(|_| rows[*at].goes() && !want.left.contains(at) && !seen.contains(at));
     let mut again: BTreeSet<&[String]> = BTreeSet::new();
-    let numbered = |at: &&usize| rows[**at].goes() && !rows[**at].by_hand;
-    for at in r.main.iter().filter(numbered) {
-        let Episode::Found { first: n, .. } = rows[*at].parts.episode else { continue };
-        let folder = r.files[*at].folder();
-        let season = rows[*at].parts.season.map(|s| s.n);
-        let had = *first.entry((season, n)).or_insert(folder);
-        if had != folder {
-            again.insert(folder);
+    let mut beside: BTreeMap<(u32, u32, u32), Vec<usize>> = BTreeMap::new();
+    for at in &r.main {
+        let (Some(other), Some(number)) = (twins(at), rows[*at].number) else { continue };
+        if folder(other) == folder(*at) {
+            beside.entry(number).or_default().push(*at);
+        } else if r.place[other] < r.place[*at] {
+            again.insert(folder(*at));
         }
     }
-    if again.is_empty() {
-        return None;
+    let mut cards: Vec<Card> = beside.into_values().map(|files| Card { kind: Kind::Twice, files }).collect();
+    cards.retain(|c| c.files.len() > 1);
+    cards.truncate(ASKED);
+    let files = r.main.iter().filter(|at| again.contains(folder(**at)) && rows[**at].number.is_some());
+    let files: Vec<usize> = files.copied().collect();
+    if !files.is_empty() {
+        cards.push(Card { kind: Kind::Alike, files });
     }
-    let files = r.main.iter().filter(|at| again.contains(r.files[**at].folder()) && numbered(at));
-    Some(Card { kind: Kind::Alike, files: files.copied().collect() })
+    cards
 }
 
 /// The numbers of the files of `Kind::Alike` when each folder goes on from the one before it.
 pub fn counted_on(r: &Reading, rows: &[Row], files: &[usize]) -> BTreeMap<usize, Number> {
-    let numbers = |at: usize| match rows[at].parts.episode {
-        Episode::Found { first, last, .. } => Some((rows[at].parts.season.map(|s| s.n), first, last)),
-        _ => None,
-    };
-    let mut top: HashMap<Option<u32>, u32> = HashMap::new();
-    for (season, _, last) in r.main.iter().filter(|at| !files.contains(at)).filter_map(|at| numbers(*at)) {
+    let mut top: HashMap<u32, u32> = HashMap::new();
+    for (season, _, last) in r.main.iter().filter(|at| !files.contains(at)).filter_map(|at| rows[*at].number) {
         let top = top.entry(season).or_default();
         *top = last.max(*top);
     }
     let mut out = BTreeMap::new();
     for part in files.chunk_by(|a, b| r.files[*a].folder() == r.files[*b].folder()) {
-        let of: Vec<_> = part.iter().filter_map(|at| Some((*at, numbers(*at)?))).collect();
+        let of: Vec<_> = part.iter().filter_map(|at| Some((*at, rows[*at].number?))).collect();
         let Some(least) = of.iter().map(|(_, n)| n.1).min() else { continue };
         let before = top.clone();
         for (at, (season, first, last)) in of {
             let begin = before.get(&season).map_or(least, |top| top + 1);
-            let number = Number { season, first: first - least + begin, last: last - least + begin };
+            let number = Number { season: Some(season), first: first - least + begin, last: last - least + begin };
             let top = top.entry(season).or_default();
             *top = number.last.max(*top);
             out.insert(at, number);
@@ -718,15 +743,22 @@ pub fn ready(r: &Reading, want: &Want, out: &Outcome, at: usize, before: usize) 
     if let Some(Why::Unclear(n)) = out.rows[at].why {
         return Some(Ready::InName(n));
     }
-    let season = |at: usize| out.rows[at].parts.season.map_or(want.choice.season, |s| s.n);
-    let mut taken: BTreeSet<u32> = BTreeSet::new();
-    for other in r.main.iter().filter(|o| **o != at && season(**o) == season(at)) {
-        let (first, last) = match (want.numbers.get(other), out.rows[*other].parts.episode) {
-            (Some(n), _) => (n.first, n.last),
-            (None, Episode::Found { first, last, .. }) => (first, last),
-            _ => continue,
+    let row = |at: usize| &out.rows[at];
+    let told = |at: usize| {
+        let of_name = || match row(at).parts.episode {
+            Episode::Found { first, last, .. } => Some((season_of(&out.choice, &row(at).parts), first, last)),
+            _ => None,
         };
-        taken.extend(first..=last.min(first.saturating_add(50)));
+        let by_person = want.numbers.get(&at);
+        let by_person = by_person.map(|n| (n.season.unwrap_or_else(|| season_of(&out.choice, &row(at).parts)), n.first, n.last));
+        by_person.or(row(at).number).or_else(of_name)
+    };
+    let own = season_of(&out.choice, &row(at).parts);
+    let mut taken: BTreeSet<u32> = BTreeSet::new();
+    for (season, first, last) in r.main.iter().filter(|o| **o != at).filter_map(|o| told(*o)) {
+        if season == own {
+            taken.extend(first..=last.min(first.saturating_add(50)));
+        }
     }
     let last = *taken.last()?;
     // Of a season that begins in the middle nothing is missing before it.

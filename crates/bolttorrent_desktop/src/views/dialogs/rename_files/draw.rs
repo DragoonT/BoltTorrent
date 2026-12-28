@@ -47,7 +47,7 @@ pub(super) fn quiet(id: impl Into<SharedString>, icon: &'static str, label: &str
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text_2)
         .hover(move |s| s.text_color(ink))
-        .child(theme::svg_icon_inherit(icon, 14.))
+        .child(theme::svg_icon_inherit(icon, 16.))
         .child(label.to_owned())
 }
 
@@ -140,7 +140,7 @@ impl RenameFilesView {
         let tables = (!out.rows.is_empty()).then(|| self.tables(r, out, window, p, cx));
         let inner = |el: AnyElement| div().flex_shrink_0().px(px(SIDE)).child(el);
         div()
-            .id("rf-scroll")
+            .named("rf-scroll")
             .track_scroll(&self.scroll)
             .key_scroll(&self.scroll)
             .flex_1()
@@ -263,7 +263,7 @@ impl RenameFilesView {
             .child(
                 div()
                     .relative()
-                    .h(px(marks::height() + 2.))
+                    .h(px(marks::height() + 5.))
                     .child(
                         Input::new(&state)
                             .appearance(false)
@@ -552,6 +552,18 @@ fn learned(out: &Outcome) -> String {
     let c = &out.choice;
     if c.season != 1 {
         all.push(Lf!("Files that name no season get season {n}.", "Файлы без номера сезона получат сезон {n}.", n = c.season));
+    }
+    for (found, shift) in &c.seasons {
+        let from = found.unwrap_or(c.season);
+        if let Some(to) = shift.season {
+            all.push(Lf!("Season {from} becomes season {to}.", "Сезон {from} станет сезоном {to}."));
+        }
+        let n = shift.by.unsigned_abs();
+        if shift.by < 0 {
+            all.push(Lf!("{n} is taken off each number of season {from}.", "Из каждого номера сезона {from} вычитается {n}."));
+        } else if shift.by > 0 {
+            all.push(Lf!("{n} is added to each number of season {from}.", "К\u{a0}каждому номеру сезона {from} прибавляется {n}."));
+        }
     }
     if c.subtract > 0 {
         all.push(Lf!("{n} is taken off each number.", "Из каждого номера вычитается {n}.", n = c.subtract));

@@ -27,13 +27,10 @@ pub trait FilesApi: Send + Sync + 'static {
     fn rename_path(&self, hash: &str, from: Vec<String>, new_name: String) -> Call<()>;
     /// Gives many files new names, all of them or none (issue #170): `names` by the index of the file, without
     /// its folder, as `renaming::names` makes them.
-    #[allow(dead_code, reason = "the window of issue #170 calls it")]
     fn rename_files(&self, hash: &str, names: BTreeMap<u32, String>) -> Call<()>;
     /// "Put the original names back": every file and folder is called again as the torrent calls it.
-    #[allow(dead_code, reason = "the window of issue #170 calls it")]
     fn restore_names(&self, hash: &str) -> Call<()>;
     /// Whether one of them has another name now, so that there is something to put back.
-    #[allow(dead_code, reason = "the window of issue #170 calls it")]
     fn has_new_names(&self, hash: &str) -> Call<bool>;
     /// Where the biggest chosen file of a torrent lies, once all of it is there: its picture is taken from it.
     fn main_path(&self, hash: &str) -> Call<Option<PathBuf>>;

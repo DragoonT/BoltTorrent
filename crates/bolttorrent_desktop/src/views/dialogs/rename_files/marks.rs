@@ -147,13 +147,20 @@ fn tidy(mut marks: Vec<Mark>) -> Vec<Mark> {
     marks
 }
 
-/// Paints the marks at `places` (what `from` and `to` of each are, in the window) over the line in `b`, and the words under them.
-fn paint(places: &[(Pixels, Pixels, usize)], b: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
+/// Paints the marks at `places` (what `from` and `to` of each are, in the window) over the line that begins at `top` in `b`,
+/// and the words under them.
+fn paint(places: &[(Pixels, Pixels, usize)], top: Pixels, b: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut App) {
     let all = words();
     let line = theme::fs(LINE);
     let mut end = b.left();
-    for (from, to, word) in places {
-        let at = Bounds::new(point(*from - px(2.), b.top()), size(*to - *from + px(4.), line));
+    for (i, (from, to, word)) in places.iter().enumerate() {
+        // A little air round the letters; two parts that touch ("S01E01") share a hairline instead.
+        let touches = |other: Option<&(Pixels, Pixels, usize)>, side: fn(&(Pixels, Pixels, usize)) -> Pixels, own: Pixels| {
+            other.is_some_and(|o| (side(o) - own).abs() < px(1.))
+        };
+        let before = if touches(i.checked_sub(1).and_then(|i| places.get(i)), |o| o.1, *from) { px(-0.5) } else { px(2.) };
+        let after = if touches(places.get(i + 1), |o| o.0, *to) { px(-0.5) } else { px(2.) };
+        let at = Bounds::new(point(*from - before, top), size(*to - *from + before + after, line));
         let at = at.intersect(&b);
         if at.size.width <= px(0.) {
             continue;
@@ -176,7 +183,7 @@ fn paint(places: &[(Pixels, Pixels, usize)], b: Bounds<Pixels>, p: &Palette, win
         if left > *to || left + wide > b.right() {
             continue;
         }
-        let _ = shaped.paint(point(left, b.top() + line), theme::fs(UNDER), TextAlign::Left, None, window, cx);
+        let _ = shaped.paint(point(left, top + line), theme::fs(UNDER), TextAlign::Left, None, window, cx);
         end = left + wide + px(6.);
     }
 }
@@ -196,7 +203,7 @@ pub fn old_line(r: &Reading, at: usize, parts: &Parts, p: &Palette) -> AnyElemen
         p.text,
     );
     let own_p = *p;
-    let under = canvas(
+    let over = canvas(
         |b, _, _| b,
         move |b, _, window, cx| {
             let to = |i: usize, window: &Window| {
@@ -205,7 +212,7 @@ pub fn old_line(r: &Reading, at: usize, parts: &Parts, p: &Palette) -> AnyElemen
             let places: Vec<_> =
                 marks.iter().map(|m| (to(m.range.start, window), to(m.range.end, window), m.word)).collect();
             window.with_content_mask(Some(ContentMask { bounds: b.dilate(px(2.)) }), |window| {
-                paint(&places, b, &own_p, window, cx)
+                paint(&places, b.top(), b, &own_p, window, cx)
             });
         },
     );
@@ -213,8 +220,9 @@ pub fn old_line(r: &Reading, at: usize, parts: &Parts, p: &Palette) -> AnyElemen
         .relative()
         .w_full()
         .h(px(height()))
-        .child(under.cover())
         .child(div().w_full().truncate().text(LETTERS, LINE).child(words))
+        // Over the letters, as in the box of the new name.
+        .child(over.cover())
         .into_any_element()
 }
 
@@ -229,9 +237,13 @@ pub fn over_box(state: &Entity<InputState>, marks: Vec<Mark>, ending: String, p:
             let of = |range: Range<usize>| s.range_to_bounds(&range).filter(|_| range.end <= len);
             let places: Vec<_> =
                 marks.iter().filter_map(|m| of(m.range.clone()).map(|at| (at.left(), at.right(), m.word))).collect();
-            let end = of(len..len).map(|at| at.right());
+            // The letters stand where the box has put them.
+            let line = theme::fs(LINE);
+            let end = of(len..len);
+            let top = end.map_or(b.top(), |at| at.center().y - line / 2.).max(b.top());
+            let end = end.map(|at| at.right());
             window.with_content_mask(Some(ContentMask { bounds: b.dilate(px(2.)) }), |window| {
-                paint(&places, b, &p, window, cx);
+                paint(&places, top, b, &p, window, cx);
                 let Some(end) = end else { return };
                 let run = TextRun {
                     len: ending.len(),
@@ -243,8 +255,7 @@ pub fn over_box(state: &Entity<InputState>, marks: Vec<Mark>, ending: String, p:
                 };
                 let shaped = window.text_system().shape_line(ending.into(), theme::fs(LETTERS), &[run], None);
                 if end + shaped.width() <= b.right() {
-                    let at = point(end + px(3.), b.top());
-                    let _ = shaped.paint(at, theme::fs(LINE), TextAlign::Left, None, window, cx);
+                    let _ = shaped.paint(point(end + px(3.), top), line, TextAlign::Left, None, window, cx);
                 }
             });
         },

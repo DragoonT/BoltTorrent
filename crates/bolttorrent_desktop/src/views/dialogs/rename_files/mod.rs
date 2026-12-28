@@ -11,7 +11,7 @@ mod marks;
 pub mod plan;
 mod table;
 
-use std::{collections::HashMap, rc::Rc, sync::Arc};
+use std::{collections::HashMap, rc::Rc, sync::Arc, time::Duration};
 
 use bolttorrent_services::renaming::{Choice, How};
 use gpui_kit::{
@@ -155,6 +155,13 @@ impl RenameFilesView {
             cx.notify();
         })
         .detach();
+        cx.subscribe(&model, |this, _, ev: &UiEvent, cx| {
+            if matches!(ev, UiEvent::NamesChanged(_)) {
+                this.asked = None;
+                this.look_at_names(cx);
+            }
+        })
+        .detach();
         Self {
             model,
             focus: DialogFocus::new(cx),
@@ -168,12 +175,12 @@ impl RenameFilesView {
         }
     }
 
-    /// The menu bar and the palette offer to put the names back of the selected torrent: whether there are any is asked once.
+    /// The menu bar and the palette offer to put the names back of the selected torrent: whether there are any is asked once,
+    /// and again when its names have changed.
     fn look_at_names(&mut self, cx: &mut Context<Self>) {
         let m = self.model.read(cx);
         let now = m.selected_torrent().filter(|t| can(t)).map(|t| t.info_hash.clone());
-        let known = m.other_names.as_ref().is_some_and(|(h, _)| Some(h) == now.as_ref());
-        if now != self.asked || now.is_some() && !known && m.other_names.is_none() {
+        if now != self.asked {
             self.asked = now.clone();
             if let Some(hash) = now {
                 self.model.update(cx, |m, cx| m.ask_other_names(hash, cx).detach());
@@ -213,7 +220,7 @@ impl RenameFilesView {
         cx.after(call, move |this, rows, cx| {
             let Some(job) = this.job.as_mut().filter(|j| Some(&j.ask.hash) == hash.as_ref()) else { return };
             match rows {
-                Ok(rows) => this.read(&rows, cx),
+                Ok(rows) => this.read(rows, None, cx),
                 Err(e) => {
                     job.said = Some(Said::Failed(engine_text(&format!("{e:#}"))));
                     cx.notify();
@@ -222,28 +229,45 @@ impl RenameFilesView {
         });
     }
 
-    /// Reads the names, at the opening and again when they have changed.
-    fn read(&mut self, rows: &[FileRow], cx: &mut Context<Self>) {
+    /// Reads the names, at the opening and again when they have changed; `said` is told once they are read.
+    fn read(&mut self, rows: Vec<FileRow>, said: Option<Said>, cx: &mut Context<Self>) {
         let m = self.model.read(cx);
         let suffix = m.snap.as_ref().map(|s| s.settings.incomplete_suffix.clone()).unwrap_or_default();
-        let original = self
-            .job
-            .as_ref()
-            .and_then(|j| m.torrent(&j.ask.hash))
-            .map(|t| t.name.clone());
+        let Some(job) = &self.job else { return };
+        let name = m.torrent(&job.ask.hash).map_or(job.name.clone(), |t| t.name.clone());
+        let ask = job.ask.clone();
+        let folder = ask.folder.clone();
+        if rows.len() <= AT_ONCE {
+            return self.take(Reading::new(&name, &rows, &folder, &suffix), said, cx);
+        }
+        self.job.iter_mut().for_each(|j| j.reading = None);
+        let work = cx.background_executor().spawn(async move { Reading::new(&name, &rows, &folder, &suffix) });
+        cx.after(work, move |this, r, cx| {
+            if this.job.as_ref().is_some_and(|j| j.reading.is_none() && j.ask == ask) {
+                this.take(r, said, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn take(&mut self, r: Reading, said: Option<Said>, cx: &mut Context<Self>) {
         let Some(job) = &mut self.job else { return };
-        let r = Reading::new(&original.unwrap_or_else(|| job.name.clone()), rows, &job.ask.folder, &suffix);
         // What was told of single files was told of their old names.
         job.want.example = None;
         job.want.numbers.clear();
         job.want.choice.typed.clear();
         job.want.choice.ticked.clear();
+        job.want.left.clear();
         job.want.answered.clear();
         job.editing = None;
         job.reading = Some(Arc::new(r));
+        // What another thread still plans is of the names from before: it is not waited for.
+        job.planning = false;
+        job.done = 0;
         job.out = Rc::default();
         self.fields.clear();
         self.replan(cx);
+        self.job.iter_mut().for_each(|j| j.said = said.clone());
         self.first_example(cx);
     }
 
@@ -517,9 +541,9 @@ impl RenameFilesView {
                     }
                 }
             }
-            if job.want.answered.iter().any(|c| c.kind == Kind::Alike && c.meets(files)) {
-                job.want.alike = false;
-            }
+            files.iter().for_each(|at| {
+                job.want.left.remove(at);
+            });
             job.want.answered.retain(|c| !c.meets(files));
         });
     }
@@ -590,10 +614,7 @@ impl RenameFilesView {
                 match &done {
                     Ok(None) => this.close(cx),
                     Ok(Some(rows)) => {
-                        this.read(rows, cx);
-                        if let Some(job) = &mut this.job {
-                            job.said = Some(Said::Changed);
-                        }
+                        this.read(rows.clone(), Some(Said::Changed), cx);
                     }
                     Err(e) => job.said = Some(Said::Failed(engine_text(&format!("{e:#}")))),
                 }
@@ -696,24 +717,28 @@ impl Job {
         }
     }
 
+    fn leave_alike(&mut self, card: Card) {
+        self.want.left.extend(&card.files);
+        self.answer_card(card);
+    }
+
     /// The folder of file `at` counts from `first` on.
     fn count_from(&mut self, r: &Reading, at: usize, first: u32) {
-        use bolttorrent_services::renaming::Episode;
         let Some(card) = self.out.cards.iter().find(|(c, _)| c.kind == Kind::Alike && c.files.contains(&at)) else {
             return;
         };
         let folder = r.files[at].folder();
         let of: Vec<_> = (card.0.files.iter())
             .filter(|i| r.files[**i].folder() == folder)
-            .filter_map(|i| match self.out.rows[*i].parts.episode {
-                Episode::Found { first, last, .. } => Some((*i, first, last)),
-                _ => None,
+            .filter_map(|i| {
+                let told = self.want.numbers.get(i).and_then(|n| Some((n.season?, n.first, n.last)));
+                Some((*i, told.or(self.out.rows[*i].number)?))
             })
             .collect();
-        let least = of.iter().map(|f| f.1).min().unwrap_or(0);
-        for (i, had, last) in of {
-            let season = self.out.rows[i].parts.season.map(|s| s.n);
-            self.want.numbers.insert(i, Number { season, first: had - least + first, last: last - least + first });
+        let least = of.iter().map(|(_, n)| n.1).min().unwrap_or(0);
+        for (i, (season, had, last)) in of {
+            let number = Number { season: Some(season), first: had - least + first, last: last - least + first };
+            self.want.numbers.insert(i, number);
         }
     }
 }
@@ -793,8 +818,17 @@ impl AppModel {
         let call = self.backend().files().restore_names(&hash);
         let what = L("Couldn't put the former names back", "Не удалось вернуть прежние имена");
         let done = self.act(what, call, cx);
+        const TOPIC: &str = "former-names";
+        // Thousands of files take some seconds.
+        let slow = cx.after_time(Duration::from_millis(400), |m, cx| {
+            let text = L("Putting the former names back…", "Возвращаем прежние имена…");
+            m.toast_joined(TOPIC, "", ToastTone::Info, Some(0), None, |_| text.to_owned(), cx);
+        });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if done.await.is_some() {
+            let done = done.await;
+            drop(slow);
+            let _ = this.update(cx, |m, cx| m.dismiss_topic(TOPIC, cx));
+            if done.is_some() {
                 let _ = this.update(cx, |m, cx| {
                     m.names_changed(&hash, cx);
                     m.say(L("The former names are back", "Прежние имена на месте").to_owned(), ToastTone::Ok, cx);
@@ -843,6 +877,15 @@ impl Render for RenameFilesView {
         };
         if self.job.is_none() {
             return div().size_0().into_any_element();
+        }
+        if !at.leaving {
+            // An answer takes its button away with it: the keys stay in the window.
+            let card = self.focus.handle.clone();
+            window.on_next_frame(move |window, cx| {
+                if window.focused(cx).is_none_or(|f| !f.is_rendered(window)) && card.is_rendered(window) {
+                    window.focus(&card, cx);
+                }
+            });
         }
         self.draw(at, window, &p, cx)
     }

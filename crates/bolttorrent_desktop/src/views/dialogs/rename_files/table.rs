@@ -41,10 +41,10 @@ impl RenameFilesView {
     pub(super) fn tables(&mut self, r: &Reading, out: &Rc<Outcome>, window: &mut Window, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let job = self.job.as_ref().expect("drawn while there is one");
         let editing = job.editing.as_ref().map(|e| e.0);
-        // What is asked about stands in its question.
+        // What is asked about stands in its question, until it is answered.
         let whole = |kind: Kind| matches!(kind, Kind::NoNumbers | Kind::NumberLeftOut | Kind::Alike);
         let asked: HashSet<usize> = (out.cards.iter())
-            .filter(|(c, _)| !whole(c.kind))
+            .filter(|(c, open)| *open && !whole(c.kind))
             .flat_map(|(c, _)| c.files.iter().copied())
             .filter(|at| Some(*at) != editing)
             .collect();
@@ -224,7 +224,7 @@ impl RenameFilesView {
             .child(div().min_w_0().truncate().text_color(tone).child(stem.to_owned()))
             .child(div().flex_shrink_0().text_color(p.text_3).child(ending.to_owned()))
             .tooltip(tip(file.name().to_owned()));
-        line(p)
+        line()
             .group(group)
             .border_t_1()
             .border_color(p.line)
@@ -238,8 +238,7 @@ impl RenameFilesView {
     }
 }
 
-fn line(p: &Palette) -> Div {
-    let _ = p;
+fn line() -> Div {
     div().w_full().px(px(SIDE)).row(12.).text(13., 18.)
 }
 
@@ -249,7 +248,7 @@ fn arrow(p: &Palette) -> Div {
 
 /// What the two halves are.
 fn head(p: &Palette) -> Div {
-    line(p)
+    line()
         .min_h(px(26.))
         .text(12., 16.)
         .text_color(p.text_3)
@@ -266,7 +265,7 @@ fn folder_line(at: usize, r: &Reading, out: &Outcome, p: &Palette) -> AnyElement
     let note = special.then(|| {
         L("season 0 in the names, as servers have it for specials", "в\u{a0}имени будет сезон 0, так принято у\u{a0}спецвыпусков")
     });
-    line(p)
+    line()
         .gap(px(8.))
         .min_h(px(32.))
         .border_t_1()
@@ -288,7 +287,7 @@ fn folder_line(at: usize, r: &Reading, out: &Outcome, p: &Palette) -> AnyElement
 
 fn mate_line(at: usize, r: &Reading, out: &Outcome, p: &Palette) -> AnyElement {
     let new = out.rows[at].new.clone().unwrap_or_default();
-    line(p)
+    line()
         .min_h(px(24.))
         .text(12., 17.)
         .text_color(p.text_3)

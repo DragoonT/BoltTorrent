@@ -2,7 +2,8 @@
 
 use std::rc::Rc;
 
-use bolttorrent_services::renaming::{Episode, Why};
+use bolttorrent_services::renaming::Why;
+use gpui_kit::base::input::{Enter, IndentInline, OutdentInline};
 use gpui_kit::{
     AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window,
@@ -71,7 +72,7 @@ impl RenameFilesView {
             open += usize::from(*asks);
             // The question stays while somebody types in it.
             if *asks || typing.is_some_and(|at| card.files.contains(&at)) {
-                let nth = before.entry(out.rows[card.files[0]].parts.season.map(|s| s.n)).or_insert(0);
+                let nth = before.entry(plan::season_of(&out.choice, &out.rows[card.files[0]].parts)).or_insert(0);
                 cards.push(self.question(card, r, out, *nth, window, p, cx));
                 *nth += usize::from(*asks && card.kind == Kind::Number);
             } else {
@@ -109,8 +110,8 @@ impl RenameFilesView {
         let first = card.files[0];
         let row = &out.rows[first];
         let words = match (card.kind, card.files.len()) {
-            (Kind::Alike, _) if self.job.as_ref().is_some_and(|j| j.want.alike) => {
-                L("The numbers of the folders stay as they are", "Номера в\u{a0}папках остались как есть").to_owned()
+            (Kind::Alike | Kind::Twice, _) if self.job.as_ref().is_some_and(|j| j.want.left.contains(&first)) => {
+                L("The numbers stay as they are", "Номера остались как есть").to_owned()
             }
             (Kind::Alike, _) => L("The folders are counted one after another", "Папки считаются одна за другой").to_owned(),
             (_, 2..) => L("The names differ now", "Имена теперь разные").to_owned(),
@@ -266,10 +267,7 @@ impl RenameFilesView {
                         .iter()
                         .filter_map(|at| {
                             let told = self.job.as_ref().and_then(|j| j.want.numbers.get(at)).map(|n| n.first);
-                            told.or(match out.rows[*at].parts.episode {
-                                Episode::Found { first, .. } => Some(first),
-                                _ => None,
-                            })
+                            told.or(out.rows[*at].number.map(|n| n.1))
                         })
                         .min()
                         .unwrap_or(1);
@@ -299,13 +297,37 @@ impl RenameFilesView {
                         .child(act("rf-alike", L("Leave them so", "Оставить так"), p).on_click(cx.listener(
                             move |this, _, _, cx| {
                                 let card = all.clone();
-                                this.change(cx, |job, _| {
-                                    job.want.alike = true;
-                                    job.answer_card(card);
-                                })
+                                this.change(cx, |job, _| job.leave_alike(card))
                             },
                         ))),
                 )
+            }
+            Kind::Twice => {
+                let (n, all) = (card.files.len(), card.clone());
+                let words = if n == 2 {
+                    L("Two files have one number", "У\u{a0}двух файлов один номер").to_owned()
+                } else {
+                    let ru_files = plural(n as u64, ["", ""], ["файла", "файлов", "файлов"]);
+                    Lf!("{files} have one number", "Один номер у\u{a0}{n} {ru_files}", files = files_n(n))
+                };
+                let mut body = body.child(head("circle-question-mark", p.amber, words)).child(small(
+                    L("A media library would show only one of them.", "Медиатека показала бы только один из них."),
+                    p,
+                ));
+                for at in card.files.iter().copied().take(12) {
+                    let new = out.rows[at].new.clone().unwrap_or_default();
+                    let stem = new.strip_suffix(r.files[at].ending()).unwrap_or(&new).to_owned();
+                    let name = self.name_box(at, &stem, false, false, window, p, cx);
+                    body = body.child(div().col().gap(px(4.)).child(old(at)).child(div().row(0.).child(name)));
+                }
+                body.child(buttons().child(
+                    act(format!("rf-alike-{first}"), L("Leave them so", "Оставить так"), p).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            let card = all.clone();
+                            this.change(cx, |job, _| job.leave_alike(card))
+                        },
+                    )),
+                ))
             }
             Kind::Same => {
                 let n = card.files.len();
@@ -434,7 +456,22 @@ impl RenameFilesView {
             TextBox::Line(state) => frame.rest().child(
                 Input::new(&state).appearance(false).bordered(false).h(px(30.)).px(px(10.)).text_size(theme::fs(13.)),
             ),
-            TextBox::Area(state) => frame.w_full().child(
+            // Tab goes on and Enter is done with it, as in a box of one line.
+            TextBox::Area(state) => frame
+                .w_full()
+                .capture_action(cx.listener(|_, _: &IndentInline, window, cx| {
+                    cx.stop_propagation();
+                    window.focus_next(cx);
+                }))
+                .capture_action(cx.listener(|_, _: &OutdentInline, window, cx| {
+                    cx.stop_propagation();
+                    window.focus_prev(cx);
+                }))
+                .capture_action(cx.listener(|this, _: &Enter, window, cx| {
+                    cx.stop_propagation();
+                    this.entered(window, cx);
+                }))
+                .child(
                 Textarea::new(&state)
                     .appearance(false)
                     .bordered(false)

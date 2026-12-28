@@ -237,12 +237,12 @@ impl DetailsView {
                 this.rename_many(Vec::new(), cx)
             };
             bar = bar.child(if wide {
-                button("dt-rename-files", Variant::Quiet, true, Some(glyph::RENAME_FILES), rename_files::label(), false, p)
+                button("dt-rename-files", Variant::Quiet, true, Some(glyph::RENAME), rename_files::label(), false, p)
                     .debug_selector(|| "dt-rename-files".into())
                     .on_click(cx.listener(all))
                     .into_any_element()
             } else {
-                icon_button("dt-rename-files", glyph::RENAME_FILES, true, rename_files::label(), p)
+                icon_button("dt-rename-files", glyph::RENAME, true, rename_files::label(), p)
                     .debug_selector(|| "dt-rename-files".into())
                     .on_click(cx.listener(all))
                     .into_any_element()
