@@ -248,8 +248,7 @@ async fn stuck(w: &World) -> fs::File {
     HOOKS.lock().retain(|(hash, _)| *hash != w.hash);
     drop(other);
     assert!(w.sh().names_left(&w.hash) && !w.home().join("ep 1.mkv").exists());
-    let file = held.lock().take().unwrap();
-    file
+    held.lock().take().unwrap()
 }
 
 #[cfg(windows)]
@@ -428,6 +427,17 @@ async fn two_thousand_files_measured() {
         stop.store(true, std::sync::atomic::Ordering::SeqCst);
         println!("{what}: {took:?}, held for {:?}, {}", watch.join().unwrap(), done.is_ok());
     };
+    // What the drive takes for as many plain renames, nobody having the files open.
+    let plain = w.root().join("plain");
+    fs::create_dir_all(&plain).unwrap();
+    for i in 0..2000 {
+        fs::write(plain.join(format!("ep {i}.mkv")), [1; 100]).unwrap();
+    }
+    let at = Instant::now();
+    for i in 0..2000 {
+        disk::rename_noreplace(&plain.join(format!("ep {i}.mkv")), &plain.join(format!("Show - S01E{i}.mkv"))).unwrap();
+    }
+    println!("2000 plain renames: {:?}", at.elapsed());
     let new = (0..2000).map(|i| (i, format!("Show - S01E{i}.mkv"))).collect();
     watched("2000 files", w.engine().rename_files(&w.hash, new)).await;
     let round = (0..2000).map(|i| (i, format!("Show - S01E{}.mkv", (i + 1) % 2000))).collect();
@@ -510,6 +520,13 @@ async fn a_rename_cut_off_waits_for_its_drive() {
         if remove {
             w.engine().remove(&w.hash, false).await.unwrap();
             w.close().await;
+            // Still away at the next start, with nothing of it to be seen.
+            let (home, elsewhere) = (w.root().join("dl"), w.root().join("elsewhere"));
+            fs::rename(&home, &elsewhere).unwrap();
+            w.engine_again();
+            assert!(path.exists() && w.sh().names_left(&w.hash));
+            w.close().await;
+            fs::rename(&elsewhere, &home).unwrap();
             on(Some(drive));
             w.engine_again();
             assert_eq!(on_disk(&w), ALL);
