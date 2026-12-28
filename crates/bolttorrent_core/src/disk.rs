@@ -36,7 +36,7 @@ use anyhow::{Context, bail, ensure};
 use librqbit::{
     KEPT_FOLDER, KeptEnds, ManagedTorrentShared, TorrentMetadata,
     storage::{
-        BoxStorageFactory, FileStamp, OnDisk, StorageFactory, StorageFactoryExt, TorrentStorage,
+        BoxStorageFactory, FileStamp, OnDisk, Portions, StorageFactory, StorageFactoryExt, TorrentStorage,
         filesystem::{FilesystemStorageFactory, OurFileExt},
     },
 };

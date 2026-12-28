@@ -792,6 +792,20 @@ fn a_folder_renamed_in_two_steps_is_never_lost() {
     assert_eq!(std::fs::read(root.join("taken")).unwrap(), b"other");
 }
 
+/// Gives the file its room as the session does. False: `go_on` told it to stop.
+fn in_portions(disk: &DiskStorage, file: usize, length: u64, go_on: &mut dyn FnMut(u64) -> bool) -> anyhow::Result<bool> {
+    let mut at = Portions::default();
+    loop {
+        disk.size_portion(file, length, &mut at)?;
+        if at.done >= length {
+            return Ok(true);
+        }
+        if !go_on(at.done) {
+            return Ok(false);
+        }
+    }
+}
+
 /// Issue #176, by the system's own calls: the room for a large file comes in portions. Stopped after the first
 /// one it keeps what it has and what is in it, and goes on to a whole file.
 #[test]
@@ -804,7 +818,7 @@ fn room_comes_in_portions_and_a_stopped_one_goes_on() {
     assert!(disk.reserves());
     assert_eq!(disk.takes_portions(0, LENGTH), !cfg!(windows), "Windows gives all of it at once");
     let mut said = Vec::new();
-    let whole = disk.size_in_portions(0, LENGTH, &mut |at| {
+    let whole = in_portions(&disk, 0, LENGTH, &mut |at| {
         said.push(at);
         false
     });
@@ -816,7 +830,7 @@ fn room_comes_in_portions_and_a_stopped_one_goes_on() {
         assert!(there.len() < LENGTH && there.len() <= said[0], "no length without its room: {}", there.len());
     }
     let mut last = 0;
-    let whole = disk.size_in_portions(0, LENGTH, &mut |at| {
+    let whole = in_portions(&disk, 0, LENGTH, &mut |at| {
         assert!(at > last && at < LENGTH);
         last = at;
         true
@@ -835,7 +849,7 @@ fn room_comes_in_portions_and_a_stopped_one_goes_on() {
     assert_eq!(&buf, b"begun\0\0\0");
     disk.pread_exact(0, LENGTH - 8, &mut buf).unwrap();
     assert_eq!(buf, [0u8; 8]);
-    assert!(disk.size_in_portions(0, LENGTH, &mut |_| panic!("it is whole")).unwrap());
+    assert!(in_portions(&disk, 0, LENGTH, &mut |_| panic!("it is whole")).unwrap());
 }
 
 /// More than the drive has is said before anything is taken, and the file stays as it was.
@@ -847,7 +861,7 @@ fn too_little_room_is_said_at_once() {
     std::fs::write(&path, b"begun").unwrap();
     let disk = storage(&DiskLayout::new(dir.path(), &meta(&["film.mkv"]), true, false), 1);
     let before = std::time::Instant::now();
-    let refused = disk.size_in_portions(0, 1 << 46, &mut |at| panic!("{at} taken")).unwrap_err();
+    let refused = in_portions(&disk, 0, 1 << 46, &mut |at| panic!("{at} taken")).unwrap_err();
     assert!(before.elapsed() < Duration::from_secs(5));
     assert_eq!(refused.downcast_ref::<std::io::Error>().unwrap().kind(), std::io::ErrorKind::StorageFull);
     assert_eq!(std::fs::read(&path).unwrap(), b"begun");
@@ -868,7 +882,7 @@ fn how_long_room_takes() {
         let began = std::time::Instant::now();
         for i in 0..names.len() {
             if portions {
-                assert!(disk.size_in_portions(i, 200_000, &mut |_| true).unwrap());
+                assert!(in_portions(&disk, i, 200_000, &mut |_| true).unwrap());
             } else {
                 disk.ensure_file_length(i, 200_000).unwrap();
             }
@@ -880,7 +894,7 @@ fn how_long_room_takes() {
         let disk = storage(&DiskLayout::new(dir.path(), &meta(&["film.mkv"]), true, false), 1);
         let (length, began, mut worst, mut last) = (gb << 30, std::time::Instant::now(), Duration::ZERO, Duration::ZERO);
         if portions {
-            let whole = disk.size_in_portions(0, length, &mut |_| {
+            let whole = in_portions(&disk, 0, length, &mut |_| {
                 worst = worst.max(began.elapsed() - last);
                 last = began.elapsed();
                 true

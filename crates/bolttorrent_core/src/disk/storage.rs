@@ -302,43 +302,33 @@ impl TorrentStorage for DiskStorage {
     }
 
     /// Issue #176. Between two portions the file is let go of: a pause or a removal (`take`) gets it then.
-    fn size_in_portions(
-        &self,
-        file_id: usize,
-        length: u64,
-        go_on: &mut dyn FnMut(u64) -> bool,
-    ) -> anyhow::Result<bool> {
-        if !self.takes_portions(file_id, length) {
-            self.ensure_file_length(file_id, length)?;
-            return Ok(true);
-        }
-        let first = {
-            let mut places = self.layout.places.lock();
-            let place = places.get_mut(file_id).and_then(Option::as_mut).context("no such file")?;
-            place.preallocated = true;
-            place.on_disk().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len())
+    fn size_portion(&self, file_id: usize, length: u64, at: &mut Portions) -> anyhow::Result<()> {
+        let had = match at.had {
+            Some(had) => had,
+            None if !self.takes_portions(file_id, length) => {
+                self.ensure_file_length(file_id, length)?;
+                at.done = length;
+                return Ok(());
+            }
+            None => {
+                let mut places = self.layout.places.lock();
+                let place = places.get_mut(file_id).and_then(Option::as_mut).context("no such file")?;
+                place.preallocated = true;
+                place.on_disk().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len())
+            }
         };
-        let mut at = 0;
-        loop {
-            self.layout.mark_changed();
-            let taken = self.write_alone(file_id, |path, file| {
-                let taken = reserve::next_portion(path, file, at, length);
-                if taken.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::StorageFull) {
-                    // The storage of a check is the only one that writes.
-                    reserve::give_back(file, first, !self.checked);
-                }
-                Ok(taken?)
-            });
-            self.layout.mark_changed();
-            at = taken?;
-            self.write(file_id, |file| Ok(reserve::settle_portion(file)?))?;
-            if at >= length {
-                return Ok(true);
+        at.had = Some(had);
+        self.layout.mark_changed();
+        let taken = self.write_alone(file_id, |path, file| {
+            let taken = reserve::next_portion(path, file, at.done, length);
+            if taken.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::StorageFull) {
+                reserve::give_back(file, had, !self.checked);
             }
-            if !go_on(at) {
-                return Ok(false);
-            }
-        }
+            Ok(taken?)
+        });
+        self.layout.mark_changed();
+        at.done = taken?;
+        self.write(file_id, |file| Ok(reserve::settle_portion(file)?))
     }
 
     fn data_flusher(&self) -> Option<librqbit::storage::DataFlusher> {

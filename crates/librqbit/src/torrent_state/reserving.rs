@@ -7,6 +7,12 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use serde::Serialize;
 
+use super::{
+    ManagedTorrentShared, TorrentMetadata,
+    paused::{log_sized, own_change, to_be_sized},
+};
+use crate::storage::{Portions, TorrentStorage};
+
 /// Shorter than this it is not told of: a state that comes and goes says nothing.
 const TOLD_AFTER: Duration = Duration::from_secs(1);
 
@@ -65,10 +71,77 @@ impl Reserving {
         }
     }
 
+    /// So much is to come after the files that are done: some were chosen or unchosen meanwhile.
+    pub(crate) fn to_come(&self, bytes: u64) {
+        if let Some(run) = &mut *self.0.lock() {
+            run.room.total = run.before + bytes;
+        }
+    }
+
+    /// Room is taken now, however short that is.
+    pub(crate) fn is_on(&self) -> bool {
+        self.0.lock().is_some()
+    }
+
     /// None while nothing is taken, or not for long yet.
     pub(crate) fn told(&self) -> Option<ReservedRoom> {
         self.0.lock().as_ref().filter(|r| r.since.elapsed() >= TOLD_AFTER).map(|r| r.room)
     }
+}
+
+/// `paused::size_chosen_files` where that takes the room too. Each portion has a place of its own among the
+/// jobs of the disk: the other torrents need those, and all of it can last. Between two of them it is asked
+/// whether the torrent still `runs`. Returns the files that did not get all.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn size_in_portions(
+    shared: &ManagedTorrentShared,
+    metadata: &TorrentMetadata,
+    files: &dyn TorrentStorage,
+    chosen: &[usize],
+    on_disk: Option<&[Option<u64>]>,
+    keeps_tail: impl Fn(usize) -> bool,
+    runs: impl Fn() -> bool,
+) -> Vec<usize> {
+    let to_do = |idx: usize| {
+        let length = metadata.file_infos.get(idx).filter(|f| !f.attrs.padding).map_or(0, |f| f.len);
+        let there = on_disk.and_then(|all| all.get(idx).copied().flatten());
+        if there == Some(length) { 0 } else { length }
+    };
+    let _run = shared.reserving.begin(chosen.iter().map(|i| to_do(*i)).sum());
+    let mut left = Vec::new();
+    for &idx in chosen {
+        if !runs() {
+            shared.reserving.file_done(to_do(idx));
+            left.push(idx);
+            continue;
+        }
+        let Some(fi) = to_be_sized(metadata, files, idx, on_disk, keeps_tail(idx)) else {
+            shared.reserving.file_done(to_do(idx));
+            continue;
+        };
+        let _ours = own_change(shared, files, idx, fi.len, on_disk);
+        let now = Instant::now();
+        let mut at = Portions::default();
+        let sized = loop {
+            let portion = || files.size_portion(idx, fi.len, &mut at);
+            if let Err(e) = shared.spawner.block_in_place_with_semaphore(portion).await {
+                break Some(Err(e));
+            }
+            if at.done >= fi.len {
+                break Some(Ok(()));
+            }
+            shared.reserving.reached(at.done);
+            if !runs() {
+                break None;
+            }
+        };
+        shared.reserving.file_done(to_do(idx));
+        match sized {
+            Some(sized) => log_sized(shared, fi, sized, now),
+            None => left.push(idx),
+        }
+    }
+    left
 }
 
 #[cfg(test)]
@@ -87,6 +160,8 @@ mod tests {
         r.file_done(60);
         r.reached(70);
         assert_eq!(r.told(), Some(ReservedRoom { done: 100, total: 100 }), "never past its end");
+        r.to_come(200);
+        assert_eq!(r.told().unwrap().total, 260);
         drop(whole);
         assert_eq!(r.told(), None);
         drop(r.begin(0));

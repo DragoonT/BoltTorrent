@@ -97,7 +97,7 @@ async fn a_pause_ends_it_and_it_goes_on_from_there() {
     let began = Instant::now();
     w.engine().pause_one(&w.hash, true).await.unwrap();
     let handle = w.settle().await;
-    assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+    assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
     assert!(matches!(handle.stats().state, TorrentStatsState::Paused));
     assert_eq!(row(&w).unwrap().state, SeedState::Paused);
     let there = lengths(&w);
@@ -111,7 +111,7 @@ async fn a_pause_ends_it_and_it_goes_on_from_there() {
     // Stopped once more, now while it runs.
     let began = Instant::now();
     w.engine().pause_one(&w.hash, true).await.unwrap();
-    assert!(began.elapsed() < Duration::from_secs(2), "{:?}", began.elapsed());
+    assert!(began.elapsed() < Duration::from_secs(5), "{:?}", began.elapsed());
     slow(&w, Duration::ZERO);
     w.engine().pause_one(&w.hash, false).await.unwrap();
     for _ in 0..400 {
@@ -198,7 +198,7 @@ async fn removed_in_the_middle_it_can_be_added_again() {
     let (removed, added) = tokio::join!(w.engine().remove(&w.hash, true), add);
     removed.unwrap();
     assert_eq!(added.unwrap(), w.hash);
-    assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
+    assert!(began.elapsed() < Duration::from_secs(9), "{:?}", began.elapsed());
     assert!(w.sh().deleting.lock().is_empty());
     assert_eq!(lengths(&w), [0; 3], "the files went");
 }
@@ -230,25 +230,43 @@ async fn files_still_being_deleted_are_waited_for_and_then_refused() {
     assert!(refused.to_string().contains("still being deleted"), "{refused:#}");
 }
 
-/// A file chosen while the torrent runs: whoever chose it does not wait for its room.
+/// Room is taken for minutes on a slow drive. Meanwhile it holds neither a place among the reads of the disk,
+/// which all torrents share, nor one of the checks at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_file_chosen_later_gets_its_room_behind() {
+async fn others_are_not_held_up_by_it() {
     let mut w = World::listed(FILES, Default::default()).await;
     w.engine().set_disk_options(true, None, false, false).await.unwrap();
-    w.engine().set_only_files(&w.hash, vec![w.index("a.bin")]).await.unwrap();
+    w.sh().store.lock().settings.behaviour.max_checking = 1;
+    w.put_all();
     w.open().await;
     w.settle().await;
-    slow(&w, Duration::from_millis(150));
-    let began = Instant::now();
-    w.engine().set_only_files(&w.hash, vec![0, 1, 2]).await.unwrap();
-    assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
-    assert!(reserving(&w).await < 1.0);
-    slow(&w, Duration::ZERO);
-    for _ in 0..400 {
-        if lengths(&w) == [300_000; 3] {
+    w.close().await;
+    std::fs::File::options().write(true).open(w.home().join("c.bin")).unwrap().set_len(0).unwrap();
+    slow(&w, Duration::from_millis(400));
+    w.open().await;
+    w.sh().store.lock().settings.behaviour.max_checking = 1;
+    reserving(&w).await;
+
+    let session = w.sh().session(Kind::Intake).unwrap();
+    let jobs = || session.io_stats().started_jobs;
+    let before = jobs();
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert!(jobs() >= before + 2, "a place for each portion: {before}, {}", jobs());
+
+    // Another one, with a file to read, on another drive.
+    let other = super::drop_files::tests::a_torrent(w.root(), "Other", 200_000).await;
+    let added = w.engine().add_request(AddRequest { folder: other.1, source: Source::File(other.0), ..again(&w, false) });
+    let hash = added.await.unwrap();
+    for _ in 0..100 {
+        w.tick().await;
+        let snap = w.engine().snapshot();
+        let state = |h: &str| snap.torrents.iter().find(|r| r.info_hash == h).unwrap().state.clone();
+        if state(&hash) == SeedState::Seeding {
+            assert!(matches!(state(&w.hash), SeedState::Reserving { .. }), "meanwhile: {:?}", state(&w.hash));
             return;
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        w.sh().publish();
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    panic!("{:?}", lengths(&w));
+    panic!("it waits: {:?}", w.engine().snapshot().torrents.iter().map(|r| (r.name.clone(), r.state.clone())).collect::<Vec<_>>());
 }

@@ -133,6 +133,15 @@ impl<U: StorageFactory + ?Sized> StorageFactory for Box<U> {
     }
 }
 
+/// How far the room for a file is taken (`TorrentStorage::size_portion`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Portions {
+    /// So many bytes from the start of the file have theirs.
+    pub done: u64,
+    /// The length the file had before the first of them.
+    pub had: Option<u64>,
+}
+
 pub trait TorrentStorage: Send + Sync {
     // Create/open files etc.
     fn init(
@@ -183,26 +192,22 @@ pub trait TorrentStorage: Send + Sync {
     fn ensure_file_length(&self, file_id: usize, length: u64) -> anyhow::Result<()>;
 
     /// BoltTorrent (issue #176): `ensure_file_length` also takes the room for the file on its drive, and that
-    /// can last: it is done with `size_in_portions`.
+    /// can last: it is done with `size_portion`.
     fn reserves(&self) -> bool {
         false
     }
 
-    /// Whether `size_in_portions` takes more than one portion now.
+    /// Whether `size_portion` has to be called more than once now. Never for a file that is longer.
     fn takes_portions(&self, _file_id: usize, _length: u64) -> bool {
         false
     }
 
-    /// `ensure_file_length`, asking `go_on` after each portion with the bytes of the file that have their
-    /// room by then. False: it was told to stop. What the file has stays, and the next time goes on from it.
-    fn size_in_portions(
-        &self,
-        file_id: usize,
-        length: u64,
-        _go_on: &mut dyn FnMut(u64) -> bool,
-    ) -> anyhow::Result<bool> {
+    /// A portion of `ensure_file_length`; the file is done when `at.done` comes to `length`. Not called
+    /// again, what the file has stays, and one that begins anew goes on from it.
+    fn size_portion(&self, file_id: usize, length: u64, at: &mut Portions) -> anyhow::Result<()> {
         self.ensure_file_length(file_id, length)?;
-        Ok(true)
+        at.done = length;
+        Ok(())
     }
 
     /// Replace the current storage with a dummy, and return a new one that should be used instead.
@@ -369,13 +374,8 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
         (**self).takes_portions(file_id, length)
     }
 
-    fn size_in_portions(
-        &self,
-        file_id: usize,
-        length: u64,
-        go_on: &mut dyn FnMut(u64) -> bool,
-    ) -> anyhow::Result<bool> {
-        (**self).size_in_portions(file_id, length, go_on)
+    fn size_portion(&self, file_id: usize, length: u64, at: &mut Portions) -> anyhow::Result<()> {
+        (**self).size_portion(file_id, length, at)
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {

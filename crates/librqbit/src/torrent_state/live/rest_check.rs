@@ -22,7 +22,6 @@ use crate::{
         check_progress::{CheckProgress, files_in},
         initializing::pieces_to_sample,
         part_sums,
-        paused::size_chosen_files,
         stats::{CheckPhase, RestOfCheck},
     },
 };
@@ -398,10 +397,9 @@ impl TorrentStateLive {
             .map(|(i, _)| i);
         self.shared
             .spawner
-            .block_in_place_with_semaphore(|| {
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, files, None, shares, || self.runs());
-            })
+            .block_in_place_with_semaphore(|| self.size_or_leave(files, shares))
             .await;
+        self.size_left();
     }
 
     /// Every piece is known now: here, or to be downloaded.
@@ -427,9 +425,10 @@ impl TorrentStateLive {
             .block_in_place_with_semaphore(|| {
                 let chosen = (0..self.metadata.file_infos.len())
                     .filter(|idx| chosen.as_ref().is_none_or(|c| c.contains(idx)));
-                size_chosen_files(&self.shared, &self.metadata, &*self.files, chosen, None, |i| keep_tail[i], || self.runs());
+                self.size_or_leave(chosen, |i| keep_tail[i]);
             })
             .await;
+        self.size_left();
         if self.is_finished() {
             info!(id = self.shared.id, info_hash = ?self.shared.info_hash, "torrent finished");
             self.shared.reannounce.notify_waiters();

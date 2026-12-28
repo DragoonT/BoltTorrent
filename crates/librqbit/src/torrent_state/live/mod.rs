@@ -143,6 +143,7 @@ use self::{
 use super::{
     ManagedTorrent, ManagedTorrentShared, TorrentMetadata,
     paused::{TorrentStatePaused, size_chosen_files},
+    reserving::size_in_portions,
     streaming::TorrentStreams,
     utils::{TimedExistence, timeit},
 };
@@ -1272,26 +1273,46 @@ impl TorrentStateLive {
                 }
                 left.first().copied()
             };
-            let _run = state.files.reserves().then(|| {
-                let left = state.shared.left_unsized.lock();
-                let lengths = left.iter().filter_map(|i| state.metadata.file_infos.get(*i)).map(|f| f.len);
-                state.shared.reserving.begin(lengths.sum())
-            });
+            let length = |file: &usize| state.metadata.file_infos.get(*file).map_or(0, |f| f.len);
+            let to_come = || state.shared.left_unsized.lock().iter().map(length).sum::<u64>();
+            let reserves = state.files.reserves();
+            let _run = reserves.then(|| state.shared.reserving.begin(to_come()));
             while let Some(file) = next() {
-                let size = || {
-                    let one = std::iter::once(file);
-                    // An empty file has no piece and is only made: one with something in it stays as it is.
-                    let is_empty = |i: usize| state.metadata.file_infos[i].len == 0;
-                    size_chosen_files(&state.shared, &state.metadata, &*state.files, one, None, is_empty, || state.runs());
+                // An empty file has no piece and is only made: one with something in it stays as it is.
+                let is_empty = |i: usize| state.metadata.file_infos[i].len == 0;
+                let is_done = if reserves {
+                    state.shared.reserving.to_come(to_come());
+                    let (metadata, files, runs) = (&state.metadata, &*state.files, || state.runs());
+                    size_in_portions(&state.shared, metadata, files, &[file], None, is_empty, runs).await.is_empty()
+                } else {
+                    let size = || {
+                        let one = std::iter::once(file);
+                        size_chosen_files(&state.shared, &state.metadata, &*state.files, one, None, is_empty);
+                    };
+                    state.shared.spawner.block_in_place_with_semaphore(size).await;
+                    true
                 };
-                state.shared.spawner.block_in_place_with_semaphore(size).await;
                 if state.cancellation_token.is_cancelled() {
                     break;
                 }
-                state.shared.left_unsized.lock().retain(|i| *i != file);
+                if is_done {
+                    state.shared.left_unsized.lock().retain(|i| *i != file);
+                }
             }
             Ok(())
         });
+    }
+
+    /// `size_chosen_files`, but for those room is to be taken for in portions (issue #176): they get it behind
+    /// (`size_left`, called after this). They are too short, so none passes for a whole one meanwhile.
+    fn size_or_leave(&self, files: impl Iterator<Item = usize>, keeps_tail: impl Fn(usize) -> bool) {
+        let long = |i: &usize| {
+            let file = self.metadata.file_infos.get(*i);
+            file.is_some_and(|f| !f.attrs.padding && self.files.takes_portions(*i, f.len))
+        };
+        let (later, now): (Vec<usize>, Vec<usize>) = files.partition(long);
+        size_chosen_files(&self.shared, &self.metadata, &*self.files, now.into_iter(), None, keeps_tail);
+        self.shared.leave_unsized(&later);
     }
 
     /// No pause, removal or end of the session has stopped it.
@@ -1312,23 +1333,9 @@ impl TorrentStateLive {
         only_files: &HashSet<usize>,
         added: &[usize],
     ) -> anyhow::Result<()> {
-        // Before their pieces are asked for. Not those room is to be taken for in portions (issue #176):
-        // they are too short, so none passes for a whole one, and whoever chose them holds the torrent's lock.
+        // Before their pieces are asked for. Whoever chose them holds the torrent's lock.
         let keep_tail = self.files_keep_tail()?;
-        let long = |i: &usize| {
-            self.metadata.file_infos.get(*i).is_some_and(|f| !f.attrs.padding && self.files.takes_portions(*i, f.len))
-        };
-        let (later, now): (Vec<usize>, Vec<usize>) = added.iter().partition(|i| long(i));
-        size_chosen_files(
-            &self.shared,
-            &self.metadata,
-            &*self.files,
-            now.into_iter(),
-            None,
-            |i| keep_tail[i],
-            || self.runs(),
-        );
-        self.shared.leave_unsized(&later);
+        self.size_or_leave(added.iter().copied(), |i| keep_tail[i]);
         let hns = self
             .lock_write("update_only_files")
             .get_pieces_mut()?

@@ -87,6 +87,19 @@ pub(in crate::engine) fn tree(folder: &Path) -> Vec<String> {
     out
 }
 
+/// A torrent of one file of its own, which lies whole in a folder: the .torrent file, and that folder.
+pub(in crate::engine) async fn a_torrent(root: &Path, name: &str, len: usize) -> (PathBuf, PathBuf) {
+    let folder = root.join(format!("{name}-dl"));
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(format!("{name}.bin"));
+    fs::write(&file, noise(7, len)).unwrap();
+    let options = CreateTorrentOptions { piece_length: Some(PIECE as u32), ..Default::default() };
+    let made = create_torrent(&file, options, &BlockingSpawner::new(2)).await.unwrap();
+    let torrent = root.join(format!("{name}.torrent"));
+    fs::write(&torrent, made.as_bytes().unwrap()).unwrap();
+    (torrent, folder)
+}
+
 /// One download, whole on the disk, in a session without network. The engine can be closed and
 /// opened again on the same data, or on a copy of it made in the middle of a deletion.
 pub(in crate::engine) struct World {

@@ -135,7 +135,7 @@ pub(super) fn settle_portion(file: &File) -> std::io::Result<()> {
     }
 }
 
-/// The drive was full before all of it had room: what was taken for nothing goes back. `length`: what the file
+/// The drive was full before all of it had room, or nobody wants it any more: what was taken for nothing goes back. `length`: what the file
 /// had at first. `alone`: nobody has written to it since; else only what lies after its end goes.
 pub(super) fn give_back(file: &File, length: u64, alone: bool) {
     let given = || {

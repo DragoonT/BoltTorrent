@@ -4,12 +4,13 @@ use tracing::{trace, warn};
 
 use crate::{
     chunk_tracker::{ChunkTracker, HaveNeededSelected},
+    file_info::FileInfo,
     size_text::SizeText,
     storage::TorrentStorage,
     type_aliases::FileStorage,
 };
 
-use super::{ManagedTorrentShared, TorrentMetadata, streaming::TorrentStreams};
+use super::{ManagedTorrentShared, TorrentMetadata, hashed::OwnWrite, streaming::TorrentStreams};
 
 pub struct TorrentStatePaused {
     pub(crate) shared: Arc<ManagedTorrentShared>,
@@ -19,11 +20,67 @@ pub struct TorrentStatePaused {
     pub(crate) streams: Arc<TorrentStreams>,
 }
 
+/// A chosen file that is to get its length. None: it has no bytes of its own on the disk, or is longer and is not
+/// cut. `on_disk`: the lengths they have, when they were looked at a moment ago.
+pub(super) fn to_be_sized<'a>(
+    metadata: &'a TorrentMetadata,
+    files: &dyn TorrentStorage,
+    idx: usize,
+    on_disk: Option<&[Option<u64>]>,
+    keeps_tail: bool,
+) -> Option<&'a FileInfo> {
+    let fi = metadata.file_infos.get(idx).filter(|fi| !fi.attrs.padding)?;
+    let is_longer = || {
+        // Of a file with no bytes of its own `on_disk` has not asked.
+        let there = match on_disk.filter(|_| fi.len > 0) {
+            Some(lengths) => lengths.get(idx).copied().flatten(),
+            None => files.length_on_disk(idx).ok().flatten(),
+        };
+        there.is_some_and(|there| there > fi.len)
+    };
+    (!keeps_tail || !is_longer()).then_some(fi)
+}
+
+/// Issue #72: the pieces that were hashed are still here after the file gets its length; held meanwhile.
+pub(super) fn own_change<'a>(
+    shared: &'a ManagedTorrentShared,
+    files: &'a dyn TorrentStorage,
+    idx: usize,
+    len: u64,
+    on_disk: Option<&[Option<u64>]>,
+) -> Option<OwnWrite<'a>> {
+    let is_known = || shared.hashed.knows(files, idx);
+    let grows = match on_disk {
+        Some(lengths) => lengths.get(idx).copied().flatten() != Some(len) && is_known(),
+        None => {
+            let there = || files.look_on_disk(idx).ok().flatten().map(|there| there.length);
+            is_known() && there() != Some(len)
+        }
+    };
+    grows.then(|| shared.hashed.own_write(files, idx))
+}
+
+pub(super) fn log_sized(shared: &ManagedTorrentShared, fi: &FileInfo, sized: anyhow::Result<()>, since: Instant) {
+    if let Err(err) = sized {
+        warn!(
+            id=?shared.id, info_hash = ?shared.info_hash,
+            "Error setting length for file {:?} to {}: {:#?}",
+            fi.relative_filename, fi.len, err
+        );
+    } else {
+        trace!(
+            "Set length for file {:?} to {} in {:?}",
+            fi.relative_filename,
+            SizeText(fi.len),
+            since.elapsed()
+        );
+    }
+}
+
 /// Gives the chosen files their length on disk. One that cannot get it is only logged: the
-/// first piece written to it fails with the reason. `on_disk`: the lengths they have, when they were
-/// looked at a moment ago. `keeps_tail`: a longer file that is not cut (`ChunkTracker::keeps_tail`): what it has
-/// after its end is the user's (issue #100). `go_on`: asked while room for whole files is taken, which can last
-/// (issue #176); told to stop, it leaves the rest to the next start (`left_unsized`).
+/// first piece written to it fails with the reason. `keeps_tail`: a longer file that is not cut
+/// (`ChunkTracker::keeps_tail`): what it has after its end is the user's (issue #100). Files whose room
+/// takes long go through `reserving::size_in_portions`.
 pub(crate) fn size_chosen_files(
     shared: &ManagedTorrentShared,
     metadata: &TorrentMetadata,
@@ -31,79 +88,14 @@ pub(crate) fn size_chosen_files(
     chosen: impl Iterator<Item = usize>,
     on_disk: Option<&[Option<u64>]>,
     keeps_tail: impl Fn(usize) -> bool,
-    go_on: impl Fn() -> bool,
 ) {
-    let reserves = files.reserves();
-    // Only then they are gone through twice: for how much there is to do.
-    let (counted, chosen) = if reserves { (chosen.collect(), None) } else { (Vec::new(), Some(chosen)) };
-    let length = |idx: usize| metadata.file_infos.get(idx).filter(|f| !f.attrs.padding).map_or(0, |f| f.len);
-    let is_there = |idx: usize| on_disk.is_some_and(|all| all.get(idx).copied().flatten() == Some(length(idx)));
-    let to_do = |idx: usize| if is_there(idx) { 0 } else { length(idx) };
-    let _run = shared.reserving.begin(counted.iter().map(|i| to_do(*i)).sum());
-    let mut left = counted.len();
-    for idx in counted.iter().copied().chain(chosen.into_iter().flatten()) {
-        if reserves {
-            if !go_on() {
-                shared.leave_unsized(&counted[counted.len() - left..]);
-                return;
-            }
-            left -= 1;
-        }
-        let Some(fi) = metadata.file_infos.get(idx) else {
+    for idx in chosen {
+        let Some(fi) = to_be_sized(metadata, files, idx, on_disk, keeps_tail(idx)) else {
             continue;
         };
-        if fi.attrs.padding {
-            continue;
-        }
-        let is_longer = || {
-            // Of a file with no bytes of its own `on_disk` has not asked.
-            let there = match on_disk.filter(|_| fi.len > 0) {
-                Some(lengths) => lengths.get(idx).copied().flatten(),
-                None => files.length_on_disk(idx).ok().flatten(),
-            };
-            there.is_some_and(|there| there > fi.len)
-        };
-        if keeps_tail(idx) && is_longer() {
-            continue;
-        }
-        // Issue #72: the pieces that were hashed are still here after it.
-        let is_known = || shared.hashed.knows(files, idx);
-        let grows = match on_disk {
-            Some(lengths) => lengths.get(idx).copied().flatten() != Some(fi.len) && is_known(),
-            None => {
-                let there = || files.look_on_disk(idx).ok().flatten().map(|there| there.length);
-                is_known() && there() != Some(fi.len)
-            }
-        };
-        let _ours = grows.then(|| shared.hashed.own_write(files, idx));
+        let _ours = own_change(shared, files, idx, fi.len, on_disk);
         let now = Instant::now();
-        let sized = if reserves {
-            files.size_in_portions(idx, fi.len, &mut |of_file| {
-                shared.reserving.reached(of_file);
-                go_on()
-            })
-        } else {
-            files.ensure_file_length(idx, fi.len).map(|()| true)
-        };
-        shared.reserving.file_done(to_do(idx));
-        if matches!(sized, Ok(false)) {
-            shared.leave_unsized(&counted[counted.len() - left - 1..]);
-            return;
-        }
-        if let Err(err) = sized {
-            warn!(
-                id=?shared.id, info_hash = ?shared.info_hash,
-                "Error setting length for file {:?} to {}: {:#?}",
-                fi.relative_filename, fi.len, err
-            );
-        } else {
-            trace!(
-                "Set length for file {:?} to {} in {:?}",
-                fi.relative_filename,
-                SizeText(fi.len),
-                now.elapsed()
-            );
-        }
+        log_sized(shared, fi, files.ensure_file_length(idx, fi.len), now);
     }
 }
 

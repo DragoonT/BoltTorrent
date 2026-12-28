@@ -738,7 +738,7 @@ impl ManagedTorrent {
                             // read after all).
                             let concurrent_init_semaphore =
                                 session.concurrent_initialize_semaphore.clone();
-                            let _permit = if init.trusts_fastresume() {
+                            let slot = if init.trusts_fastresume() {
                                 None
                             } else if let Ok(permit) = concurrent_init_semaphore.try_acquire() {
                                 Some(permit)
@@ -753,7 +753,7 @@ impl ManagedTorrent {
                                 )
                             };
 
-                            let check_result = init.check(|| t.locked.read().paused).await;
+                            let check_result = init.check(|| t.locked.read().paused, slot).await;
                             let mut g = t.locked.write();
                             init.finish_check();
                             if !matches!(&g.state, ManagedTorrentState::Initializing(current) if Arc::ptr_eq(current, &init))
@@ -1082,6 +1082,12 @@ impl ManagedTorrent {
         }
     }
 
+    /// BoltTorrent (issue #176): room for its files is being taken, so its check, if it had one, reads
+    /// nothing any more.
+    pub fn is_reserving(&self) -> bool {
+        self.shared.reserving.is_on()
+    }
+
     /// Get stats.
     pub fn stats(&self) -> TorrentStats {
         use stats::TorrentStatsState as S;
@@ -1260,12 +1266,12 @@ fn files_do_not_match(whole: u64, total: u64) -> anyhow::Error {
     )
 }
 
-/// The files of `now` that were not chosen before (None: every file was).
+/// The files of `now` that were not chosen before (None: every file was), in the torrent's order.
 fn newly_chosen(before: Option<&[usize]>, now: &HashSet<usize>) -> Vec<usize> {
-    match before {
-        None => Vec::new(),
-        Some(before) => now.iter().copied().filter(|f| !before.contains(f)).collect(),
-    }
+    let Some(before) = before else { return Vec::new() };
+    let mut new: Vec<usize> = now.iter().copied().filter(|f| !before.contains(f)).collect();
+    new.sort_unstable();
+    new
 }
 
 pub type ManagedTorrentHandle = Arc<ManagedTorrent>;

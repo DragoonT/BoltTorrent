@@ -333,7 +333,9 @@ impl Shared {
                     if t.looks_for_missing() {
                         waits.insert(t.info_hash(), (t.clone(), None));
                     } else if t.is_checking() {
-                        under_way += usize::from(!reads_nothing(t) || reads_after_all(t));
+                        // One that takes the room for its files has read them (issue #176).
+                        let reads = !t.is_reserving() && (!reads_nothing(t) || reads_after_all(t));
+                        under_way += usize::from(reads);
                     } else if waits_for_check(t) {
                         if t.trusts_saved_pieces() {
                             on_trust.push(t.info_hash());
