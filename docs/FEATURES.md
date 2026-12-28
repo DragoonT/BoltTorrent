@@ -82,7 +82,7 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   “2nd in line”
 - **Force start** runs a torrent past the queue
 - Upload and download limits for everything, for a category and for one torrent; peer limits for everything and for one
-  torrent
+  torrent. The download limit holds back the data itself, not only the requests, for web seeds too
 - The speed menu has a slider for the download and one for the upload, with your speeds as notches and the speed there is now on
   the same scale. The wheel and the arrows move it by a notch, a number can be typed, and the limit there was is one press
   away. A list instead of the sliders, if you like that better: the menu remembers it
@@ -355,7 +355,7 @@ All of it: [VPN](VPN.md).
 - An IP blocklist from a URL or a file (P2P or eMule format); bans of a peer, an address, a subnet or a range,
   one or a pasted list, copied or saved as an `ipfilter.dat`
 - Anonymous mode
-- Lock the window with a password. Only its hash is kept
+- Lock the window with a password, which is then also asked before BoltTorrent quits. Only its hash is kept
 - Saved passwords are encrypted: by Windows (DPAPI), on a Mac with a key from the login keychain
 - No telemetry, no account, no ads
 
