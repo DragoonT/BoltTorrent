@@ -267,7 +267,7 @@ fn open_as(
     let (least, bounds) = match free {
         Some(free) => (
             crate::place::least_on(free.size, min_size(panel)),
-            Bounds::new(bounds.origin, bounds.size.min(&free.size)),
+            crate::place::cut_to(bounds, free),
         ),
         None => {
             let (w, h) = min_size(panel);

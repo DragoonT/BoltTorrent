@@ -48,6 +48,17 @@ pub fn least_on(free: Size<Pixels>, least: (f32, f32)) -> Size<Pixels> {
     size(px(least.0), px(least.1)).min(&free)
 }
 
+/// A side of a window that is as long as the screen's `free` one or longer takes that one's place.
+pub fn cut_to(mut b: Bounds<Pixels>, free: Bounds<Pixels>) -> Bounds<Pixels> {
+    if b.size.width >= free.size.width {
+        (b.origin.x, b.size.width) = (free.origin.x, free.size.width);
+    }
+    if b.size.height >= free.size.height {
+        (b.origin.y, b.size.height) = (free.origin.y, free.size.height);
+    }
+    b
+}
+
 /// The screen and the place on it: `saved`, while its screen is still there and it lies on it, else
 /// as big in the middle of the main one; `first` with nothing saved. Never more than the screen has
 /// room for, nor less than `least` where it has that much.
@@ -71,12 +82,7 @@ pub fn opens_at(
         // As big as its screen or bigger, as the smallest window once was on a small one. One that lies
         // over two screens is meant to be.
         if !screens.iter().any(|s| s.id != screen.id && s.all.intersects(&b)) {
-            if b.size.width >= screen.free.size.width {
-                (b.origin.x, b.size.width) = (screen.free.origin.x, screen.free.size.width);
-            }
-            if b.size.height >= screen.free.size.height {
-                (b.origin.y, b.size.height) = (screen.free.origin.y, screen.free.size.height);
-            }
+            b = cut_to(b, screen.free);
         }
         // GPUI puts a window whose middle is elsewhere at a size of its own.
         if screen.all.contains(&b.center()) {
@@ -165,6 +171,9 @@ mod tests {
         }
         let at = super::opens_at(Some(&left), &small, FIRST, LEAST);
         assert_eq!(numbers(&at.bounds), [0., 0., 911., 480.]);
+        // A panel's window, which keeps the place of its other side.
+        let panel = Bounds::new(point(px(300.), px(20.)), size(px(960.), px(400.)));
+        assert_eq!(cut_to(panel, small[0].free), Bounds::new(point(px(0.), px(20.)), size(px(911.), px(400.))));
         // Where there is room it is the design's, as ever.
         assert_eq!(super::opens_at(None, &two(), FIRST, LEAST).least, size(px(960.), px(640.)));
         // A window over two screens keeps its size, though neither has room for it.
