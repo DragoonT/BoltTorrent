@@ -91,6 +91,7 @@ impl Case {
     async fn round(&self) {
         self.w.settle().await;
         self.sh().parts.due.lock().values_mut().for_each(|from| *from = None);
+        self.sh().parts.stuck.lock().clear();
         self.sh().parts_round().await;
         self.w.settle().await;
     }

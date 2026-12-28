@@ -47,6 +47,7 @@ impl Shared {
         self.parts.again.lock().remove(&seed.info_hash);
         self.parts.refused.lock().remove(&seed.info_hash);
         self.parts.tried.lock().remove(&seed.info_hash);
+        self.parts.stuck.lock().remove(&seed.info_hash);
     }
 
     fn names_parts_in(&self, folder: &Path) -> bool {

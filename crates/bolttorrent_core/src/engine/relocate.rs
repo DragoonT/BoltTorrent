@@ -481,7 +481,7 @@ impl Shared {
                 .collect();
             let came_along = parts::came_along(&s, &folder, meta.multi_file);
             if let (Some(there), Some(parts)) = (&came_along, &mut s.parts) {
-                parts.folder.clone_from(there);
+                (parts.folder, parts.drive) = (there.clone(), None);
             }
             // Files left out, their parts in a folder of their own (issue #55).
             for (index, _) in parts::kept_apart(&s) {
@@ -694,7 +694,7 @@ impl Shared {
             s.names = crate::store::NAMES_NOW;
             s.renames.clone_from(read.renames);
             if let (Some(there), Some(parts)) = (read.parts, &mut s.parts) {
-                parts.folder = there.to_owned();
+                (parts.folder, parts.drive) = (there.to_owned(), None);
             }
             s.split = None;
             s.deleted_files = meta.deleted.iter().map(|(i, d)| (*i, d.kept)).collect();

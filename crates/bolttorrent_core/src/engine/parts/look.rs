@@ -83,8 +83,7 @@ impl Shared {
         }
         if is_to_come() {
             // Somebody deleted it, or it is a record from elsewhere. Not where a drive is away: that is no place of ours.
-            let is_mounted = seed.drive.as_deref().is_none_or(crate::disk::is_mounted);
-            if is_mounted
+            if standing_of(&parts.folder, drive_of_parts(seed).as_deref()) != Standing::Away
                 && parts.folder.parent().is_some_and(Path::is_dir)
                 && let Err(e) = make_parts_folder(&parts.folder)
             {
@@ -99,6 +98,14 @@ impl Shared {
         self.parts.gone.lock().clone()
     }
 
+    /// The drives of the folders beside the downloads that can go.
+    fn drives_of<'a>(&self, folders: impl IntoIterator<Item = &'a PathBuf>) -> HashMap<PathBuf, PathBuf> {
+        let folders: HashSet<&PathBuf> = folders.into_iter().collect();
+        let store = self.store.lock();
+        let of = |s: &Seed| Some((s.parts.as_ref().filter(|p| folders.contains(&p.folder))?.folder.clone(), drive_of_parts(s)?));
+        store.seeds.iter().filter_map(of).collect()
+    }
+
     /// Whether the folders in use are there, what changed for their downloads, and what the window
     /// says of one that is not.
     pub(super) async fn watch_folders(&self, used: &HashMap<PathBuf, Vec<String>>, looks_beside: bool) {
@@ -106,13 +113,21 @@ impl Shared {
         // Beside the downloads, the torrents that have a folder of their own in it.
         let of: HashMap<PathBuf, Vec<String>> =
             folders.iter().filter(|f| is_beside(f)).map(|f| (f.clone(), used[f].clone())).collect();
+        let drives = self.drives_of(of.keys());
         let ask = move |f: &Path| {
             let hashes = of.get(f).into_iter().flatten();
-            (f.is_dir(), hashes.filter(|hash| f.join(hash).is_dir()).cloned().collect::<HashSet<_>>())
+            let theirs = hashes.filter(|hash| f.join(hash).is_dir()).cloned().collect::<HashSet<_>>();
+            let place = if is_beside(f) { standing_of(f, drives.get(f).map(PathBuf::as_path)) } else { Standing::Here };
+            // A link that leads nowhere is in the way of all of them.
+            (f.is_dir(), theirs, place, is_name_taken(f))
         };
         let now = self.ask_drives(folders, ask).await;
         let known = self.parts_gone();
-        let mut gone: Option<(PathBuf, usize)> = None;
+        // What was said of a folder that was not asked now, or whose drive says nothing, stands.
+        let is_open = |k: &PartsGone| used.contains_key(&k.folder) && !now.iter().any(|(f, _)| *f == k.folder);
+        let stands = known.clone().filter(is_open);
+        let most_said = stands.as_ref().map_or(0, |k| k.torrents as usize);
+        let mut gone: Option<(PathBuf, Vec<String>)> = None;
         let mut emptied: Vec<String> = Vec::new();
         {
             let mut here = self.parts.here.lock();
@@ -120,20 +135,45 @@ impl Shared {
                 let of_torrent = || used.get(at.parent()?)?.iter().find(|hash| at.ends_with(hash));
                 used.contains_key(at) || of_torrent().is_some()
             });
-            // What was said of a folder whose drive says nothing now stands.
-            let is_silent = |k: &PartsGone| !now.iter().any(|(f, _)| *f == k.folder);
-            if let Some(k) = known.as_ref().filter(|k| used.contains_key(&k.folder) && is_silent(k)) {
-                gone = Some((k.folder.clone(), used[&k.folder].len()));
-            }
-            for (folder, (is_here, theirs)) in now {
+            // One message for all of it: of two folders the one more downloads need.
+            let mut say = |folder: PathBuf, hashes: Vec<String>| {
+                if hashes.len() > gone.as_ref().map_or(most_said, |(_, most)| most.len()) {
+                    gone = Some((folder, hashes));
+                }
+            };
+            for (folder, (is_here, theirs, place, is_in_the_way)) in now {
+                let is_stray = |hash: &String| self.seed(hash).is_ok_and(|s| is_stray(&s));
+                if is_beside(&folder) && place == Standing::Away {
+                    // The drive of the downloads themselves is away, and they wait for it. Those that are elsewhere by now
+                    // run without the pieces that have a part here.
+                    let told: Vec<String> =
+                        used[&folder].iter().filter(|h| is_in_the_way || is_stray(h)).cloned().collect();
+                    for hash in &told {
+                        if here.insert(folder.join(hash), false) == Some(true) {
+                            self.parts.again.lock().insert(hash.clone());
+                        }
+                    }
+                    if !told.is_empty() {
+                        say(folder, told);
+                    }
+                    continue;
+                }
                 if is_beside(&folder) {
                     // The one of a torrent comes with its first part and goes with its last one: nobody is told. But when
                     // somebody deleted it, the pieces it had a part of are to be downloaded again. The one around it may
                     // be there anew by then, for a neighbour.
                     for hash in &used[&folder] {
                         let is_there = theirs.contains(hash);
-                        if here.insert(folder.join(hash), is_there) == Some(true) && !is_there {
-                            emptied.push(hash.clone());
+                        match here.insert(folder.join(hash), is_there) {
+                            Some(true) if !is_there => emptied.push(hash.clone()),
+                            // Its drive is back.
+                            Some(false) if is_there && is_stray(hash) => {
+                                self.parts.again.lock().insert(hash.clone());
+                                if !self.parts.refused.lock().contains_key(hash) {
+                                    self.parts_due(hash);
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     continue;
@@ -141,10 +181,9 @@ impl Shared {
                 if here.insert(folder.clone(), is_here).is_some_and(|was| was != is_here) {
                     self.parts.again.lock().extend(used[&folder].iter().cloned());
                 }
-                // One message for all of it: of two folders the one more downloads need.
-                let count = used[&folder].len();
-                if !is_here && gone.as_ref().is_none_or(|(_, most)| count > *most) {
-                    gone = Some((folder, count));
+                if !is_here {
+                    let hashes = used[&folder].clone();
+                    say(folder, hashes);
                 }
             }
         }
@@ -153,14 +192,15 @@ impl Shared {
                 self.parts.again.lock().insert(hash);
             }
         }
-        let Some((folder, count)) = gone else {
-            *self.parts.gone.lock() = None;
+        let Some((folder, hashes)) = gone else {
+            *self.parts.gone.lock() = stands;
             return;
         };
+        let count = hashes.len();
         if known.is_some_and(|k| k.folder == folder && k.torrents as usize == count) {
             return;
         }
-        let seeds: Vec<Seed> = used[&folder].iter().filter_map(|h| self.seed(h).ok()).collect();
+        let seeds: Vec<Seed> = hashes.iter().filter_map(|h| self.seed(h).ok()).collect();
         let pieces = tokio::task::spawn_blocking(move || seeds.iter().map(pieces_apart).sum::<u32>());
         let pieces = pieces.await.unwrap_or(0);
         let torrents = u32::try_from(count).unwrap_or(u32::MAX);
@@ -185,7 +225,8 @@ impl Shared {
     }
 
     /// The downloads whose parts cannot be in the folder beside them: something else has its name, or one
-    /// stopped and the folder cannot be written. A full disk is not that. The folder is tried once for each error.
+    /// stopped and the folder cannot be written. A full disk is not that, and of a drive that is away nothing is known.
+    /// The folder is tried once for each error.
     pub(super) async fn cannot_be_beside(&self, used: &HashMap<PathBuf, Vec<String>>, looks: bool) -> Vec<String> {
         let session = self.session(Kind::Intake);
         let is_stopped = |hash: &&String| {
@@ -203,27 +244,43 @@ impl Shared {
         };
         let folders: Vec<PathBuf> = beside.map(|(f, _)| f).filter(|f| looks || anew.contains_key(*f)).cloned().collect();
         let to_try: HashSet<PathBuf> = anew.keys().cloned().collect();
+        let drives = self.drives_of(&folders);
         let ask = move |f: &Path| {
-            let is_taken = is_name_taken(f);
-            (is_taken, !is_taken && to_try.contains(f) && make_parts_folder(f).is_err())
+            let place = standing_of(f, drives.get(f).map(PathBuf::as_path));
+            let is_tried = matches!(place, Standing::Here | Standing::Absent) && to_try.contains(f);
+            (place, is_tried && make_parts_folder(f).is_err())
         };
         let mut hashes = Vec::new();
-        for (folder, (is_taken, is_unfit)) in self.ask_drives(folders, ask).await {
+        for (folder, (place, is_unfit)) in self.ask_drives(folders, ask).await {
+            if place == Standing::Away {
+                continue;
+            }
             let anew = anew.get(&folder).cloned().unwrap_or_default();
             self.parts.tried.lock().extend(anew.iter().cloned());
-            if is_taken {
+            if place == Standing::Taken {
                 hashes.extend(used[&folder].iter().cloned());
             } else if is_unfit {
                 hashes.extend(anew);
             }
         }
-        hashes.retain(|hash| !self.parts.refused.lock().contains_key(hash));
+        let (now, stuck) = (Instant::now(), self.parts.stuck.lock());
+        hashes.retain(|hash| stuck.get(hash).is_none_or(|from| *from <= now));
         hashes
     }
 
     /// The parts of its files left out are among its files from now on, as without a folder for them. What the
-    /// folder has of them goes along when it can be read.
+    /// folder has of them goes along. While one of them is there and cannot be read, all of it stays as it is.
     pub(super) async fn leave_beside(&self, hash: &str) {
+        let known = |seed: Seed| {
+            let Some(parts) = &seed.parts else { return false };
+            are_parts_known(&parts.folder, drive_of_parts(&seed).as_deref(), &seed.info_hash, parts.files.keys().copied())
+                && standing_of(&seed.folder, seed.drive.as_deref()) != Standing::Away
+        };
+        let Ok(seed) = self.seed(hash) else { return };
+        if !tokio::task::spawn_blocking(move || known(seed)).await.unwrap_or(false) {
+            self.parts.stuck.lock().insert(hash.to_owned(), Instant::now() + REST);
+            return;
+        }
         let _guard = self.op_lock.lock().await;
         let Ok(seed) = self.seed(hash) else { return };
         let Some(parts) = seed.parts.clone().filter(|p| !p.files.is_empty()) else { return };
@@ -246,7 +303,10 @@ impl Shared {
                 self.seed_errors.lock().remove(hash);
                 self.back_to_session(hash).await;
             }
-            Err(e) => self.parts_stay(hash, parts.folder, &e),
+            Err(e) => {
+                tracing::warn!("\"{}\": the parts of its files left out stay where they are: {e:#}", seed.shown_name());
+                self.parts.stuck.lock().insert(hash.to_owned(), Instant::now() + REST);
+            }
         }
     }
 

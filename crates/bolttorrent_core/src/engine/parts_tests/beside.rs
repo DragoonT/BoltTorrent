@@ -61,7 +61,7 @@ impl Case {
 async fn it_comes_with_the_first_part_and_goes_with_the_last() {
     let mut case = new_download().await;
     let seed = case.w.seed();
-    let marked = Parts { folder: case.folder.clone(), files: BTreeMap::new() };
+    let marked = Parts { folder: case.folder.clone(), files: BTreeMap::new(), drive: None };
     assert_eq!(seed.parts, Some(marked), "every file was chosen when it was added");
     case.round().await;
     assert!(!case.folder.exists(), "nobody asked for it yet");
@@ -398,6 +398,155 @@ async fn a_neighbour_does_not_hide_that_it_was_deleted() {
     assert!(case.sh().parts.again.lock().is_empty());
     case.round().await;
     assert!(case.w.settle().await.stats().finished);
+    case.w.close().await;
+}
+
+/// Nobody may write into the folder: the system's own mount point.
+fn deny(dir: &Path, on: bool) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        let args = if on { ["/deny", "*S-1-1-0:(WD,AD)"] } else { ["/remove:d", "*S-1-1-0"] };
+        let done = std::process::Command::new("icacls").arg(dir).args(args).creation_flags(0x0800_0000).output();
+        assert!(done.unwrap().status.success());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(dir, fs::Permissions::from_mode(if on { 0o555 } else { 0o755 })).unwrap();
+    }
+}
+
+/// A drive mounted on a folder, which stays there empty when it is unplugged.
+struct Drive {
+    at: PathBuf,
+    away: PathBuf,
+}
+
+impl Drive {
+    fn on(at: PathBuf) -> Self {
+        crate::disk::MOUNTS.lock().push((at.clone(), true));
+        Self { away: at.with_extension("away"), at }
+    }
+
+    fn unplug(&self) {
+        fs::rename(&self.at, &self.away).unwrap();
+        fs::create_dir(&self.at).unwrap();
+        deny(&self.at, true);
+        self.is_there(false);
+    }
+
+    fn plug_in(&self) {
+        deny(&self.at, false);
+        fs::remove_dir_all(&self.at).unwrap();
+        fs::rename(&self.away, &self.at).unwrap();
+        self.is_there(true);
+    }
+
+    fn is_there(&self, now: bool) {
+        crate::disk::MOUNTS.lock().iter_mut().filter(|(d, _)| *d == self.at).for_each(|m| m.1 = now);
+    }
+}
+
+impl Drop for Drive {
+    fn drop(&mut self) {
+        crate::disk::MOUNTS.lock().retain(|(d, _)| *d != self.at);
+    }
+}
+
+/// The drive of a download is unplugged, while it runs or before the program starts. Nothing is decided without it: its
+/// parts stay in the list, and every piece is there when it is back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unplugged_drive_costs_no_parts() {
+    for running in [true, false] {
+        let mut case = new_download().await;
+        let drive = Drive::on(case.w.root().join("dl"));
+        case.put_beside().await;
+        case.w.reopen().await;
+        if running {
+            let handle = case.w.settle().await;
+            for _ in 0..200 {
+                if handle.live().is_some() {
+                    break;
+                }
+                case.w.tick().await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let _ = handle.live().expect("it runs").on_fatal_error(anyhow!("error writing: device not configured"));
+            drive.unplug();
+        } else {
+            case.w.close().await;
+            drive.unplug();
+            case.w.open().await;
+        }
+        for _ in 0..3 {
+            case.sh().parts.due.lock().insert(case.w.hash.clone(), None);
+            case.sh().parts_round().await;
+            // Asked for by hand, it is still nothing to decide.
+            case.sh().leave_beside(&case.w.hash).await;
+        }
+        assert_eq!(case.told(), Some(case.folder.clone()), "running: {running}");
+        assert_eq!(tree(&drive.at), [""; 0], "nothing is made on the system's drive");
+        assert_eq!(case.sh().parts_gone(), None, "the download itself says that its drive is away");
+        case.w.close().await;
+        drive.plug_in();
+        case.w.open().await;
+        case.round().await;
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        case.whole().await;
+        case.w.close().await;
+    }
+}
+
+/// The download is elsewhere and its parts could not go along; then the drive they are on is unplugged. The window says
+/// so, and when it is back the pieces are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parts_left_on_an_unplugged_drive_are_told_of() {
+    let mut case = new_download().await;
+    let drive = Drive::on(case.w.root().join("dl"));
+    case.put_beside().await;
+    let to = case.w.root().join("elsewhere");
+    fs::create_dir_all(&to).unwrap();
+    fs::write(to.join(HIDDEN), b"mine").unwrap();
+    case.w.engine().move_storage(&case.w.hash, to).await.unwrap();
+    case.w.close().await;
+    drive.unplug();
+    case.w.open().await;
+    let gone = [false, false, false, true];
+    for _ in 0..2 {
+        case.round().await;
+        assert_eq!(case.w.have().await, gone);
+        assert_eq!(case.told(), Some(case.folder.clone()));
+        let said = case.sh().parts_gone().unwrap();
+        assert_eq!((said.folder, said.torrents, said.pieces), (case.folder.clone(), 1, 2));
+    }
+    drive.plug_in();
+    case.round().await;
+    case.round().await;
+    case.w.have_in_time(&HAVE).await;
+    assert_eq!(case.sh().parts_gone(), None);
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    case.w.close().await;
+}
+
+/// A part that is there and cannot be read now is not dropped from the list, neither on the way among the files nor on the
+/// way to another folder.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_part_that_cannot_be_read_stays_in_the_list() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.close().await;
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(case.part()).unwrap();
+    case.w.open().await;
+    case.sh().leave_beside(&case.w.hash).await;
+    assert_eq!(case.told(), Some(case.folder.clone()));
+    case.w.engine().set_parts_in(PartsIn::Folder(case.w.root().join("own"))).await.unwrap();
+    case.round().await;
+    assert_eq!(case.told(), Some(case.folder.clone()));
+    drop(held);
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
     case.w.close().await;
 }
 

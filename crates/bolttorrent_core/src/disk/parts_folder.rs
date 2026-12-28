@@ -50,6 +50,46 @@ pub(crate) fn is_name_taken(folder: &Path) -> bool {
     is_beside(folder) && std::fs::symlink_metadata(folder).is_ok_and(|m| !m.is_dir())
 }
 
+/// What is known of a folder for parts by looking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Standing {
+    Here,
+    /// It is not there, and its drive is: what was in it is gone.
+    Absent,
+    /// Something else has its name (`is_name_taken`).
+    Taken,
+    /// Its drive is not mounted, it is a link that leads nowhere, or it cannot be asked: nothing can be said of it.
+    Away,
+}
+
+/// `drive`: the one it was on (`mounted_root`).
+pub(crate) fn standing_of(folder: &Path, drive: Option<&Path>) -> Standing {
+    if drive.is_some_and(|d| !is_mounted(d)) || !volume_is_there(&volume_root(folder)) {
+        return Standing::Away;
+    }
+    match std::fs::symlink_metadata(folder) {
+        Ok(m) if m.is_dir() => Standing::Here,
+        Ok(m) if m.is_file() || std::fs::metadata(folder).is_ok() => Standing::Taken,
+        Ok(_) => Standing::Away,
+        Err(e) if is_absent(&e) => Standing::Absent,
+        Err(_) => Standing::Away,
+    }
+}
+
+/// It is not there: another answer than that it cannot be read.
+fn is_absent(e: &std::io::Error) -> bool {
+    matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
+}
+
+/// Every small file of the torrent in the folder can be read now, or is known not to be there.
+pub(crate) fn are_parts_known(folder: &Path, drive: Option<&Path>, hash: &str, files: impl IntoIterator<Item = usize>) -> bool {
+    standing_of(folder, drive) != Standing::Away
+        && files.into_iter().all(|index| match File::open(part_path(folder, hash, index)) {
+            Ok(_) => true,
+            Err(e) => is_absent(&e),
+        })
+}
+
 /// One thing at a time is done with such a folder: made, tried or removed. Held for a moment, never over a copy; another
 /// folder, on a drive that does not answer say, has a lock of its own.
 fn with_folder<T>(folder: &Path, work: impl FnOnce() -> T) -> T {

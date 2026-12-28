@@ -38,7 +38,10 @@ use librqbit::{KeptEnds, ReadOnlyCheck, TorrentLayout};
 
 use super::{moves::journal::Stamp, *};
 use crate::{
-    disk::{Endings, INCOMPLETE_EXT, drop_parts_folder, is_beside, is_name_taken, make_parts_folder, part_path},
+    disk::{
+        Endings, INCOMPLETE_EXT, Standing, are_parts_known, drop_parts_folder, is_beside, is_name_taken, make_parts_folder,
+        part_path, standing_of,
+    },
     status::PartsGone,
     store::{Parts, PartsIn},
     unwanted::{inside, outside, the_one},
@@ -85,6 +88,8 @@ pub(super) struct PartsState {
     /// Downloads whose parts could not be brought into this folder, or out of it: not tried again before the next
     /// start, or another choice.
     refused: Mutex<HashMap<String, PathBuf>>,
+    /// Downloads whose parts could not go among their files, and from when on it is tried again.
+    stuck: Mutex<HashMap<String, Instant>>,
     /// Stopped downloads the folder beside which was tried for this error: a try writes to the drive.
     tried: Mutex<HashSet<String>>,
     /// Folders the small files of a torrent that left the list are still to go from. They go in a
@@ -96,6 +101,7 @@ impl PartsState {
     /// The option was changed: the next round looks through the list, and it comes at once.
     pub(super) fn look_again(&self) {
         self.refused.lock().clear();
+        self.stuck.lock().clear();
         self.looked.store(false, Ordering::Release);
         *self.last.lock() = None;
     }
@@ -295,7 +301,8 @@ fn plan(
             );
             // Another folder is named now: what is there goes along, or is in the new one already.
             item.ends = ends;
-            if let Ok(Some(stamp)) = Stamp::at(&old) {
+            // One that cannot be read now is there all the same: an error, and the list keeps it.
+            if let Some(stamp) = Stamp::at(&old)? {
                 let rel = old.strip_prefix(&dir).map(Path::to_owned).unwrap_or_default();
                 item.from = Some(From { path: old, stamp, root: dir, rel, is_part: true });
             }
@@ -546,7 +553,8 @@ impl Shared {
             return;
         }
         self.parts_come(&seed.info_hash, &folder);
-        seed.parts = Some(Parts { folder, files });
+        let drive = drive_under(seed, &folder);
+        seed.parts = Some(Parts { folder, files, drive });
     }
 
     /// Where the parts go, and whether the person ever said so.
@@ -729,7 +737,7 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         for seed in self.store.lock().seeds.iter_mut().filter(|s| is_asked(&&**s)) {
             if let Some(parts) = seed.parts.as_mut().filter(|p| same.contains(&p.folder)) {
-                parts.folder = target.to_owned();
+                (parts.folder, parts.drive) = (target.to_owned(), None);
             }
         }
         // Both names are true: not saved now, it is with the next change.
@@ -754,6 +762,7 @@ impl Shared {
         self.parts_come(hash, &aim.folder);
         let (data, target, name) = (self.data_dir.clone(), aim.folder.clone(), seed.shown_name().to_owned());
         let copied = tokio::task::spawn_blocking(move || {
+            ensure!(!is_away(&seed), "Their drive is not there");
             let (bytes, meta) = read_seed_metainfo(&seed)?;
             let layout = TorrentLayout::of(bytes.clone(), seed.name_rules())?;
             let Some(items) = plan(&seed, &meta, &layout, &[], &aim, &|| false)? else { return Ok(None) };
@@ -837,7 +846,11 @@ impl Shared {
         working.pace().goes(was, target);
         let (sh, look) = (self.clone(), seed.clone());
         let looked = tokio::task::spawn_blocking(move || {
-            if !is_beside(&aim.folder) && !aim.folder.is_dir() {
+            let is_there = match is_beside(&aim.folder) {
+                true => standing_of(&aim.folder, look.drive.as_deref()) != Standing::Away,
+                false => aim.folder.is_dir(),
+            };
+            if !is_there || is_away(&look) {
                 return Ok(None);
             }
             let (bytes, meta) = read_seed_metainfo(&look)?;
@@ -957,7 +970,8 @@ impl Shared {
         let Some(seed) = store.find_mut(hash) else { return };
         // Parts that are in another folder stay there.
         if seed.parts.as_ref().is_none_or(|p| p.files.is_empty()) {
-            seed.parts = Some(Parts { folder: target.to_owned(), files: BTreeMap::new() });
+            let drive = drive_under(seed, target);
+            seed.parts = Some(Parts { folder: target.to_owned(), files: BTreeMap::new(), drive });
         }
     }
 
@@ -967,9 +981,10 @@ impl Shared {
             let bytes = std::fs::read(&seed.torrent_file).ok()?;
             Metainfo::parse_with(&bytes, seed.name_rules()).ok()
         });
+        let drive = off_workers(|| crate::disk::mounted_root(target));
         self.edit_seed(hash, |s| {
             let mut parts = s.parts.take().filter(|p| p.folder == target).unwrap_or_default();
-            parts.folder = target.to_owned();
+            (parts.folder, parts.drive) = (target.to_owned(), drive);
             for item in items {
                 parts.files.insert(item.index, item.ends);
                 // Nothing of it is in `.unwanted` any more.
@@ -1039,6 +1054,30 @@ impl Shared {
         }
     }
 
+}
+
+/// The drive `folder` is on, when it is the one of the download that is noted.
+fn drive_under(seed: &Seed, folder: &Path) -> Option<PathBuf> {
+    seed.drive.as_deref().filter(|drive| folder.starts_with(drive)).map(Path::to_owned)
+}
+
+/// The drive its parts are on, when it is one that can go.
+fn drive_of_parts(seed: &Seed) -> Option<PathBuf> {
+    let parts = seed.parts.as_ref()?;
+    parts.drive.clone().or_else(|| drive_under(seed, &parts.folder))
+}
+
+/// Its parts are in a folder beside downloads that nothing can be said of now (`Standing::Away`): they stay in the list. That
+/// a folder of the person's own is away stops nobody who named another one.
+fn is_away(seed: &Seed) -> bool {
+    let parts = seed.parts.as_ref().filter(|p| !p.files.is_empty() && is_beside(&p.folder));
+    parts.is_some_and(|p| standing_of(&p.folder, drive_of_parts(seed).as_deref()) == Standing::Away)
+}
+
+/// Its parts are where it was once, not beside it.
+fn is_stray(seed: &Seed) -> bool {
+    let parts = seed.parts.as_ref().filter(|p| !p.files.is_empty() && is_beside(&p.folder));
+    parts.and_then(|p| p.folder.parent()).is_some_and(|base| !seed.folder.starts_with(base))
 }
 
 /// Nothing was changed in the record that says where its files are and which of them are chosen.

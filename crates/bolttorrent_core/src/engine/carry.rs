@@ -324,6 +324,7 @@ impl Returning {
         if let Some(parts) = &mut seed.parts {
             // The bytes it says a small file has are those of this torrent, or it says nothing.
             let layout = TorrentLayout::of(torrent.clone().into(), rules)?;
+            parts.drive = None;
             parts.files.retain(|i, ends| known.contains(i) && *ends == layout.kept_ends(*i));
         }
         for (index, path) in &seed.renames {
