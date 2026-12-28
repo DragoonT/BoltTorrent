@@ -353,6 +353,9 @@ impl AppModel {
             let folder = folder.unwrap_or_default().into();
             self.parts_note(&crate::api::PartsGone { folder, torrents: 48, pieces: 210 }, cx);
         }
+        if which == "renamed" {
+            self.files_renamed("", 5000, cx);
+        }
         if which == "rank" {
             let list: Vec<Grown> = (self.snap.iter().flat_map(|s| &s.torrents))
                 .filter_map(|t| {

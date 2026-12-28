@@ -159,7 +159,7 @@ impl RenameFilesView {
                 .gap(px(8.))
                 .text(13., 18.)
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(theme::svg_icon(icon, 16., tone).flex_shrink_0().mt(px(1.)))
+                .child(theme::svg_icon(icon, 16., tone).flex_shrink_0().mt(px((theme::fs(18.).as_f32() - 16.) / 2.)))
                 .child(div().rest().child(words))
         };
         let body = plate(p).px(px(14.)).py(px(12.)).col().gap(px(8.));

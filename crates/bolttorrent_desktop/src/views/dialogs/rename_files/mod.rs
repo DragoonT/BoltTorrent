@@ -823,11 +823,12 @@ impl AppModel {
         cx.notify();
     }
 
-    fn files_renamed(&mut self, hash: &str, n: usize, cx: &mut Context<Self>) {
+    pub(crate) fn files_renamed(&mut self, hash: &str, n: usize, cx: &mut Context<Self>) {
         self.names_changed(hash, cx);
         let files = files_n(n);
         let of = hash.to_owned();
-        let back = ToastAction::new(back_label(), move |m, cx| m.put_names_back(of.clone(), cx));
+        // The note may be as narrow as Classic's sidebar; the menu has the whole words.
+        let back = ToastAction::new(L("Undo", "Вернуть"), move |m, cx| m.put_names_back(of.clone(), cx));
         // Long enough to look at what came of it.
         self.toast(Lf!("Renamed: {files}", "Переименовано: {files}"), ToastTone::Ok, Some(20), Some(back), cx);
     }
