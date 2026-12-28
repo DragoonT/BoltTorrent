@@ -151,18 +151,24 @@ impl Shared {
             (content_in(&req.folder), root)
         };
         let meta = off_workers(|| endings::without_absent(meta, &folder));
-        // Removed with its files a moment ago and added again: they are gone in a moment.
-        for _ in 0..40 {
-            if self.ensure_not_deleting(&folder, &meta).is_ok() {
-                break;
+        // Removed with its files a moment ago and added again: they are gone in a moment. The removal may
+        // hold the lock and begin with the files only when it lets go of it (issue #176): then it is
+        // waited for again.
+        let mut waits = 40;
+        let (_guard, only_ours) = loop {
+            while waits > 0 && self.ensure_not_deleting(&folder, &meta).is_err() {
+                waits -= 1;
+                tokio::time::sleep(Duration::from_millis(250)).await;
             }
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
-        // Looked at after that wait: what was there of the one before is not somebody's file.
-        let only_ours = req.kind == Kind::Intake
-            && carried.is_none()
-            && off_workers(|| qb_disk::starts_incomplete(plan.skip_check, &meta, &folder));
-        let _guard = self.lock_open().await?;
+            // Looked at after that wait: what was there of the one before is not somebody's file.
+            let only_ours = req.kind == Kind::Intake
+                && carried.is_none()
+                && off_workers(|| qb_disk::starts_incomplete(plan.skip_check, &meta, &folder));
+            let guard = self.lock_open().await?;
+            if waits == 0 || self.ensure_not_deleting(&folder, &meta).is_ok() {
+                break (guard, only_ours);
+            }
+        };
         if req.kind == Kind::Intake {
             self.check_download_paths(&folder, &meta)?;
             if let Some(target) = &final_folder {
