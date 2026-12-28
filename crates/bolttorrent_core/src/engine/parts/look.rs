@@ -11,7 +11,12 @@ impl Shared {
             return Vec::new();
         };
         let is_here = parts.folder.is_dir() && !is_name_taken(&parts.folder);
-        self.parts.here.lock().entry(parts.folder.clone()).or_insert(is_here);
+        // Beside the downloads the folder may be there for the parts of others alone.
+        let (key, there) = match is_beside(&parts.folder) {
+            true => (parts.folder.join(&seed.info_hash), parts.folder.join(&seed.info_hash).is_dir()),
+            false => (parts.folder.clone(), is_here),
+        };
+        self.parts.here.lock().entry(key).or_insert(there);
         // Beside the download it is made with the first part: it is only missing when something else has its name,
         // or when the download is elsewhere by now.
         let is_to_come = || {
@@ -43,19 +48,35 @@ impl Shared {
     /// says of one that is not.
     pub(super) async fn watch_folders(&self, used: &HashMap<PathBuf, Vec<String>>, looks_beside: bool) {
         let folders: Vec<PathBuf> = used.keys().filter(|f| looks_beside || !is_beside(f)).cloned().collect();
-        let look = move || folders.into_iter().map(|f| (f.is_dir(), f)).collect::<Vec<_>>();
+        // Beside the downloads, the torrents that have a folder of their own in it.
+        let of: HashMap<PathBuf, Vec<String>> =
+            folders.iter().filter(|f| is_beside(f)).map(|f| (f.clone(), used[f].clone())).collect();
+        let look = move || {
+            let theirs = |f: &PathBuf| {
+                let hashes = of.get(f).into_iter().flatten();
+                hashes.filter(|hash| f.join(hash).is_dir()).cloned().collect::<HashSet<_>>()
+            };
+            folders.into_iter().map(|f| (f.is_dir(), theirs(&f), f)).collect::<Vec<_>>()
+        };
         let Ok(now) = tokio::task::spawn_blocking(look).await else { return };
         let mut gone: Option<(PathBuf, usize)> = None;
         let mut emptied: Vec<String> = Vec::new();
         {
             let mut here = self.parts.here.lock();
-            here.retain(|folder, _| used.contains_key(folder));
-            for (is_here, folder) in now {
+            here.retain(|at, _| {
+                let of_torrent = || used.get(at.parent()?)?.iter().find(|hash| at.ends_with(hash));
+                used.contains_key(at) || of_torrent().is_some()
+            });
+            for (is_here, theirs, folder) in now {
                 if is_beside(&folder) {
-                    // It comes with the first part and goes with the last one: nobody is told. But when somebody
-                    // deleted it, the pieces it had a part of are to be downloaded again.
-                    if here.insert(folder.clone(), is_here) == Some(true) && !is_here {
-                        emptied.extend(used[&folder].iter().cloned());
+                    // The one of a torrent comes with its first part and goes with its last one: nobody is told. But when
+                    // somebody deleted it, the pieces it had a part of are to be downloaded again. The one around it may
+                    // be there anew by then, for a neighbour.
+                    for hash in &used[&folder] {
+                        let is_there = theirs.contains(hash);
+                        if here.insert(folder.join(hash), is_there) == Some(true) && !is_there {
+                            emptied.push(hash.clone());
+                        }
                     }
                     continue;
                 }

@@ -382,6 +382,25 @@ async fn a_folder_somebody_deletes_is_made_again() {
     case.w.close().await;
 }
 
+/// Somebody deletes the folder, and a neighbour has it made again before anybody looks: the pieces are missed all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_neighbour_does_not_hide_that_it_was_deleted() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    case.round().await;
+    fs::remove_dir_all(&case.folder).unwrap();
+    crate::disk::make_parts_dir(&case.folder.join("c".repeat(40))).unwrap();
+    case.round().await;
+    let now = [false, false, false, true];
+    assert_eq!((case.w.true_pieces().as_slice(), case.w.have().await.as_slice()), (&now[..], &now[..]));
+    // Once: it does not leave its session again and again for that.
+    assert!(case.sh().parts.again.lock().is_empty());
+    case.round().await;
+    assert!(case.w.settle().await.stats().finished);
+    case.w.close().await;
+}
+
 /// Two torrents saved in one folder have it together: it stays while one of them names files in it. What is not ours in it
 /// stays, and so does the folder then.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
