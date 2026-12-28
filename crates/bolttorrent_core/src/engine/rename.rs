@@ -205,6 +205,10 @@ fn clean(steps: &[Step], which: fn(&Step) -> &PathBuf) {
     }
 }
 
+fn away(folder: &Path) -> anyhow::Error {
+    DriveAway::new(format!("{LEFT}. Is the drive of {} connected?", folder.display())).into()
+}
+
 /// Where the files of a record are now, and whether one could not be told from another file.
 struct Located {
     at: Vec<Option<PathBuf>>,
@@ -286,11 +290,7 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
             continue;
         }
         if !volumes[step.folder.as_path()] {
-            return Err(DriveAway::new(format!(
-                "{LEFT}. Is the drive of {} connected?",
-                step.folder.display()
-            ))
-            .into());
+            return Err(away(&step.folder));
         }
         let strange = names[i].iter().any(|n| {
             let key = key(n);
@@ -754,6 +754,11 @@ impl Shared {
         let mut steps = record.files.clone();
         if listed.is_none() {
             // Off the list since, and its files are the user's to name: only a name in between is ours.
+            for step in steps.iter().filter(|s| s.via.is_some()) {
+                if volume(&step.folder).ok() != Some(step.volume) && !step.via.as_deref().is_some_and(is_there) {
+                    return Err(away(&step.folder));
+                }
+            }
             steps.retain(|s| s.via.as_deref().is_some_and(is_there));
         }
         let rels: Vec<PathBuf> = steps
@@ -778,12 +783,16 @@ impl Shared {
                 let spots = layout.hold(|held| {
                     steps.iter().map(|s| held.spot(s.index)).collect::<anyhow::Result<Vec<_>>>()
                 })?;
+                let endings = self.seed(&record.hash)?.endings();
                 let mut seen = HashSet::new();
-                let mut at = |spot: Spot| match spot {
+                // One that has its name by now may have got or lost the ending of unfinished files since.
+                let mut at = |(spot, own): (Spot, PathBuf)| match spot {
+                    Spot::At(at) if disk::names_of(&own, &endings).contains(&at) => None,
                     Spot::At(at) if is_there(&at) && seen.insert(at.clone()) => Some(at),
                     _ => None,
                 };
-                Located { at: spots.into_iter().map(&mut at).collect(), doubt: false }
+                let own = steps.iter().zip(&rels).map(|(s, rel)| s.folder.join(rel));
+                Located { at: spots.into_iter().zip(own).map(&mut at).collect(), doubt: false }
             }
         };
         let mut kept = Vec::new();

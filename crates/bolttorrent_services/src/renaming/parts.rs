@@ -8,10 +8,43 @@ use regex::{Captures, Regex};
 
 use super::{At, Episode, Kind, Parts, Season, Span};
 use crate::release::{
-    self, CROSS, DATE, ENDS, EPISODE, EPISODE_WORD, L, NUMBER, R, SEASON, SEASON_WORD, number, re, words,
+    self, CROSS, DATE, ENDS, EPISODE, EPISODES, L, NUMBER, R, SEASON, SEASON_WORD, number, re, words,
 };
 
-/// "ep 5", "E05", "эп. 5", "#5": what `EPISODE_WORD` has no word for.
+/// "episode 5", «серии 5-6». `release::EPISODE_WORD` reads this and the other way round as one, and takes
+/// what comes first: «Метод 2 серия 5» is its episode 2. The rules people have made for RSS stand on that.
+static WORD_FIRST: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r"(?i){L}({EPISODES}[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?(?:v\d)?){R}"
+    ))
+});
+/// «5 серия», "5-6 episodes".
+static NUMBER_FIRST: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(
+        r"(?i){L}((\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?((?:-?[яй])?)\s{EPISODES}){R}"
+    ))
+});
+/// More episodes behind the first one: "S01E09+E10", "S09E23-S09E24".
+static MORE: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(r"(?i)^(?:\s?[+&,]\s?|[ ._-]{{1,3}}s(\d{{1,4}}))e(\d{{1,4}}){R}"))
+});
+/// Behind the season: "S02 - 06", "Season 2, 08 - Title", "S01-07".
+static AFTER_SEASON: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"^(?:\s?[-–—]\s?|\s?,\s?)(\d{2,3})(?:v\d)?(?:\s*$|\s*[\[(]|\s+[-–—]\s)")
+});
+/// "24-03-05", "05.03.24": a date when it can be one.
+static SHORT_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    re(&format!(r"{L}((\d\d)(?:-(\d\d)-|\.(\d\d)\.)(\d\d)){R}"))
+});
+/// "Name - 1 - Title", "Name 001 - Title", behind the show's own name only.
+static BEHIND_SHOW: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^(?:\s+[-–—]\s(\d)|\s(\d{2,4}))\s[-–—]\s"));
+/// The year of a film, right behind its title.
+static FILM: LazyLock<Regex> = LazyLock::new(|| re(r"\p{L}[^()\[\]]*\((?:19|20)\d\d\)"));
+/// The folder of a season as the British name it.
+static SERIES: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}(series[ ._-]?(\d{{1,2}}))\s*$")));
+
+/// "ep 5", "E05", "эп. 5", "#5": the short words.
 static SHORT: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
         r"(?i){L}((e|(?:eps?|эп|сер|вып)[^\p{{L}}\p{{N}}]{{0,2}}|[#№]\s?)(\d{{1,4}})(?:(?:-|-?ep?)(\d{{1,4}}))?(?:v\d)?){R}"
@@ -46,8 +79,8 @@ static PART: LazyLock<Regex> = LazyLock::new(|| {
 static COUNTED: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(r"(?i){L}(?:episodes?|сери[яию]|эпизоды?|выпуски?)[^\p{{L}}\p{{N}}]{{0,3}}$"))
 });
-/// One episode is meant by this word, not several: "episode 5 - 10 best" is no 5 to 10.
-static ONE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:episode|сери[яю]|эпизод|выпуск)(?:[^\p{L}]|$)"));
+/// Several episodes are meant by this word: "episode 5-10 best" is no 5 to 10.
+static SEVERAL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:episodes|сери[ий]|эпизоды|выпуски)"));
 /// How many there are, and not which: «10 серий», "8 episodes".
 static COUNT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^\d+\s?(?:серий|серии|эпизоды|выпуски|episodes)$"));
 /// Marks of the quality that end a name by themselves.
@@ -129,19 +162,17 @@ fn is_no_episode(before: &str) -> bool {
     PART.is_match(before) || is_extra(before)
 }
 
-/// The figures of a range behind the season make it no season of one file: "Season 1-3".
-fn one_season(text: &str, c: &Captures) -> Option<(u32, Range<usize>)> {
-    let whole = c.get(1)?;
-    let after = text[whole.end()..].trim_start();
-    let many = after.strip_prefix(['-', '–', '+', ',']).is_some_and(|a| {
-        a.trim_start().trim_start_matches(['s', 'S']).starts_with(|c: char| c.is_ascii_digit())
-    });
-    let n = number(c, 2).or_else(|| number(c, 3))?;
-    (!many || !text[whole.end()..].starts_with(['-', '–', '+', ','])).then_some((n, whole.range()))
-}
-
-/// The season `text` names, and where.
-pub(super) fn season_in(text: &str) -> Option<(u32, Range<usize>)> {
+/// The season `text` names, and where. Several of them are the season of no file: "Season 1-3".
+/// `is_file`: what follows in the name of a file is its episode, "S02 - 06".
+pub(super) fn season_in(text: &str, is_file: bool) -> Option<(u32, Range<usize>)> {
+    let one = |whole: Range<usize>, n: u32| {
+        let after = text[whole.end..].trim_start();
+        let gap: &[char] = if is_file { &['+', '&'] } else { &['-', '–', '+', '&', ','] };
+        let many = after.strip_prefix(gap).is_some_and(|a| {
+            a.trim_start().trim_start_matches(['s', 'S']).starts_with(|c: char| c.is_ascii_digit())
+        });
+        (!many).then_some((n, whole))
+    };
     let mut from = 0;
     while let Some(c) = SEASON_WORD.captures_at(text, from) {
         // «серия 3 сезон 2»: the 3 is the episode's.
@@ -151,21 +182,31 @@ pub(super) fn season_in(text: &str) -> Option<(u32, Range<usize>)> {
             from = figures.end();
             continue;
         }
-        return one_season(text, &c);
+        return one(c.get(1)?.range(), number(&c, 2).or_else(|| number(&c, 3))?);
     }
     if let Some(c) = SEASON.captures(text) {
-        if c.get(3).is_some() {
-            return None;
+        let (whole, first) = (c.get(1)?, c.get(2)?);
+        if let Some(last) = c.get(3) {
+            let said = text[first.end()..last.start()].contains(['s', 'S']);
+            if said || !is_file {
+                return None;
+            }
         }
-        return Some((number(&c, 2)?, c.get(1)?.range()));
+        return Some((number(&c, 2)?, whole.start()..first.end()));
     }
     let c = SEASON_SHORT.captures(text)?;
-    Some((number(&c, 2)?, c.get(1)?.range()))
+    one(c.get(1)?.range(), number(&c, 2)?)
 }
 
 /// The season of a folder: the specials are 0.
 pub(super) fn season_of_folder(name: &str) -> Option<(u32, Range<usize>)> {
-    if SPECIALS.is_match(name) { Some((0, 0..name.len())) } else { season_in(name) }
+    if SPECIALS.is_match(name) {
+        return Some((0, 0..name.len()));
+    }
+    season_in(name, false).or_else(|| {
+        let c = SERIES.captures(name)?;
+        Some((number(&c, 2)?, c.get(1)?.range()))
+    })
 }
 
 /// A folder that sorts the files of a show, so not named after it.
@@ -192,6 +233,8 @@ pub(super) struct Read {
     pub date: Option<Range<usize>>,
     /// The quality's marks begin here.
     pub quality: Option<usize>,
+    /// The episode's number stands there alone, without a word that says what it counts.
+    pub bare: bool,
 }
 
 /// A number that may be the episode's: the names beside it can say so.
@@ -201,6 +244,8 @@ pub(super) struct Doubt {
     /// The name begins with it.
     leads: bool,
     padded: bool,
+    /// It belongs to another number: "13.5", "17-18". No other name makes it clear.
+    joined: bool,
 }
 
 /// Several numbers of episodes that are not the same: none is taken.
@@ -212,37 +257,82 @@ fn only<'t>(re: &Regex, text: &'t str, group: usize) -> Option<Captures<'t>> {
     all.all(|c| same(&c) == n).then_some(first)
 }
 
-/// `stem`: a name without its ending.
-pub(super) fn read(stem: &str) -> Read {
+/// Every date of a name: "2024-03-01", "24.03.05".
+pub(super) fn dates(text: &str) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    let mut from = 0;
+    while let Some(m) = DATE.captures_at(text, from).and_then(|c| c.get(1)) {
+        from = m.end();
+        out.push(m.range());
+    }
+    from = 0;
+    while let Some(c) = SHORT_DATE.captures_at(text, from) {
+        let Some(whole) = c.get(1) else { break };
+        from = whole.end();
+        let n = |i| number(&c, i).unwrap_or(0);
+        let (a, month, b) = (n(2), n(3).max(n(4)), n(5));
+        let day = |d: u32| (1..=31).contains(&d);
+        if (1..=12).contains(&month) && (day(a) || day(b)) && out.iter().all(|d| whole.end() <= d.start || whole.start() >= d.end) {
+            out.push(whole.range());
+        }
+    }
+    out.sort_by_key(|d| d.start);
+    out
+}
+
+/// "S01E01-E02" is two of them, and "S01E08-100 Days" one and a title. `said`: the last has a letter or a
+/// word that says so. `ends`: nothing follows that it could be the beginning of.
+fn is_range(first: u32, last: u32, said: bool, ends: bool) -> bool {
+    last > first && last - first <= if said { 30 } else if ends { 4 } else { 1 }
+}
+
+/// What follows is no word that the number before it could belong to.
+fn ends(after: &str) -> bool {
+    let after = after.trim_start_matches([' ', '.']);
+    !after.starts_with(char::is_alphanumeric) || QUALITY.captures(after).and_then(|c| c.get(1)).is_some_and(|m| m.start() == 0)
+}
+
+/// `stem`: a name without its ending. `show`: the words of the show's name.
+pub(super) fn read(stem: &str, show: &[String]) -> Read {
     let mut out = Read::default();
     let mut text = stem.replace('_', " ");
     // What has no figure has no number, and needs none of the patterns.
     if !stem.bytes().any(|b| b.is_ascii_digit()) {
         return out;
     }
-    let mut from = 0;
-    while let Some(m) = DATE.captures_at(&text, from).and_then(|c| c.get(1)) {
-        let range = m.range();
-        from = range.end;
-        out.date.get_or_insert(range.clone());
-        blank(&mut text, range);
+    for date in dates(&text) {
+        out.date.get_or_insert(date.clone());
+        blank(&mut text, date);
     }
     out.quality = QUALITY.captures(&text).and_then(|c| c.get(1)).map(|m| m.start());
 
     if let Some(c) = EPISODE.captures(&text) {
         let (whole, first) = (c.get(1).unwrap(), number(&c, 3).unwrap_or(0));
-        let last = number(&c, 4).filter(|l| *l > first && *l < first + 200);
+        let before = |m: regex::Match| text[..m.start()].ends_with(['e', 'E']);
+        let last = c.get(4).filter(|m| {
+            m.as_str().parse().is_ok_and(|l| is_range(first, l, before(*m), ends(&text[whole.end()..])))
+        });
         // "S01E05-2024": the year is no episode.
-        let end = if last.is_none() && c.get(4).is_some() { c.get(3).unwrap().end() } else { whole.end() };
+        let mut end = if last.is_none() && c.get(4).is_some() { c.get(3).unwrap().end() } else { whole.end() };
+        let mut last = last.and_then(|m| m.as_str().parse().ok());
+        while let Some(m) = MORE.captures(&text[end..]) {
+            let next = number(&m, 2).unwrap_or(0);
+            if number(&m, 1).is_some_and(|s| Some(s) != number(&c, 2)) || next != last.unwrap_or(first) + 1 {
+                break;
+            }
+            last = Some(next);
+            end += m.get(2).unwrap().end();
+        }
         out.season = number(&c, 2).map(|s| (s, whole.start()..end));
         out.episode = Some((first, last.unwrap_or(first), whole.start()..end));
         return out;
     }
     if let Some(c) = CROSS.captures(&text) {
         let (whole, first) = (c.get(1).unwrap(), number(&c, 3).unwrap_or(0));
-        let last = number(&c, 4).filter(|l| *l > first).unwrap_or(first);
-        out.season = number(&c, 2).map(|s| (s, whole.range()));
-        out.episode = Some((first, last, whole.range()));
+        let last = number(&c, 4).filter(|l| is_range(first, *l, false, ends(&text[whole.end()..])));
+        let end = if last.is_none() && c.get(4).is_some() { c.get(3).unwrap().end() } else { whole.end() };
+        out.season = number(&c, 2).map(|s| (s, whole.start()..end));
+        out.episode = Some((first, last.unwrap_or(first), whole.start()..end));
         return out;
     }
     if let Some(c) = only(&SPECIAL, &text, 2) {
@@ -251,13 +341,24 @@ pub(super) fn read(stem: &str) -> Read {
         out.episode = Some((n, n, whole));
         return out;
     }
-    out.season = season_in(&text);
+    // "Name.02.серия": for the words a dot is a space.
+    let dotted = !stem.contains(' ');
+    let worded = |text: &str| if dotted { text.replace('.', " ") } else { text.to_owned() };
+    out.season = season_in(&worded(&text), true);
     if let Some((_, at)) = &out.season {
         blank(&mut text, at.clone());
     }
-    if EPISODE_WORD.is_match(&text) {
-        out.episode = by_word(&text);
-        return out;
+    match by_word(&worded(&text), show) {
+        ByWord::None => {}
+        ByWord::Episode(first, last, at) => {
+            out.episode = Some((first, last, at));
+            return out;
+        }
+        ByWord::Unclear(n, at) => {
+            out.unclear = Some(Doubt { n, at, leads: false, padded: false, joined: true });
+            return out;
+        }
+        ByWord::Count => return out,
     }
     if let Some(c) = only(&SHORT, &text, 3).filter(|c| !is_extra(&text[..c.get(1).unwrap().start()])) {
         let (whole, first) = (c.get(1).unwrap(), c.get(3).unwrap());
@@ -281,6 +382,14 @@ pub(super) fn read(stem: &str) -> Read {
     // Behind the marks of the quality no number is an episode's.
     let end = out.quality.unwrap_or(text.len());
     let text = &text[..end];
+    if let Some((_, season)) = &out.season
+        && season.end < text.len()
+        && let Some(m) = AFTER_SEASON.captures(&text[season.end..]).and_then(|c| c.get(1))
+        && let Ok(n) = m.as_str().parse()
+    {
+        out.episode = Some((n, n, season.end + m.start()..season.end + m.end()));
+        return out;
+    }
     let plain = |re: &Regex| {
         let c = re.captures_iter(text).find(|c| number(c, 1).is_some_and(|n| !is_year(n)))?;
         let (n, m) = (number(&c, 1)?, c.get(1)?);
@@ -294,6 +403,24 @@ pub(super) fn read(stem: &str) -> Read {
         .or_else(|| plain(&BETWEEN))
         .or_else(|| plain(&BRACKET).filter(|(n, ..)| !resolution(*n)));
     if out.episode.is_some() {
+        out.bare = true;
+        return out;
+    }
+    let group = if text.starts_with('[') { text.find(']').map_or(0, |end| end + 1) } else { 0 };
+    if let Some(end) = names_show(&text[group..], show).map(|end| group + end)
+        && let Some(c) = BEHIND_SHOW.captures(&text[end..])
+        && let Some(m) = c.get(1).or(c.get(2))
+        && let Ok(n) = m.as_str().parse::<u32>()
+        && !is_year(n)
+    {
+        let at = end + m.start()..end + m.end();
+        let padded = m.len() > 1 && m.as_str().starts_with('0');
+        if c.get(1).is_some() {
+            out.episode = Some((n, n, at));
+            out.bare = true;
+        } else {
+            out.unclear = Some(Doubt { n, at, leads: false, padded, joined: false });
+        }
         return out;
     }
     let lead = LEAD.captures(text).and_then(|c| Some((c.get(1)?, c.get(2)?)));
@@ -307,8 +434,9 @@ pub(super) fn read(stem: &str) -> Read {
         let clear = !alone && !after.as_str().starts_with('-') || padded || after.end() == text.len();
         if clear && m.len() < 4 {
             out.episode = Some((n, n, m.range()));
+            out.bare = true;
         } else {
-            out.unclear = Some(Doubt { n, at: m.range(), leads: true, padded });
+            out.unclear = Some(Doubt { n, at: m.range(), leads: true, padded, joined: false });
         }
         return out;
     }
@@ -318,48 +446,105 @@ pub(super) fn read(stem: &str) -> Read {
         && !is_no_episode(&text[..m.start()])
     {
         let padded = m.len() > 1 && m.as_str().starts_with('0');
-        out.unclear = Some(Doubt { n, at: m.range(), leads: false, padded });
+        let figure = |b: &str| b.ends_with(|c: char| c.is_ascii_digit());
+        let before = &text[..m.start()];
+        let joined = before.strip_suffix(['.', ',']).is_some_and(figure)
+            || before.trim_end().strip_suffix(['-', '–', '~', '+', '&']).is_some_and(|b| figure(b.trim_end()));
+        out.unclear = Some(Doubt { n, at: m.range(), leads: false, padded, joined });
     }
     out
 }
 
-/// "episode 5", "серии 5-6", "5 серия" in a text without its season.
-fn by_word(text: &str) -> Option<(u32, u32, Range<usize>)> {
-    let c = only(&EPISODE_WORD, text, 2)?;
-    let whole = c.get(1)?;
-    if COUNT.is_match(whole.as_str()) {
-        return None;
+/// What the words for an episode say.
+enum ByWord {
+    None,
+    Episode(u32, u32, Range<usize>),
+    Unclear(u32, Range<usize>),
+    /// How many there are, or several that are not one after another: none of this file.
+    Count,
+}
+
+/// "episode 5", «серии 5-6», «5 серия» in a text without its season. With a number on both sides of the
+/// word («Метод 2 серия 5», «5 серия 10 негритят») the one is taken that can only be the episode's.
+fn by_word(text: &str, show: &[String]) -> ByWord {
+    let several = |re: &Regex| re.is_match(text) && only(re, text, 2).is_none();
+    if several(&WORD_FIRST) || several(&NUMBER_FIRST) {
+        return ByWord::Count;
     }
-    let (a, b) = match c.get(2) {
-        Some(a) => (a, c.get(3)),
-        None => (c.get(4)?, c.get(5)),
-    };
-    let before = c.get(2).is_none();
-    let first = a.as_str().parse().ok()?;
-    let Some(b) = b else { return Some((first, first, whole.range())) };
-    let last: u32 = b.as_str().parse().ok()?;
-    let spaced = text[a.end()..b.start()].contains(' ');
-    if spaced && ONE.is_match(whole.as_str()) {
-        // "Name 2 - 05 серия": the 2 is the name's.
-        if before {
-            return Some((last, last, b.start()..whole.end()));
+    let after = only(&WORD_FIRST, text, 2).and_then(|c| {
+        let (whole, a) = (c.get(1)?.range(), c.get(2)?);
+        let first = a.as_str().parse().ok()?;
+        let one = (first, first, whole.start..a.end());
+        let Some(b) = c.get(3) else { return Some((one, a, false)) };
+        let last: u32 = b.as_str().parse().ok()?;
+        let rest = &text[whole.end..];
+        let said = SEVERAL.is_match(c.get(1)?.as_str());
+        let spaced = text[a.end()..b.start()].contains(' ');
+        if (said || !spaced) && is_range(first, last, said, ends(rest)) {
+            return Some(((first, last, whole), a, false));
         }
-        // "episode 5 - 10 best" names one; "episode 5 - 10" may mean six of them.
-        let more = text[whole.end()..].chars().any(char::is_alphanumeric);
-        return more.then(|| (first, first, whole.start()..a.end()));
+        // "episode 5 - 10" may be six of them, or the title is "10".
+        let doubt = spaced && last > first && !rest.contains(char::is_alphanumeric);
+        Some((one, a, doubt))
+    });
+    let before = only(&NUMBER_FIRST, text, 2).and_then(|c| {
+        let whole = c.get(1)?.range();
+        let (a, b) = (c.get(2)?, c.get(3));
+        let first: u32 = a.as_str().parse().ok()?;
+        let count = COUNT.is_match(&text[whole.clone()]);
+        let Some(b) = b else { return (!count).then_some(((first, first, whole), a, !c[4].is_empty())) };
+        let last: u32 = b.as_str().parse().ok()?;
+        let spaced = text[a.end()..b.start()].contains(' ');
+        let said = SEVERAL.is_match(&text[whole.clone()]);
+        if (said || !spaced) && is_range(first, last, said, true) {
+            return Some(((first, last, whole), a, true));
+        }
+        // "Name 2 - 05 серия": the 2 is the name's.
+        Some(((last, last, b.start()..whole.end), b, !c[4].is_empty()))
+    });
+    let padded = |m: &regex::Match| m.len() > 1 && m.as_str().starts_with('0');
+    // «05 серия (2020)»: the year is nobody's number.
+    let after = match after {
+        Some(((n, ..), ..)) if is_year(n) && before.is_some() => None,
+        Some(((n, _, at), a, _)) if is_year(n) => Some(((n, n, at), a, true)),
+        after => after,
+    };
+    match (before, after) {
+        (None, None) if NUMBER_FIRST.is_match(text) => ByWord::Count,
+        (None, None) => ByWord::None,
+        (Some(((first, last, at), ..)), None) => ByWord::Episode(first, last, at),
+        (None, Some(((first, last, at), _, doubt))) => match doubt {
+            true => ByWord::Unclear(first, at),
+            false => ByWord::Episode(first, last, at),
+        },
+        (Some((b, number, ordinal)), Some((a, other, _))) => {
+            let front = &text[..number.start()];
+            let named = names_show(text, show).is_some_and(|end| end >= number.end());
+            let alone = !front.contains(char::is_alphanumeric) || front.trim_end().ends_with([',', '(', '[']);
+            let is_before = !named && (alone || ordinal || padded(&number));
+            let is_after = named || padded(&other) || ends_after(&text[a.2.end..]);
+            match (is_before, is_after) {
+                (true, false) => ByWord::Episode(b.0, b.1, b.2),
+                (false, true) => ByWord::Episode(a.0, a.1, a.2),
+                _ => ByWord::Unclear(a.0, a.2),
+            }
+        }
     }
-    if last > first && last < first + 200 {
-        return Some((first, last, whole.range()));
-    }
-    Some((first, first, if before { whole.range() } else { whole.start()..a.end() }))
+}
+
+/// Behind the number is the end, a bracket or a separator (a dot is one too), and not the word it counts.
+fn ends_after(after: &str) -> bool {
+    let after = after.trim_start_matches(' ');
+    !after.starts_with(char::is_alphanumeric) || QUALITY.captures(after).and_then(|c| c.get(1)).is_some_and(|m| m.start() == 0)
 }
 
 /// What the names of one folder say together: "Name 01" to "Name 12", "1 Title" to "9 Title".
-/// `reads`: of its episodes. Films are not numbered with a 0, nor one by one from the front.
-pub(super) fn agree(reads: &mut [(&str, &mut Read)]) {
+/// `reads`: of its episodes; `season`: the folder's, else the torrent's. Films are not numbered with a 0,
+/// nor one by one from the front.
+pub(super) fn agree(reads: &mut [(&str, &mut Read)], season: Option<u32>) {
     let mut groups: HashMap<Option<String>, Vec<usize>> = HashMap::new();
     for (i, (stem, read)) in reads.iter().enumerate() {
-        if let Some(d) = &read.unclear {
+        if let Some(d) = read.unclear.as_ref().filter(|d| !d.joined) {
             let key = (!d.leads).then(|| stem[..d.at.start].to_lowercase());
             groups.entry(key).or_default().push(i);
         }
@@ -381,7 +566,45 @@ pub(super) fn agree(reads: &mut [(&str, &mut Read)]) {
             for i in list {
                 let read = &mut *reads[i].1;
                 read.episode = read.unclear.take().map(|d| (d.n, d.n, d.at));
+                read.bare = true;
             }
+        }
+    }
+
+    // "01. Alien (1979)": the places of films in a box, or on a list.
+    let is_film = |(stem, read): &(&str, &mut Read)| {
+        read.bare && read.episode.as_ref().is_some_and(|(.., at)| FILM.is_match(&stem[at.end..]))
+    };
+    let films = reads.iter().filter(|r| is_film(r)).count();
+    if films * 2 > reads.len() {
+        reads.iter_mut().filter(|(_, read)| read.bare).for_each(|(_, read)| read.doubt());
+    }
+
+    // "Season 1/101 - Pilot" is the first of the first, or the hundred and first: the others tell.
+    let Some(season) = season.filter(|s| *s > 0) else { return };
+    let numbers: Vec<Option<u32>> = reads
+        .iter()
+        .map(|(_, r)| r.episode.as_ref().filter(|(a, b, _)| r.bare && a == b).map(|(n, ..)| *n))
+        .collect();
+    let of_season = |n: &u32| n / 100 == season && !n.is_multiple_of(100);
+    if numbers.iter().flatten().any(|n| *n < 100) || !numbers.iter().flatten().any(of_season) {
+        return;
+    }
+    let all = numbers.len() > 1 && numbers.iter().all(|n| n.as_ref().is_some_and(of_season));
+    for ((_, read), n) in reads.iter_mut().zip(numbers) {
+        match n.filter(of_season) {
+            Some(n) if all => read.episode = read.episode.take().map(|(.., at)| (n % 100, n % 100, at)),
+            Some(_) => read.doubt(),
+            None => {}
+        }
+    }
+}
+
+impl Read {
+    /// Its number may be something else after all.
+    fn doubt(&mut self) {
+        if let Some((n, _, at)) = self.episode.take() {
+            self.unclear = Some(Doubt { n, at, leads: false, padded: false, joined: true });
         }
     }
 }
@@ -422,7 +645,15 @@ fn trim(text: &str, range: Range<usize>, dotted: bool) -> Option<Range<usize>> {
     }
     let gap = |c: char| c.is_whitespace() || GAPS.contains(&c);
     let left = part.trim_start_matches(|c| gap(c) || matches!(c, '.' | ':' | ')' | ']' | '}'));
-    let end = left.trim_end_matches(|c| gap(c) || matches!(c, '(' | '[' | '{') || dotted && c == '.');
+    let mut end = left.trim_end_matches(|c| gap(c) || matches!(c, '(' | '[' | '{') || dotted && c == '.');
+    if !end.ends_with("..") {
+        end = end.strip_suffix('.').unwrap_or(end);
+    }
+    for (open, close) in [('(', ')'), ('[', ']')] {
+        if !end.contains(open) {
+            end = end.strip_suffix(close).unwrap_or(end);
+        }
+    }
     let start = range.end - left.len();
     Some(start..start + end.len())
 }
