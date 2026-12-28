@@ -9,10 +9,25 @@ pub(crate) fn parts_beside(base: &Path) -> PathBuf {
 }
 
 /// It is one of those, by its name: a record says it after a move, an import or an older version too. Also when it
-/// is a path of another system.
+/// is a path of another system. Not one of the person's own (`note_own_folder`).
 pub(crate) fn is_beside(folder: &Path) -> bool {
     let text = folder.to_string_lossy();
-    text.rsplit(['/', '\\']).next() == Some(PARTS_FOLDER)
+    text.rsplit(['/', '\\']).next() == Some(PARTS_FOLDER) && !is_own_folder(folder)
+}
+
+/// Folders of the person's own that have the name of the hidden ones, from the settings of a version that took it.
+pub(crate) static OWN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// The person chose this folder for the parts of all downloads: they are told when it is away, and it never goes by
+/// itself. No new one gets this name (`Engine::set_parts_in`).
+pub(crate) fn note_own_folder(folder: &Path) {
+    if is_beside(folder) {
+        OWN.lock().insert(folder.to_owned());
+    }
+}
+
+pub(crate) fn is_own_folder(folder: &Path) -> bool {
+    OWN.lock().contains(folder)
 }
 
 /// A name a drive may take for one of the folders BoltTorrent keeps its own small files in (`KEPT_FOLDER`,

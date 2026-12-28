@@ -61,7 +61,7 @@ impl Case {
 async fn it_comes_with_the_first_part_and_goes_with_the_last() {
     let mut case = new_download().await;
     let seed = case.w.seed();
-    let marked = Parts { folder: case.folder.clone(), files: BTreeMap::new(), drive: None };
+    let marked = Parts { folder: case.folder.clone(), files: BTreeMap::new(), drive: None, own: false };
     assert_eq!(seed.parts, Some(marked), "every file was chosen when it was added");
     case.round().await;
     assert!(!case.folder.exists(), "nobody asked for it yet");
@@ -855,6 +855,57 @@ async fn a_copy_of_the_settings_has_them_beside_too() {
         engine.shutdown().await;
     }
     case.whole().await;
+    case.w.close().await;
+}
+
+/// No folder of the person's own gets the name of the hidden ones, however it is written. One they chose before that was a
+/// rule stays theirs, also once the option is changed: they are told when it is away, and it is not removed when empty.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_of_ones_own_with_our_name() {
+    let mut case = new_download().await;
+    let (usb, away) = (case.w.root().join("usb"), case.w.root().join("usb-away"));
+    for name in [HIDDEN, ".BoltTorrent-Parts", ".bolttorrent-parts. "] {
+        let said = case.w.engine().set_parts_in(PartsIn::Folder(usb.join(name))).await.unwrap_err();
+        assert!(format!("{said:#}").contains("another name"), "{said:#}");
+        assert!(!usb.exists());
+    }
+    assert_eq!(case.sh().parts_choice(), (PartsIn::Beside, false));
+
+    // As the version before left its settings and its list.
+    let own = usb.join(HIDDEN);
+    fs::create_dir_all(&own).unwrap();
+    case.is_an_old_one().await;
+    case.sh().update_settings(|s| {
+        s.parts_folder = Some(usb.join(HIDDEN));
+        Ok(())
+    })
+    .await
+    .unwrap();
+    case.w.reopen().await;
+    case.round().await;
+    case.round().await;
+    let part = own.join(&case.w.hash).join("1.part");
+    assert_eq!(fs::read(&part).unwrap(), case.ends());
+    for option_is_changed in [false, true] {
+        if option_is_changed {
+            case.w.engine().set_parts_in(PartsIn::Among).await.unwrap();
+        }
+        case.w.close().await;
+        fs::rename(&usb, &away).unwrap();
+        // Another run of the program knows only what is in its files.
+        crate::disk::OWN.lock().remove(&own);
+        case.w.open().await;
+        case.round().await;
+        assert_eq!(case.sh().parts_gone().map(|g| (g.folder, g.pieces)), Some((own.clone(), 2)));
+        assert!(!usb.exists(), "it is not made anew behind the person's back");
+        case.w.close().await;
+        fs::rename(&away, &usb).unwrap();
+        case.w.open().await;
+        case.round().await;
+        case.whole().await;
+    }
+    case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
+    assert!(!part.exists() && own.is_dir());
     case.w.close().await;
 }
 

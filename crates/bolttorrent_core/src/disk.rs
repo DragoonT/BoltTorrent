@@ -21,7 +21,7 @@
 use std::{
     any::TypeId,
     borrow::Cow,
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fs::{File, OpenOptions},
     io::IoSlice,
     path::{Path, PathBuf},

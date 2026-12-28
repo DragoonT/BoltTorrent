@@ -39,7 +39,7 @@ use librqbit::{KeptEnds, ReadOnlyCheck, TorrentLayout};
 use super::{moves::journal::Stamp, *};
 use crate::{
     disk::{
-        Endings, INCOMPLETE_EXT, Standing, are_parts_known, drop_parts_folder, is_beside, is_name_taken, make_parts_folder,
+        self, Endings, INCOMPLETE_EXT, Standing, are_parts_known, drop_parts_folder, is_beside, is_name_taken, make_parts_folder,
         part_path, standing_of,
     },
     status::PartsGone,
@@ -473,6 +473,10 @@ impl Engine {
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
         let checked = match place {
             PartsIn::Folder(folder) if folder.as_os_str().is_empty() => Err(anyhow!("Choose a folder")),
+            // Such a folder is hidden, and goes when it is empty. One that has it from before stays the person's.
+            PartsIn::Folder(folder) if !disk::is_own_folder(&folder) && has_our_name(&folder) => Err(anyhow!(
+                "BoltTorrent gives this name to its own hidden folders beside downloads. Choose a folder with another name"
+            )),
             PartsIn::Folder(folder) => std::path::absolute(&folder)
                 .with_context(|| format!("{} is not a valid folder path", folder.display()))
                 .map(PartsIn::Folder),
@@ -557,8 +561,8 @@ impl Shared {
             return;
         }
         self.parts_come(&seed.info_hash, &folder);
-        let drive = drive_under(seed, &folder);
-        seed.parts = Some(Parts { folder, files, drive });
+        let (drive, own) = (drive_under(seed, &folder), disk::is_own_folder(&folder));
+        seed.parts = Some(Parts { folder, files, drive, own });
     }
 
     /// Where the parts go, and whether the person ever said so.
@@ -742,6 +746,7 @@ impl Shared {
         for seed in self.store.lock().seeds.iter_mut().filter(|s| is_asked(&&**s)) {
             if let Some(parts) = seed.parts.as_mut().filter(|p| same.contains(&p.folder)) {
                 (parts.folder, parts.drive) = (target.to_owned(), None);
+                parts.own = disk::is_own_folder(target);
             }
         }
         // Both names are true: not saved now, it is with the next change.
@@ -974,8 +979,8 @@ impl Shared {
         let Some(seed) = store.find_mut(hash) else { return };
         // Parts that are in another folder stay there.
         if seed.parts.as_ref().is_none_or(|p| p.files.is_empty()) {
-            let drive = drive_under(seed, target);
-            seed.parts = Some(Parts { folder: target.to_owned(), files: BTreeMap::new(), drive });
+            let (drive, own) = (drive_under(seed, target), disk::is_own_folder(target));
+            seed.parts = Some(Parts { folder: target.to_owned(), files: BTreeMap::new(), drive, own });
         }
     }
 
@@ -989,6 +994,7 @@ impl Shared {
         self.edit_seed(hash, |s| {
             let mut parts = s.parts.take().filter(|p| p.folder == target).unwrap_or_default();
             (parts.folder, parts.drive) = (target.to_owned(), drive);
+            parts.own = disk::is_own_folder(target);
             for item in items {
                 parts.files.insert(item.index, item.ends);
                 // Nothing of it is in `.unwanted` any more.
@@ -1060,6 +1066,10 @@ impl Shared {
         }
     }
 
+}
+
+fn has_our_name(folder: &Path) -> bool {
+    folder.file_name().is_some_and(|name| disk::is_parts_name(&name.to_string_lossy()))
 }
 
 /// The drive `folder` is on, when it is the one of the download that is noted.

@@ -319,7 +319,7 @@ impl Returning {
         });
         let known: BTreeSet<usize> = meta.files.iter().map(|f| f.index).collect();
         seed.high_files.retain(|i| known.contains(i));
-        seed.parts = seed.parts.take().filter(|p| p.folder.is_absolute() || crate::disk::is_beside(&p.folder));
+        seed.parts = seed.parts.take().filter(|p| p.folder.is_absolute() || crate::disk::is_beside(&p.folder) && !p.own);
         let rules = seed.name_rules();
         if let Some(parts) = &mut seed.parts {
             // The bytes it says a small file has are those of this torrent, or it says nothing.
@@ -538,6 +538,8 @@ impl Engine {
     pub fn replace_settings(&self, next: EngineSettings) -> Answer<()> {
         self.run(|sh| async move {
             let next = checked(next)?;
+            // Of an older version, perhaps.
+            next.parts_folder.iter().for_each(|folder| crate::disk::note_own_folder(folder));
             let before = sh
                 .update_settings(|s| {
                     let mut next = keep_own(next, s);
@@ -782,8 +784,11 @@ impl Shared {
         one.settle_deleted()?;
         // The folder beside it is beside it here too, wherever that is.
         let beside = one.seed.parts_beside(one.meta.multi_file);
-        if let Some(parts) = one.seed.parts.as_mut().filter(|p| crate::disk::is_beside(&p.folder)) {
+        if let Some(parts) = one.seed.parts.as_mut().filter(|p| !p.own && crate::disk::is_beside(&p.folder)) {
             parts.folder = beside;
+        }
+        if let Some(parts) = one.seed.parts.as_ref().filter(|p| p.own) {
+            crate::disk::note_own_folder(&parts.folder);
         }
         let hash = &one.seed.info_hash;
         self.ensure_not_deleting(&one.seed.folder, &one.meta)?;

@@ -858,6 +858,9 @@ pub struct Parts {
     /// be there, empty, and says nothing of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive: Option<PathBuf>,
+    /// The person's own folder, although it has the name of the hidden ones (`disk::note_own_folder`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the
@@ -1165,6 +1168,7 @@ impl Store {
         };
         store.path = path;
         store.follow_the_folder();
+        store.know_own_folders();
         for seed in &mut store.seeds {
             let reason = match seed.pause_reason {
                 // Saved for older builds as a manual pause with the session's mark.
@@ -1179,6 +1183,16 @@ impl Store {
         // It was read into a list that doubles when it is full, and a record is some hundred bytes.
         store.seeds.shrink_to_fit();
         Ok(store)
+    }
+
+    /// A version before the hidden folders took any name for the one folder of all downloads, theirs too.
+    fn know_own_folders(&mut self) {
+        let named = self.settings.parts_folder.as_deref().filter(|f| crate::disk::is_beside(f));
+        for parts in self.seeds.iter_mut().filter_map(|s| s.parts.as_mut()) {
+            parts.own |= named == Some(&*parts.folder);
+        }
+        let of_seeds = self.seeds.iter().filter_map(|s| s.parts.as_ref()).filter(|p| p.own).map(|p| &*p.folder);
+        of_seeds.chain(named).for_each(crate::disk::note_own_folder);
     }
 
     /// The records name our copies of the .torrent files by their whole path.
