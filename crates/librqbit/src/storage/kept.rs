@@ -11,6 +11,10 @@ use serde_derive::{Deserialize, Serialize};
 /// of that folder.
 pub const KEPT_FOLDER: &str = ".bolttorrent";
 
+/// The folder beside a download's files with the parts of its files left out (issue #180). Never a part of a
+/// torrent made of the folder it is in either.
+pub const PARTS_FOLDER: &str = ".bolttorrent-parts";
+
 /// The bytes kept of a deleted file: its first `head` and its last `tail` ones, stored one after
 /// the other. Both 0: nothing of it is kept, and there is no small file.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
