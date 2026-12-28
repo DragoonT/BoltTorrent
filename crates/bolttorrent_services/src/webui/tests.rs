@@ -3423,7 +3423,7 @@ fn the_built_in_page_does_what_it_shows() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_page_asks_for_the_window_s_look_and_its_chart() {
     let mut t = start(|_| {}).await;
-    for path in ["app/windowLook", "transfer/speedHistory"] {
+    for path in ["app/windowLook", "transfer/speedHistory", "transfer/diskJobs"] {
         assert_eq!(t.get(path).await.0, 403, "{path}: only for those who signed in");
     }
     t.login().await;
@@ -3434,6 +3434,8 @@ async fn the_page_asks_for_the_window_s_look_and_its_chart() {
     )
     .unwrap();
     assert_eq!(t.json("app/windowLook").await, serde_json::json!({ "tablo_dark": "graphite" }));
+    let nothing = serde_json::json!({ "running": 0, "queued": 0, "waiting": 0, "needs_user": 0, "jobs": [] });
+    assert_eq!(t.json("transfer/diskJobs").await, nothing);
     let h = t.json("transfer/speedHistory").await;
     assert_eq!(h["step"], 15);
     for k in ["down", "up"] {

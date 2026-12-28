@@ -15,6 +15,7 @@ items into the signed update file. -->
   the files were still being deleted.
 - With **Reserve disk space for whole files** on, a download that is getting its space says so, **Reserving disk space**, and how far it is. Until now it
   said "Checking 100%" for as long as that took. The browser page and the Web API (`allocating`) say it too.
+- Web API: `transfer/diskJobs` lists what BoltTorrent is doing with the disk now (checks, moves, deletions, reserved space) and what waits, with the torrent and the folder.
 - Pausing or removing a download stops the reserving within moments. What is reserved stays, and resuming goes on from there. A file
   you unselect gets no more space.
 - On a Mac, a big download into reserved space no longer stands still after its first pieces while macOS fills the whole file with zeros. That is now done
