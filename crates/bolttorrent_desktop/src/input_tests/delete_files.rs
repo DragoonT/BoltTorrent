@@ -21,7 +21,7 @@ fn sintel(t: &Torrent) -> bool {
 }
 
 /// The Files tab of a torrent in `look`: Classic's pane or Tablo's column.
-fn files_of(w: &mut Win, look: Look, like: impl Fn(&Torrent) -> bool) -> String {
+pub(super) fn files_of(w: &mut Win, look: Look, like: impl Fn(&Torrent) -> bool) -> String {
     // Room for the first lines over the bar with Apply.
     w.cx.simulate_resize(gpui_kit::size(px(1200.), px(1000.)));
     w.update_model(|m, _| m.prefs.layout.classic.pane_h = 420.);

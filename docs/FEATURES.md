@@ -34,6 +34,7 @@ torrent's name and size, the download folder, one line with the other options, a
 - You are told before the start how much space the ticked files lack, whether the drive is connected, whether the folder
   can be written to, and which files are in it already
 - Added paused, a torrent may have no file ticked at all: you choose them later on its Files tab, and it starts only then
+- Untick every file of a torrent in the list and it stops, with what is downloaded left on the disk. Tick some again and it goes on from there
 - Options as in qBittorrent: add paused, stop once the file list is there (a `.torrent` has it from the start) or the
   files are checked, first in the queue, skip the hash check, content layout (original, with a subfolder, without one), file names left out by mask
 - A torrent that is in the list already is shown there, and its new trackers are added to it with one button

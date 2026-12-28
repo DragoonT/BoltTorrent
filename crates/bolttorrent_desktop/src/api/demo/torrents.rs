@@ -575,6 +575,25 @@ impl State {
         }
         let t = self.find(h)?;
         t.choosing(&only);
+        if only.is_empty() && !t.t.no_files {
+            t.before_none = Some(Box::new((t.t.clone(), t.only.clone())));
+            (t.t.state, t.t.pause_reason) = (StateName::Paused, Some(PauseReason::Manual));
+            (t.t.finished, t.t.finished_unix, t.t.forced) = (false, None, false);
+            (t.t.check_fraction, t.cut, t.t.error) = (None, None, None);
+            t.sync_check();
+        } else if !only.is_empty()
+            && let Some(had) = t.before_none.take()
+        {
+            let (was, files) = *had;
+            // Whole as it was, unless there is a file now that it did not have.
+            let whole = was.finished && files.is_none_or(|files| only.is_subset(&files));
+            (t.t.state, t.t.pause_reason, t.t.forced) = (was.state, was.pause_reason, was.forced);
+            (t.t.finished, t.t.finished_unix) = (whole, was.finished_unix.filter(|_| whole));
+            t.t.progress_bytes = was.progress_bytes;
+            if was.finished && !whole && t.t.state != StateName::Paused {
+                (t.t.state, t.t.pause_reason) = (StateName::Queued, Some(PauseReason::Queue));
+            }
+        }
         t.t.selected_bytes = t
             .files
             .iter()

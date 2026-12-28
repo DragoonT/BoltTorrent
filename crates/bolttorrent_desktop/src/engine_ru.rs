@@ -177,10 +177,6 @@ const SAYS: &[(&str, &str)] = &[
         "Файлы выбираются только у загрузок",
     ),
     (
-        "At least one file must be downloaded. To stop the whole download, pause it",
-        "Хотя бы один файл должен качаться. Чтобы остановить всё, поставьте загрузку на паузу",
-    ),
-    (
         "File priority is available only for downloads. Air seeds every file it has",
         "Важность файлов задаётся только у загрузок. Эфир раздаёт все свои файлы",
     ),

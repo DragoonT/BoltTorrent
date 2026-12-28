@@ -35,6 +35,10 @@ items into the signed update file. -->
 - RSS feeds and indexers can go through the SOCKS5 proxy of your downloads: **Settings → Privacy → RSS and indexers through the proxy**, or on the **VPN** page
   when a program's proxy was chosen there. It is off until you turn it on. If the proxy doesn't answer, the feed says so and nothing goes around it. An indexer on this
   computer, such as Jackett or Prowlarr, is still asked directly. Search plugins and updates go as before. In the Web API it is qBittorrent's `proxy_rss`.
+- You can untick every file of a torrent that is in the list already, on its **Files** tab or in the Web API. It stops and says **No files chosen**, and what is
+  downloaded stays on the disk. Tick some files again and it goes on as before, without downloading or checking again what it had.
+- In the classic look every column of the **Files** tab can be dragged wider or narrower by its edge: **Done**, **Priority**, **Size** and **Left** too, as on
+  Peers and Trackers. A double click puts a width back. Each column is wide enough for its name in your language: the longer ones were cut at the start.
 
 ## 2.9.2 — 2026-12-28
 
