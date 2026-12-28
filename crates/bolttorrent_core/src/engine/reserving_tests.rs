@@ -230,6 +230,62 @@ async fn files_still_being_deleted_are_waited_for_and_then_refused() {
     assert!(refused.to_string().contains("still being deleted"), "{refused:#}");
 }
 
+/// Ticks until the files have their whole length.
+async fn whole(w: &World) {
+    for _ in 0..1000 {
+        w.tick().await;
+        if lengths(w) == [300_000; 3] {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{:?}", lengths(w));
+}
+
+/// Runs with a.bin alone chosen and nothing of it here, or all of it (`a_is_here`), then the drive is slow.
+async fn with_a_chosen(a_is_here: bool) -> World {
+    let mut w = World::listed(FILES, Default::default()).await;
+    w.engine().set_disk_options(true, None, false, false).await.unwrap();
+    w.engine().set_only_files(&w.hash, vec![0]).await.unwrap();
+    if a_is_here {
+        // With the piece it shares with b.
+        std::fs::create_dir_all(w.home()).unwrap();
+        std::fs::write(w.home().join("a.bin"), w.data("a.bin")).unwrap();
+        std::fs::write(w.home().join("b.bin"), &w.data("b.bin")[..20_000]).unwrap();
+    }
+    w.open().await;
+    w.settle().await;
+    slow(&w, Duration::from_millis(150));
+    w
+}
+
+/// Files chosen while the torrent runs: whoever chose them does not wait for their room. While another file is
+/// to be downloaded that is what the torrent does; when only they are left it says that room is taken.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn files_chosen_later_get_their_room_behind() {
+    for a_is_here in [false, true] {
+        let w = with_a_chosen(a_is_here).await;
+        assert_eq!(w.settle().await.stats().finished, a_is_here);
+        let began = Instant::now();
+        w.engine().set_only_files(&w.hash, vec![0, 1, 2]).await.unwrap();
+        assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
+        if a_is_here {
+            assert!(reserving(&w).await < 1.0);
+        } else {
+            for _ in 0..25 {
+                w.tick().await;
+                assert_eq!(row(&w).unwrap().state, SeedState::Downloading, "{:?}", lengths(&w));
+                tokio::time::sleep(Duration::from_millis(80)).await;
+            }
+            let there = lengths(&w);
+            assert!(there[1] > 0 && there[2] < 300_000, "room is being taken: {there:?}");
+        }
+        slow(&w, Duration::ZERO);
+        whole(&w).await;
+        assert_eq!(row(&w).unwrap().state, SeedState::Downloading);
+    }
+}
+
 /// Room is taken for minutes on a slow drive. Meanwhile it holds neither a place among the reads of the disk,
 /// which all torrents share, nor one of the checks at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

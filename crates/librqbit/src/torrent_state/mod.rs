@@ -1082,6 +1082,15 @@ impl ManagedTorrent {
         }
     }
 
+    /// Issue #176: a chosen file lacks something, and does not wait for its room. `have`: of each file.
+    fn lacks_others(&self, have: &[u64], chosen: Option<&[usize]>) -> bool {
+        let Some(metadata) = self.metadata.load_full() else { return false };
+        let waiting = self.shared.left_unsized.lock();
+        let files = metadata.file_infos.iter().zip(have).enumerate();
+        let mut lacking = files.filter(|(_, (f, have))| !f.attrs.padding && **have < f.len).map(|(i, _)| i);
+        lacking.any(|i| chosen.is_none_or(|c| c.contains(&i)) && !waiting.contains(&i))
+    }
+
     /// BoltTorrent (issue #176): room for its files is being taken, so its check, if it had one, reads
     /// nothing any more.
     pub fn is_reserving(&self) -> bool {
@@ -1144,7 +1153,10 @@ impl ManagedTorrent {
                         .unwrap_or_default();
                     resp.live = Some(live_stats);
                     resp.rest = l.rest_of_check();
-                    resp.reserving = self.shared.reserving.told();
+                    // While other files are to be downloaded, that is what it does.
+                    let told = self.shared.reserving.told();
+                    resp.reserving =
+                        told.filter(|_| !self.lacks_others(&resp.file_progress, g.only_files.as_deref()));
                 }
                 ManagedTorrentState::Error(e) => {
                     resp.state = S::Error;
