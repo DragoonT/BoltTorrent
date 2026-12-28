@@ -129,6 +129,8 @@ struct Inputs {
     trackers: Entity<TextareaState>,
     /// The Files tab's filter.
     files_q: Entity<InputState>,
+    /// The Peers tab's.
+    peers_q: Entity<InputState>,
 }
 
 pub struct DetailsView {
@@ -179,6 +181,8 @@ pub struct DetailsView {
     open_dirs: HashMap<String, bool>,
     /// Another torrent opened: empty the file filter on the next draw (it needs the window).
     clear_files_q: bool,
+    /// So with what is looked for among the peers.
+    clear_peers_q: bool,
     /// Another torrent opened: the palette offers nothing for the files picked in the last one.
     forget_picked: bool,
     /// The line of the file list under the pointer ("f3" a file, "d<tree id>" a folder):
@@ -219,9 +223,9 @@ pub struct DetailsView {
     clear_trackers_box: bool,
 
     inputs: Option<Inputs>,
-    /// The file filter and the new trackers, typed in a window that is gone, and where the caret was
+    /// The filters of the files and the peers and the new trackers, typed in a window that is gone, and where the caret was
     /// in the one that had the keys (`leave_window`).
-    typed: [(SharedString, Option<Position>); 2],
+    typed: [(SharedString, Option<Position>); 3],
     /// The torrent and language the boxes were filled for.
     inputs_for: Option<(String, Lang)>,
     /// What the boxes were filled with: a box that still says it was not touched, and follows
@@ -359,6 +363,7 @@ impl DetailsView {
             dirty: false,
             open_dirs: HashMap::new(),
             clear_files_q: false,
+            clear_peers_q: false,
             forget_picked: false,
             file_hover: None,
             file_key: None,

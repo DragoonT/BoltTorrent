@@ -64,6 +64,16 @@ impl<K: Clone + PartialEq> Pick<K> {
         }
     }
 
+    /// Lets go of the lines that are not in `order` any more.
+    pub(super) fn keep(&mut self, order: &[K]) {
+        self.lines.retain(|x| order.contains(x));
+        for end in [&mut self.from, &mut self.at] {
+            if end.as_ref().is_some_and(|x| !order.contains(x)) {
+                *end = self.lines.last().cloned();
+            }
+        }
+    }
+
     pub(super) fn all(&mut self, order: Vec<K>) {
         self.from = order.first().cloned();
         self.at = order.last().cloned();
@@ -112,6 +122,18 @@ mod tests {
         // One that a filter has hidden since: the range is the line itself.
         p.click(&2, false, true, &[2, 7]);
         assert_eq!(p.lines, [2]);
+    }
+
+    #[test]
+    fn what_a_filter_hides_is_let_go() {
+        let mut p = Pick::default();
+        p.all(vec![4, 0, 2, 7]);
+        p.keep(&[0, 2]);
+        assert_eq!(p.lines, [0, 2]);
+        // The arrows go on from what is left.
+        assert_eq!((p.step(true, false, &[0, 2, 9]), p.lines.clone()), (Some(2), vec![9]));
+        p.keep(&[]);
+        assert_eq!(p.step(true, false, &[0]), None);
     }
 
     #[test]

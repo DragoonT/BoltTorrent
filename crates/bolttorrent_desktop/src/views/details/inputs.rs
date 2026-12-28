@@ -8,11 +8,12 @@ impl DetailsView {
     pub fn leave_window(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.save_boxes(cx);
         if let Some(i) = self.inputs.take() {
-            let (q, new) = (i.files_q.read(cx), i.trackers.read(cx));
+            let (q, new, peers) = (i.files_q.read(cx), i.trackers.read(cx), i.peers_q.read(cx));
             let had = |h: FocusHandle, at: Position| h.is_focused(window).then_some(at);
             self.typed = [
                 (q.value(), had(q.focus_handle(cx), q.cursor_position())),
                 (new.value(), had(new.focus_handle(cx), new.cursor_position())),
+                (peers.value(), had(peers.focus_handle(cx), peers.cursor_position())),
             ];
         }
         self.inputs_for = None;
@@ -48,14 +49,25 @@ impl DetailsView {
         let ratio = make(cx);
         let idle = make(cx);
         let files_q = make(cx);
-        let [(files_typed, files_back), (trackers_typed, trackers_back)] = std::mem::take(&mut self.typed);
-        files_q.update(cx, |s, cx| {
-            s.set_placeholder(L("Find a file", "Найти файл"), window, cx);
-            s.set_value(files_typed, window, cx);
-            if let Some(at) = files_back {
-                s.set_cursor_position(at, window, cx);
+        let peers_q = make(cx);
+        let [files_was, (trackers_typed, trackers_back), peers_was] = std::mem::take(&mut self.typed);
+        for (q, hint, (typed, back)) in [
+            (&files_q, L("Find a file", "Найти файл"), files_was),
+            (&peers_q, super::peers::find_hint(), peers_was),
+        ] {
+            q.update(cx, |s, cx| {
+                s.set_placeholder(hint, window, cx);
+                s.set_value(typed, window, cx);
+                if let Some(at) = back {
+                    s.set_cursor_position(at, window, cx);
+                }
+            });
+        }
+        self.subs.push(cx.subscribe(&peers_q, |this, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.let_go_of_hidden_peers(cx);
             }
-        });
+        }));
         // A box of Options saves on Enter and when it is left (`options.rs`).
         for (s, f) in [
             (&name, options::Field::Name),
@@ -123,6 +135,7 @@ impl DetailsView {
             idle,
             trackers,
             files_q,
+            peers_q,
         });
     }
 

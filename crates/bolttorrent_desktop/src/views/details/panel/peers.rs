@@ -53,11 +53,13 @@ impl DetailsView {
     pub(super) fn panel_peers(
         &mut self,
         t: &Torrent,
-        window: &Window,
+        window: &mut Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let body = div().px(px(16.)).pt(px(12.)).pb(px(16.)).col();
+        let find = self.peers_find(window, p, cx).map(|f| f.mb(px(10.)));
+        let ask = self.peers_ask(cx);
         let Some(rows) = &self.peers else {
             return body
                 .child(ui::note(L("Loading peers…", "Загружаем пиров…"), p).mt_0())
@@ -128,7 +130,14 @@ impl DetailsView {
             super::super::peers::PeerSort::Up
         };
         self.extra.panel_peers_by = Some(key);
-        let shown = super::super::peers::sorted(rows, key, false, all);
+        let shown = super::super::peers::sorted(rows.iter().filter(|x| ask.finds(x)), key, false, all);
+        if shown.is_empty() && !ask.is_empty() {
+            return body
+                .child(head)
+                .children(find)
+                .child(self.nobody_found(&ask, p, cx))
+                .into_any_element();
+        }
         if shown.is_empty() {
             let text = if t.state == StateName::Downloading {
                 L("Nobody is connected yet.", "Пока ни с кем нет связи.")
@@ -298,6 +307,7 @@ impl DetailsView {
                 .into_any_element()
         });
         body.child(head)
+            .children(find)
             .child(self.pick_keys::<Peers>(table.child(rows), cx))
             .children(self.peer_menu_layer(window, p, cx))
             .into_any_element()

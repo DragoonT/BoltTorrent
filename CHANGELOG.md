@@ -14,6 +14,8 @@ items into the signed update file. -->
 - **Play in your player** is there for every video or audio torrent, also for one that was added paused: it starts the download, within the
   queue and its limits, and the player gets the beginning first. A file that is complete plays whatever state its torrent is in: paused, right after a
   start, and one you seed through the VPN also while the VPN is off. Nothing is started or sent for that. When something cannot play yet, a message says why.
+- The **Peers** tab has a box to find a peer by address, client, country or flag. It is there from ten peers on, in both looks. The order stays, and
+  **Ctrl+A**, copying and banning are about the peers it shows. A letter alone is a flag, as the table writes them: `D` finds those we download from.
 
 ## 2.9.2 — 2026-12-28
 
