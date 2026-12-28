@@ -16,6 +16,7 @@ use bolttorrent_core::{
     names::{Meeting, compared, meetings},
 };
 
+mod learn;
 mod parts;
 mod pattern;
 

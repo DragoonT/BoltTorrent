@@ -345,3 +345,78 @@ fn thousands_of_files_take_no_time() {
         assert!(at.elapsed().as_secs() < 5);
     }
 }
+
+/// What the others get after the first file's name was corrected; None when one name does not tell.
+fn learned(name: &str, files: &[&str], typed: &str) -> Option<Vec<String>> {
+    let files = of(name, files);
+    let next = files.learn(&Choice::default(), 0, typed)?;
+    Some(told(&files.plan(&next).unwrap()))
+}
+
+#[test]
+fn one_corrected_name_teaches_the_others() {
+    let shows = ["Сезон 1/выпуск 1 - 01.03.2024 - Имя 1080p.mkv", "Сезон 1/выпуск 12 - 02.03.2024 - Два.mkv"];
+    let table: &[(&str, &str)] = &[
+        ("Шоу - S01E01 - 01.03.2024 - Имя 1080p.mkv", "Шоу - S01E12 - 02.03.2024 - Два.mkv"),
+        ("Шоу S01E01.mkv", "Шоу S01E12.mkv"),
+        ("Шоу - 1x01 - Имя.mkv", "Шоу - 1x12 - Два.mkv"),
+        ("Шоу - S1E1 (Имя).mkv", "Шоу - S1E12 (Два).mkv"),
+        ("S01E001 01.03.2024.mkv", "S01E012 02.03.2024.mkv"),
+        // The show under another name.
+        ("The Show! - S01E01 - Имя.mkv", "The Show! - S01E12 - Два.mkv"),
+        // Only a word all of them have.
+        ("Серия 1.mkv", "Серия 12.mkv"),
+    ];
+    for (typed, other) in table {
+        assert_eq!(learned("Шоу", &shows, typed).unwrap(), [*typed, *other], "{typed}");
+    }
+
+    // Season 2 counted from the first episode of all, and one its files do not name.
+    assert_eq!(
+        learned("Show", &["E13 One.mkv", "E14 Two.mkv"], "Show - S02E01 - One.mkv").unwrap(),
+        ["Show - S02E01 - One.mkv", "Show - S02E02 - Two.mkv"]
+    );
+    // Numbers nobody could be sure of: a mask is made around them.
+    assert_eq!(
+        learned("Show", &["Tape 1 Hello.mkv", "Tape 2 World.mkv", "Other.mkv"], "Show - S01E01 - Hello.mkv").unwrap(),
+        ["Show - S01E01 - Hello.mkv", "Show - S01E02 - World.mkv", "NoMatch"]
+    );
+    let files = of("Show", &["Tape 1.mkv", "Tape 2.mkv"]);
+    let next = files.learn(&Choice::default(), 0, "Show S01E01.mkv").unwrap();
+    assert_eq!(
+        next.how,
+        How::Mask { now: "Tape {episode}.{ext}".into(), becomes: "{show} S{season:2}E{episode:2}.{ext}".into() }
+    );
+    // A companion teaches as its video does.
+    let files = of("Show", &["episode 1.mkv", "episode 1.ru.srt", "episode 2.mkv"]);
+    let next = files.learn(&Choice::default(), 1, "Show 1x01.ru.srt").unwrap();
+    assert_eq!(told(&files.plan(&next).unwrap()), ["Show 1x01.mkv", "Show 1x01.ru.srt", "Show 1x02.mkv"]);
+}
+
+#[test]
+fn one_name_does_not_tell_everything() {
+    let files = ["Season 1/episode 5 - Name 2.mkv", "Season 1/episode 6 - Two.mkv"];
+    for typed in [
+        // No number of an episode.
+        "Name.mkv",
+        // A title that is not in the old name: whose is it?
+        "Show - S01E05 - Another title.mkv",
+        // Another season than the folder says.
+        "Show - S02E05 - Name 2.mkv",
+        // The 2 of its title, or three episodes less?
+        "Show - S01E02.mkv",
+        // More than it was.
+        "Show - S01E07.mkv",
+        // Another ending.
+        "Show - S01E05.avi",
+        "Show {x} S01E05.mkv",
+        // Its own title before the number would become the show of all.
+        "Name 2 - S01E05x.mkv",
+    ] {
+        assert_eq!(learned("Show", &files, typed), None, "{typed}");
+    }
+    // The number stands there twice, or nothing else is like it.
+    assert_eq!(learned("Show", &["Tape 1 of 1.mkv", "Tape 2.mkv"], "Show S01E01.mkv").map(|_| ()), Some(()));
+    assert_eq!(learned("Show", &["Tape 3 3.mkv", "Tape 2 3.mkv"], "Show S01E03.mkv"), None);
+    assert_eq!(learned("Show", &["Tape 1.mkv", "Other.mkv"], "Show S01E01.mkv"), None);
+}
