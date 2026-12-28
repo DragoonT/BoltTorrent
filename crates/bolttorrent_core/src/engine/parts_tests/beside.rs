@@ -150,6 +150,33 @@ async fn a_move_takes_the_parts_along() {
     }
 }
 
+/// Issue #181: the list of disk jobs says where the parts really go, in a move and in a round by itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_job_names_the_place_beside() {
+    let mut case = new_download().await;
+    let (engine, hash) = (case.w.engine().clone(), case.w.hash.clone());
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let told = seen.clone();
+    LOOKS.lock().push((
+        hash.clone(),
+        Arc::new(move |at| {
+            if at == At::Written {
+                let jobs = engine.disk_jobs().into_iter().filter(|j| j.kind == crate::JobKind::MovingParts);
+                told.lock().extend(jobs.map(|j| (j.folder.unwrap(), j.to.unwrap())));
+            }
+            false
+        }),
+    ));
+    case.put_beside().await;
+    let first = case.folder.clone();
+    let to = case.goes_to();
+    case.w.engine().move_storage(&hash, to).await.unwrap();
+    LOOKS.lock().retain(|(h, _)| *h != hash);
+    assert_eq!(*seen.lock(), [(case.w.home(), first.clone()), (first, case.folder.clone())]);
+    assert_eq!(case.w.engine().disk_jobs(), []);
+    case.w.close().await;
+}
+
 /// The power goes when the files are moved and the parts are written there, or when the list names them already: the
 /// old ones count until then, and after the next start and a round they are all in the new place.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -427,7 +427,6 @@ impl Shared {
                 }
                 job.folder.get_or_insert_with(|| seed.folder.clone());
                 match job.kind {
-                    JobKind::MovingParts => job.to = settings.parts_folder.clone(),
                     JobKind::Moving if job.state == JobState::Waiting(WaitsFor::OtherJob) => {
                         job.to = placing::auto_folder(settings, seed.category.as_deref())
                             .map(|base| seed.content_in(meta.is_some_and(|m| m.multi_file), &base));

@@ -862,6 +862,8 @@ impl Shared {
         {
             return;
         }
+        let working = self.works.begin(What::MoveParts, hash, None, None);
+        working.pace().goes(&parts.folder, &seed.folder);
         match self.out_of_parts(hash, &parts.files.keys().copied().collect()).await {
             Ok(()) => {
                 tracing::warn!(
@@ -889,6 +891,8 @@ impl Shared {
         if seed.parts.as_ref().is_some_and(|p| p.folder == aim.folder) {
             return;
         }
+        let working = self.works.begin(What::MoveParts, hash, None, None);
+        working.pace().goes(seed.parts.as_ref().map_or(&seed.folder, |p| &p.folder), &aim.folder);
         self.parts_come(hash, &aim.folder);
         let (data, target, name) = (self.data_dir.clone(), aim.folder.clone(), seed.shown_name().to_owned());
         let copied = tokio::task::spawn_blocking(move || {
@@ -977,7 +981,9 @@ impl Shared {
                 Err(settled) => return Ok(settled),
             }
         };
-        let _working = self.works.begin(What::MoveParts, hash, None, None);
+        let working = self.works.begin(What::MoveParts, hash, None, None);
+        let was = seed.parts.as_ref().filter(|p| !p.files.is_empty()).map_or(&seed.folder, |p| &p.folder);
+        working.pace().goes(was, target);
         let (sh, look) = (self.clone(), seed.clone());
         let looked = tokio::task::spawn_blocking(move || {
             if !is_beside(&aim.folder) && !aim.folder.is_dir() {
