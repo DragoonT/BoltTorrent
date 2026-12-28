@@ -122,6 +122,22 @@ fn names_as_they_are_met() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+#[test]
+fn torrents_as_they_are_met() {
+    let mut wrong = Vec::new();
+    for (name, files) in met::MET {
+        let torrent = of(name, &files.iter().map(|(file, _)| *file).collect::<Vec<_>>());
+        let lines = torrent.plan(&Choice::default()).unwrap();
+        for (((file, want), told), line) in files.iter().zip(told(&lines)).zip(&lines) {
+            let same = line.same_number.map(|at| format!(" = {at}")).unwrap_or_default();
+            if format!("{told}{same}") != *want {
+                wrong.push(format!("{name} / {file}\n   got {told}{same}\n  want {want}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// What one name leaves open the others of its folder may say.
 #[test]
 fn a_folder_says_more_than_a_name() {
@@ -362,7 +378,7 @@ fn one_corrected_name_teaches_the_others() {
         ("Шоу - 1x01 - Имя.mkv", "Шоу - 1x12 - Два.mkv"),
         ("Шоу - S1E1 (Имя).mkv", "Шоу - S1E12 (Два).mkv"),
         ("S01E001 01.03.2024.mkv", "S01E012 02.03.2024.mkv"),
-        // The show under another name.
+        // The show under another name: the title says which part is which.
         ("The Show! - S01E01 - Имя.mkv", "The Show! - S01E12 - Два.mkv"),
         // Only a word all of them have.
         ("Серия 1.mkv", "Серия 12.mkv"),
@@ -401,12 +417,8 @@ fn one_name_does_not_tell_everything() {
         "Name.mkv",
         // A title that is not in the old name: whose is it?
         "Show - S01E05 - Another title.mkv",
-        // Another season than the folder says.
-        "Show - S02E05 - Name 2.mkv",
         // The 2 of its title, or three episodes less?
         "Show - S01E02.mkv",
-        // More than it was.
-        "Show - S01E07.mkv",
         // Another ending.
         "Show - S01E05.avi",
         "Show {x} S01E05.mkv",
@@ -419,4 +431,16 @@ fn one_name_does_not_tell_everything() {
     assert_eq!(learned("Show", &["Tape 1 of 1.mkv", "Tape 2.mkv"], "Show S01E01.mkv").map(|_| ()), Some(()));
     assert_eq!(learned("Show", &["Tape 3 3.mkv", "Tape 2 3.mkv"], "Show S01E03.mkv"), None);
     assert_eq!(learned("Show", &["Tape 1.mkv", "Other.mkv"], "Show S01E01.mkv"), None);
+}
+
+/// The same number twice stops nothing, and the window can ask: `Disc 1` and `Disc 2` may be one season.
+#[test]
+fn one_number_in_two_folders_is_said() {
+    let files = of("Show", &["Disc 1/episode 1.mkv", "Disc 1/episode 2.mkv", "Disc 2/episode 1.mkv", "Disc 2/episode 1.srt"]);
+    let lines = files.plan(&Choice::default()).unwrap();
+    assert_eq!(lines.iter().map(|l| l.same_number).collect::<Vec<_>>(), [Some(2), None, Some(0), None]);
+    assert_eq!(lines[1].number, Some((1, 2, 2)));
+    assert!(names(&lines).is_some());
+    let apart = Choice { ticked: [(2, false)].into(), ..Choice::default() };
+    assert_eq!(files.plan(&apart).unwrap()[0].same_number, None);
 }

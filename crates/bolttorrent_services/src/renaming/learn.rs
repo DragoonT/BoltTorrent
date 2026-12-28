@@ -107,7 +107,7 @@ impl Renaming {
             return None;
         }
         let stem = &typed[..cut];
-        let read = parts::read(stem);
+        let read = parts::read(stem, &parts::show_words(choice.show.as_deref().unwrap_or(&self.show)));
         let (first, last, at) = read.episode.clone()?;
         let mut told = Told::default();
         let mut next = Choice { typed: choice.typed.clone(), ..choice.clone() };

@@ -131,6 +131,11 @@ pub struct Line<'a> {
     pub why: Option<Why>,
     /// As they were read for this name: by the mask, where that reads them.
     pub parts: Parts,
+    /// The season and the episodes, first and last, as the new name has them.
+    pub number: Option<(u32, u32, u32)>,
+    /// Another video has the same number, by its place in the list: `Disc 1/episode 1` and `Disc 2/episode 1`,
+    /// or two parts of one episode. Nothing stops for it, but a media server takes the two for one.
+    pub same_number: Option<usize>,
 }
 
 /// The new names, once nothing stops them; None while something does.
@@ -159,12 +164,23 @@ pub struct Choice {
     pub show: Option<String>,
     /// Of the files that say none.
     pub season: u32,
-    /// Taken off each episode: season 2 begins with 13.
+    /// Taken off every episode but the specials: season 2 begins with 13.
     pub subtract: u32,
     /// Names typed for single files.
     pub typed: BTreeMap<usize, String>,
     /// Ticks set by hand: a file left out, or a sample taken along.
     pub ticked: BTreeMap<usize, bool>,
+}
+
+impl Choice {
+    /// The season of a file that says this one, and what is added to its episodes.
+    fn numbers(&self, found: Option<u32>) -> (u32, i32) {
+        let season = found.unwrap_or(self.season);
+        match found {
+            Some(0) => (season, 0),
+            _ => (season, -i32::try_from(self.subtract).unwrap_or(i32::MAX)),
+        }
+    }
 }
 
 impl Default for Choice {
@@ -340,8 +356,16 @@ impl Renaming {
             .iter()
             .map(|file| {
                 let (folders, old) = (&file.path[..file.path.len() - 1], file.name());
-                let mut line =
-                    Line { index: file.index, folders, old, new: None, why: None, parts: file.parts };
+                let mut line = Line {
+                    index: file.index,
+                    folders,
+                    old,
+                    new: None,
+                    why: None,
+                    parts: file.parts,
+                    number: None,
+                    same_number: None,
+                };
                 let ticked = choice.ticked.get(&file.index);
                 let left_out = match file.kind {
                     _ if ticked == Some(&true) => None,
@@ -356,7 +380,7 @@ impl Renaming {
                 } else if let Some(typed) = choice.typed.get(&file.index) {
                     line.new = Some(typed.trim().to_owned());
                 } else if file.follows.is_none() {
-                    match self.made(file, choice, reader.as_ref(), &written, &mut line.parts) {
+                    match self.made(file, choice, reader.as_ref(), &written, &mut line) {
                         Ok(new) => line.new = Some(new),
                         Err(why) => line.why = Some(why),
                     }
@@ -373,10 +397,12 @@ impl Renaming {
                 match &other.new {
                     Some(new) => {
                         let ending_of_video = &other.old[self.files[video].ending..];
+                        // Only its folder names the video: its own name goes behind.
+                        let gap = if ending == 0 { "." } else { "" };
                         let stem = new
                             .strip_suffix(ending_of_video)
                             .unwrap_or(&new[..parts::ending_at(new)]);
-                        lines[at].new = Some(format!("{stem}{}", &file.name()[ending..]));
+                        lines[at].new = Some(format!("{stem}{gap}{}", &file.name()[ending..]));
                     }
                     None => lines[at].why = other.why,
                 }
@@ -393,8 +419,9 @@ impl Renaming {
         choice: &Choice,
         reader: Option<&Reader>,
         written: &Written,
-        parts: &mut Parts,
+        line: &mut Line,
     ) -> Result<String, Why> {
+        let parts = &mut line.parts;
         let read = match reader {
             None => None,
             Some(reader) => {
@@ -429,10 +456,13 @@ impl Renaming {
             }
         };
         let parts = &*parts;
+        let (season, by) = choice.numbers(parts.season.map(|s| s.n));
         let (first, last) = match parts.episode {
-            Episode::Found { first, last, .. } => match choice.subtract {
-                0 => (first, last),
-                n if first > n => (first - n, last - n),
+            Episode::Found { first, last, .. } => match (first.checked_add_signed(by), last.checked_add_signed(by)) {
+                (Some(first), Some(last)) if first > 0 || by == 0 => {
+                    line.number = Some((season, first, last));
+                    (first, last)
+                }
                 _ if !written.has(&Field::Episode) => (first, last),
                 _ => return Err(Why::BelowOne),
             },
@@ -448,7 +478,7 @@ impl Renaming {
                 (None, Some((_, reader))) if reader.at.contains_key(&Field::Show) => shown(&parts.show),
                 _ => self.show.as_str().into(),
             },
-            Field::Season => pattern::figures(parts.season.map_or(choice.season, |s| s.n), width).into(),
+            Field::Season => pattern::figures(season, width).into(),
             Field::Episode => pattern::episodes(first, last, width, before).into(),
             Field::Rest => file.rest(parts),
             Field::Date => shown(&parts.date),
@@ -458,7 +488,7 @@ impl Renaming {
                     let text = caps.get(reader.at[&Field::Ext]).map_or("", |m| m.as_str());
                     text.to_owned().into()
                 }
-                _ => file.name()[file.ending..].trim_start_matches('.').into(),
+                _ => file.name()[file.ending..].trim_start_matches(['.', ' ', '_']).into(),
             },
             Field::Group(name) => {
                 let Some((caps, _)) = &read else { return "".into() };
@@ -497,6 +527,19 @@ impl Renaming {
                 None => None,
             };
         }
+        let mut numbers: HashMap<(u32, u32, u32), usize> = HashMap::new();
+        for at in 0..lines.len() {
+            let Some(number) = lines[at].number.filter(|_| self.files[at].kind == Kind::Episode) else { continue };
+            match numbers.get(&number) {
+                None => {
+                    numbers.insert(number, at);
+                }
+                Some(&first) => {
+                    lines[at].same_number = Some(first);
+                    lines[first].same_number.get_or_insert(at);
+                }
+            }
+        }
         // All files of the torrent, as they will be.
         let keys: Vec<Cow<str>> = lines
             .iter()
@@ -531,8 +574,10 @@ fn show(name: &str, files: &[FileOf]) -> String {
 
 /// Reads every name, then takes the parts with what the names beside each say.
 fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
+    let words = parts::show_words(show);
+    let of_torrent = parts::season_in(name, false).map(|(n, at)| Season { n, span: Span::new(At::Torrent, at) });
     let mut reads: Vec<parts::Read> =
-        files.iter().map(|f| parts::read(&f.name()[..f.ending])).collect();
+        files.iter().map(|f| parts::read(&f.name()[..f.ending], &words)).collect();
     {
         let mut folders: HashMap<&[String], Vec<(&str, &mut parts::Read)>> = HashMap::new();
         for (file, read) in files.iter().zip(&mut reads) {
@@ -541,8 +586,9 @@ fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
                 folders.entry(folder).or_default().push((&file.name()[..file.ending], read));
             }
         }
-        for reads in folders.values_mut() {
-            parts::agree(reads);
+        for (folders, reads) in &mut folders {
+            let season = folders.iter().rev().find_map(|f| parts::season_of_folder(f)).map(|(n, _)| n);
+            parts::agree(reads, season.or(of_torrent.map(|s| s.n)));
         }
     }
     let begin = |f: &FileOf, read: &parts::Read| {
@@ -558,8 +604,6 @@ fn read_all(name: &str, show: &str, files: &mut [FileOf]) {
             *alike.entry(begin).or_default() += 1;
         }
     }
-    let words = parts::show_words(show);
-    let of_torrent = parts::season_in(name).map(|(n, at)| Season { n, span: Span::new(At::Torrent, at) });
     for (file, read) in files.iter_mut().zip(&reads) {
         let shared = begin(file, read).is_some_and(|b| alike.get(&b).is_some_and(|n| *n > 1));
         file.parts = parts::parts(&file.path, file.ending, read, &words, shared);
@@ -602,12 +646,22 @@ fn follow(files: &mut [FileOf]) {
             while end > 0 {
                 if let Some(list) = by_name.get(&name[..end].to_lowercase()) {
                     // "Show.mkv" is not the video of "Show S01E02.srt".
-                    let more = parts::read(&name[end..parts::ending_at(name)]);
-                    if more.episode.is_none() {
+                    let more = parts::read(&name[end..parts::ending_at(name)], &[]);
+                    if more.episode.is_none() || more.bare {
                         return Some((near(list)?, end));
                     }
                 }
                 end = name[..end].rfind(['.', ' ', '_', '-', '[', '(']).unwrap_or(0);
+            }
+            // "Subs/Show.S01E01/2_English.srt": the folder has the name of the video, or its number.
+            for folder in file.path.iter().rev().skip(1) {
+                if let Some(list) = by_name.get(&folder.to_lowercase()) {
+                    return Some((near(list)?, 0));
+                }
+                let read = parts::read(folder, &[]);
+                if let (Some((season, _)), Some((first, last, _))) = (read.season, read.episode) {
+                    return Some((near(by_number.get(&(Some(season), first, last))?)?, 0));
+                }
             }
             Some((near(by_number.get(&number(file)?)?)?, file.ending))
         })
@@ -617,5 +671,7 @@ fn follow(files: &mut [FileOf]) {
     }
 }
 
+#[cfg(test)]
+mod met;
 #[cfg(test)]
 mod tests;

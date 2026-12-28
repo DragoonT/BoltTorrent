@@ -110,8 +110,10 @@ pub(crate) static SEASON_WORD: LazyLock<Regex> = LazyLock::new(|| {
         r"(?i){L}((?:season|сезон)[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,3}})|(\d{{1,3}})(?:-?(?:ый|ой|й|st|nd|rd|th))?\s(?:season|сезон)){R}"
     ))
 });
-pub(crate) static EPISODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    let what = r"(?:episodes?|сери[яиюй]|эпизоды?|выпуски?)";
+/// The words for an episode.
+pub(crate) const EPISODES: &str = r"(?:episodes?|сери[яиюй]|эпизоды?|выпуски?)";
+static EPISODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    let what = EPISODES;
     re(&format!(
         r"(?i){L}({what}[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?|(\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?(?:-?[яй])?\s{what}){R}"
     ))
