@@ -16,7 +16,8 @@
 //!
 //! The record goes once each of its files is known to have its name and none has one in between, and no
 //! sooner: that a file is not found proves nothing. With the record on the disk (`Shared::left_names`) the
-//! names are settled before anything else is done with the files. What it says of a folder that is not the
+//! names are settled before anything else is done with the files. A file that lies under a name another
+//! torrent has by now is that one's, and is left alone. What it says of a folder that is not the
 //! download's any more is set aside, and stops nothing (`rename/aside.rs`).
 //!
 //! While files get their names nothing is read or written of the download (`DiskLayout::hold`), so
@@ -116,7 +117,7 @@ fn tangle(steps: &mut [Step], hash: &str) {
         }
         step.via = loop {
             n += 1;
-            let path = step.to.with_file_name(format!("bolttorrent-renaming-{short}-{n}"));
+            let path = step.to.with_file_name(format!("{}{short}-{n}", disk::BETWEEN));
             if !is_there(&path) {
                 break Some(path);
             }
@@ -332,13 +333,26 @@ fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
     Ok(Located { at, doubt })
 }
 
-/// `locate` for a download in its session, which knows where it reads its files; `own`: the names they have
-/// in the list. Only those it does not know are looked for on the disk.
+/// The path each file of `steps` has in the list, and its whole name on the disk by that.
+fn wanted_names(steps: &[Step], listed: &HashMap<usize, PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let wanted = |s: &Step| {
+        let rel = match listed.get(&s.index) {
+            Some(rel) => rel.clone(),
+            None => s.from.strip_prefix(&s.folder).unwrap_or(&s.from).to_owned(),
+        };
+        let goal = disk::with_incomplete_ext(&s.folder.join(&rel), &s.ending);
+        (rel, goal)
+    };
+    steps.iter().map(wanted).unzip()
+}
+
+/// `locate` for a download in its session, which knows where it reads its files; `rels`: the paths they
+/// have in the list. Only those it does not know are looked for on the disk.
 fn locate_open(
     layout: &DiskLayout,
     steps: &[Step],
     goals: &[PathBuf],
-    own: &[PathBuf],
+    rels: &[PathBuf],
 ) -> anyhow::Result<Located> {
     let spots = layout
         .hold(|held| steps.iter().map(|s| held.spot(s.index)).collect::<anyhow::Result<Vec<_>>>())?;
@@ -355,7 +369,7 @@ fn locate_open(
             Spot::Kept => {}
             // It may have got or lost the ending of unfinished files since: right as it is.
             Spot::At(now) if is_there(&now) && seen.insert(now.clone()) => {
-                at[i] = Some(now).filter(|now| !disk::names_of(&own[i], &endings).contains(now));
+                at[i] = Some(now).filter(|now| !disk::names_of(&step.folder.join(&rels[i]), &endings).contains(now));
             }
             _ => rest.push(i),
         }
@@ -794,6 +808,24 @@ impl Shared {
         }
     }
 
+    /// Takes the files out of `at` that lie under a name another torrent of the list or Air has by now: they
+    /// are that one's. `goals`: the names of this download, which it keeps. Returns which they were.
+    fn leave_to_others(&self, hash: &str, goals: &[PathBuf], at: &mut [Option<PathBuf>]) -> Vec<usize> {
+        let strange = |(at, goal): (&Option<PathBuf>, &PathBuf)| {
+            at.clone().filter(|at| at != goal && !disk::is_between(at))
+        };
+        let elsewhere: Vec<PathBuf> = at.iter().zip(goals).filter_map(strange).collect();
+        let taken = self.taken_by_others(hash, &elsewhere);
+        let mut lost = Vec::new();
+        for (i, at) in at.iter_mut().enumerate() {
+            if let Some(path) = at.take_if(|at| taken.contains(&*at)) {
+                tracing::warn!("{LEFT}, and {} belongs to another torrent now", path.display());
+                lost.push(i);
+            }
+        }
+        lost
+    }
+
     /// Each file of the record is known to have its own name, or that of an unfinished one, and none has the
     /// one in between. Asks the disk for what the layout does not know.
     fn all_have_names(&self, hash: &str, layout: &DiskLayout) -> bool {
@@ -824,6 +856,7 @@ impl Shared {
     /// for them; nothing when there is no such rename. An error says what stands in the way, and leaves
     /// the record: before anything else is done with the files this is to be asked. Call with `op_lock` held.
     pub(super) fn settle_left_names(&self, hash: &str) -> anyhow::Result<()> {
+        let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), hash).is_some();
         if !self.names_left(hash) {
             return Ok(());
         }
@@ -842,10 +875,13 @@ impl Shared {
                     self.set_names_aside(&Record { files: elsewhere, ..record.clone() })?;
                     record.save(&self.data_dir)?;
                 }
-                let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), hash).is_some();
                 let layout = self.layouts.lock().get(hash).cloned().filter(|_| is_open);
                 if self.settle_on_disk(&record, &seed, layout.as_deref())? {
                     self.read_again(hash)?;
+                    if is_open {
+                        // Its session goes by pieces of a file it has no more.
+                        self.rechecks_due.lock().insert(hash.to_owned());
+                    }
                 }
             }
             self.forget_names(hash);
@@ -868,27 +904,14 @@ impl Shared {
         seed: &Seed,
         layout: Option<&DiskLayout>,
     ) -> anyhow::Result<bool> {
-        let listed = names_in_list(seed)?;
         let mut steps = record.files.clone();
-        let rels: Vec<PathBuf> = steps
-            .iter()
-            .map(|s| match listed.get(&s.index) {
-                Some(rel) => rel.clone(),
-                None => s.from.strip_prefix(&s.folder).unwrap_or(&s.from).to_owned(),
-            })
-            .collect();
-        let goals: Vec<PathBuf> = steps
-            .iter()
-            .zip(&rels)
-            .map(|(s, rel)| disk::with_incomplete_ext(&s.folder.join(rel), &s.ending))
-            .collect();
-        let Located { mut at, doubt } = match layout {
+        let (rels, goals) = wanted_names(&steps, &names_in_list(seed)?);
+        let Located { mut at, mut doubt } = match layout {
             None => locate(&steps, &goals)?,
-            Some(layout) => {
-                let own: Vec<PathBuf> = steps.iter().zip(&rels).map(|(s, rel)| s.folder.join(rel)).collect();
-                locate_open(layout, &steps, &goals, &own)?
-            }
+            Some(layout) => locate_open(layout, &steps, &goals, &rels)?,
         };
+        let lost = self.leave_to_others(&record.hash, &goals, &mut at);
+        doubt |= !lost.is_empty();
         let mut kept = Vec::new();
         for ((step, goal), at) in steps.iter_mut().zip(&goals).zip(&at) {
             step.to.clone_from(goal);
@@ -901,6 +924,7 @@ impl Shared {
                 let done = carry(&steps, &mut at, || ());
                 let files = steps.iter().zip(&rels).zip(&at);
                 held.renamed(files.map(|((s, rel), at)| (s.index, rel.clone(), at.clone())));
+                lost.iter().for_each(|i| held.lost(steps[*i].index));
                 done
             }),
         };
@@ -931,24 +955,28 @@ impl Shared {
     /// says: a rename that could not be settled (`settle_left_names`) left them so.
     pub(super) fn files_with_wrong_names(&self, seed: &Seed) -> Vec<PathBuf> {
         let hash = seed.info_hash.as_str();
-        if !self.names_left(hash) {
-            return Vec::new();
-        }
-        let look = || -> anyhow::Result<Vec<PathBuf>> {
-            let record = read_record(&record_path(&self.data_dir, hash))?.unwrap_or_default();
-            let (listed, endings) = (names_in_list(seed)?, seed.endings());
-            let own = |s: &Step| Some(s.folder.join(listed.get(&s.index)?));
-            let goals: Vec<PathBuf> = record.files.iter().map(|s| own(s).unwrap_or(s.from.clone())).collect();
-            let at = locate(&record.files, &goals)?.at;
-            let wrong = at.into_iter().zip(&goals).zip(&record.files).filter_map(|((at, goal), step)| {
-                let own = own(step).unwrap_or_else(|| goal.clone());
-                at.filter(|at| !disk::names_of(&own, &endings).contains(at))
+        let look = |path: &Path| -> anyhow::Result<Vec<PathBuf>> {
+            let mut steps = read_record(path)?.unwrap_or_default().files;
+            steps.retain(|s| aside::same_path(seed.file_folder(s.index), &s.folder));
+            let (rels, goals) = wanted_names(&steps, &names_in_list(seed)?);
+            let mut at = locate(&steps, &goals)?.at;
+            self.leave_to_others(hash, &goals, &mut at);
+            let endings = seed.endings();
+            let wrong = at.into_iter().zip(&steps).zip(&rels).filter_map(|((at, step), rel)| {
+                at.filter(|at| !disk::names_of(&step.folder.join(rel), &endings).contains(at))
             });
             Ok(wrong.collect())
         };
-        off_workers(look).unwrap_or_else(|e| {
-            tracing::warn!("\"{}\": {e:#}", seed.shown_name());
-            Vec::new()
+        off_workers(|| {
+            let records = self.names_left(hash).then(|| record_path(&self.data_dir, hash));
+            let mut wrong = Vec::new();
+            for path in records {
+                match look(&path) {
+                    Ok(files) => wrong.extend(files),
+                    Err(e) => tracing::warn!("\"{}\": {e:#}", seed.shown_name()),
+                }
+            }
+            wrong
         })
     }
 }

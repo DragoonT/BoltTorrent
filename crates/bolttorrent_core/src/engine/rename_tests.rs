@@ -810,6 +810,88 @@ async fn a_removal_tells_of_a_file_with_a_wrong_name() {
     w.close().await;
 }
 
+/// Another torrent of one file, which is the first one of `w` under the name `name`, put into its folder.
+async fn add_other(w: &World, name: &str) {
+    use librqbit::{CreateTorrentOptions, create_torrent, spawn_utils::BlockingSpawner};
+    let source = w.root().join("other").join(name);
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(&source, w.data("ep 1.mkv")).unwrap();
+    let options = CreateTorrentOptions { piece_length: Some(16384), ..Default::default() };
+    let made = create_torrent(&source, options, &BlockingSpawner::new(2)).await.unwrap();
+    let file = w.root().join("other.torrent");
+    fs::write(&file, made.as_bytes().unwrap()).unwrap();
+    w.engine().add_request(crate::AddRequest {
+        source: crate::Source::File(file),
+        kind: Kind::Intake,
+        folder: w.home(),
+        only_files: None,
+        start_paused: true,
+        ratio_limit: None,
+        opts: Default::default(),
+    })
+    .await
+    .unwrap();
+}
+
+/// A file has the name the rename wanted, and another torrent of the list has it by that name now. It is
+/// neither deleted with the first torrent nor renamed for it, out of its session or in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_another_torrent_has_by_now_is_left_alone() {
+    for with_files in [true, false] {
+        let mut w = World::new(SEASON).await;
+        // The names are changed and the list is not; the old name of the first is taken meanwhile.
+        copy_at(&w, At::Renamed, |home| fs::write(home.join("ep 1.mkv"), b"somebody's").unwrap());
+        w.engine().rename_files(&w.hash, names([(0, "1.mkv"), (1, "2.mkv")])).await.unwrap();
+        cut(&mut w).await;
+        w.engine_again();
+        assert!(w.sh().names_left(&w.hash), "it could not be settled");
+        add_other(&w, "1.mkv").await;
+        if with_files {
+            w.engine().remove(&w.hash, true).await.unwrap();
+        } else {
+            // The way is free, and it is not its file any more.
+            fs::remove_file(w.home().join("ep 1.mkv")).unwrap();
+            w.close().await;
+            w.engine_again();
+            assert!(!w.sh().names_left(&w.hash) && !w.home().join("ep 1.mkv").exists());
+            assert!(w.home().join("ep 2.mkv").exists());
+        }
+        assert!(fs::read(w.home().join("1.mkv")).unwrap() == w.data("ep 1.mkv"));
+        w.close().await;
+    }
+
+    let mut w = World::new(SEASON).await;
+    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
+    let (own, wrong) = (w.home().join("ep 1.mkv"), w.home().join("1.mkv"));
+    fs::rename(&own, &wrong).unwrap();
+    layout.hold(|held| held.renamed(std::iter::once((0, "ep 1.mkv".into(), Some(wrong.clone())))));
+    let step = Step {
+        index: 0,
+        folder: w.home(),
+        volume: volume(&w.home()).unwrap(),
+        from: own.clone(),
+        to: wrong.clone(),
+        ending: String::new(),
+        via: None,
+        stamp: Stamp::at(&wrong).unwrap().unwrap(),
+    };
+    Record { hash: w.hash.clone(), files: vec![step], removed: None }.save(&w.sh().data_dir).unwrap();
+    // Its record is not known yet, so that nothing settles it before the other one is there.
+    add_other(&w, "1.mkv").await;
+    let _guard = w.sh().op_lock.lock().await;
+    w.sh().left_names.lock().insert(w.hash.clone());
+    layout.hold(|held| held.renamed(std::iter::once((0, "ep 1.mkv".into(), Some(wrong.clone())))));
+    if !wrong.exists() {
+        fs::rename(&own, &wrong).unwrap();
+    }
+    w.sh().settle_left_names(&w.hash).unwrap();
+    assert!(wrong.exists() && !own.exists());
+    assert!(!w.sh().names_left(&w.hash) && layout.on_disk(0) == Some(own));
+    assert!(w.sh().rechecks_due.lock().contains(&w.hash));
+    drop(_guard);
+    w.close().await;
+}
+
 /// What cannot be is refused before anything is touched, and a strange file is never written over.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_cannot_be_is_refused_as_a_whole() {

@@ -173,7 +173,7 @@ impl Shared {
             let mut steps: Vec<Step> = group.iter().map(|s| (*s).clone()).collect();
             let goals: Vec<PathBuf> =
                 steps.iter().map(|s| listed(s).unwrap_or_else(|| s.from.clone())).collect();
-            let Located { mut at, doubt } = match locate(&steps, &goals) {
+            let Located { mut at, mut doubt } = match locate(&steps, &goals) {
                 Ok(located) => located,
                 Err(e) => {
                     tracing::debug!("{e:#}");
@@ -181,6 +181,7 @@ impl Shared {
                     continue;
                 }
             };
+            doubt |= !self.leave_to_others(&record.hash, &goals, &mut at).is_empty();
             // `from` is where each is to go from here on.
             for (step, goal) in steps.iter_mut().zip(goals) {
                 step.from = goal;
