@@ -37,7 +37,7 @@ mod back;
 mod record;
 pub(super) use back::{is_same_file, rebuild};
 pub(super) use record::{
-    UNFINISHED, forget_hashed, has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file, write_side,
+    UNFINISHED, forget_hashed, forget_pieces, has_unread, is_whole as is_kept_whole, saved_pieces, side_of as kept_file, write_side,
 };
 
 /// The event of files deleted while their torrent stays begins with this; their number follows.
@@ -83,8 +83,6 @@ pub(super) enum DropState {
     Working,
     /// It was cut off and cannot be finished yet (the drive is away).
     Left,
-    /// The same of a rename of many files (`rename.rs`).
-    Renaming,
 }
 
 /// The bit of piece `piece` in a map of pieces as a session keeps it (the first piece in the
@@ -466,16 +464,15 @@ impl Shared {
     /// Files of this download are being deleted now, or a deletion that was cut off waits for
     /// its drive: nothing else may touch its files.
     pub(super) fn ensure_drop_over(&self, hash: &str) -> anyhow::Result<()> {
-        match self.drops.lock().get(hash) {
-            None => Ok(()),
+        let state = self.drops.lock().get(hash).cloned();
+        match state {
+            // Nor while a rename that was cut off has left one with a wrong name.
+            None => self.settle_left_names(hash),
             Some(DropState::Working) => {
                 bail!("Files of this download are being deleted. Wait until that is done")
             }
             Some(DropState::Left) => {
                 bail!("A deletion of its files is not finished. Connect their drive and check the files")
-            }
-            Some(DropState::Renaming) => {
-                bail!("The renaming of its files was interrupted. Connect their drive and check the files")
             }
         }
     }
@@ -718,12 +715,11 @@ impl Shared {
     /// Finishes a deletion of files that was cut off, if there is one for this torrent: before
     /// it goes into its session. Returns whether the list changed. Call with `op_lock` held.
     pub(super) async fn finish_left_drop(&self, hash: &str) -> anyhow::Result<bool> {
-        let state = self.drops.lock().get(hash).cloned();
-        if state == Some(DropState::Renaming) {
-            self.finish_left_names(hash).await?;
+        if self.names_left(hash) {
+            self.settle_left_names(hash)?;
             return Ok(true);
         }
-        if state != Some(DropState::Left) {
+        if self.drops.lock().get(hash) != Some(&DropState::Left) {
             return Ok(false);
         }
         let Some(record) = record::read(&self.data_dir, hash)? else {

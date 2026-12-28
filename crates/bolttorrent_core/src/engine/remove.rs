@@ -52,8 +52,11 @@ impl Shared {
     ) -> anyhow::Result<Option<placing::Deletion>> {
         self.settle_held_move(hash, delete_files)?;
         self.ensure_not_moving(hash)?;
-        // While the list still has the names its files are to have.
-        self.settle_names_now(hash);
+        // While the list still has the names its files are to have. What is held by a program now gets
+        // its name at the next start.
+        if let Err(e) = self.settle_left_names(hash) {
+            tracing::warn!("\"{hash}\": {e:#}");
+        }
         let seed = self.seed(hash)?;
         ensure!(
             !delete_files || seed.kind == Kind::Intake,

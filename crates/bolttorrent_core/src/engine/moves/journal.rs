@@ -69,17 +69,21 @@ impl Stamp {
             }
     }
 
-    /// How sure `is_like` can be, the surest first.
-    pub(in crate::engine) const LIKE: usize = 3;
+    /// The very file, by the number the drive gives it for good. What is in it may have changed.
+    pub(in crate::engine) fn has_number_of(&self, other: &Self) -> bool {
+        self.lasting_id && other.lasting_id && self.volume == other.volume && self.id == other.id
+    }
 
-    /// The same file, as far as this can be told: 0 by its number, 1 by its size and time, 2 by its
-    /// size. For one of two files that changed names.
-    pub(in crate::engine) fn is_like(&self, other: &Self, level: usize) -> bool {
-        match level {
-            0 => self.lasting_id && other.lasting_id && self.volume == other.volume && self.id == other.id,
-            1 => self.bytes == other.bytes && self.modified == other.modified,
-            _ => self.bytes == other.bytes,
-        }
+    /// The same by its size and time, where the number does not tell: on FAT, which keeps times to two
+    /// seconds, and for a drive put back from a copy. Under another number of the volume, which Linux
+    /// and a Mac may give a drive at each start, the file's own has to be the same too.
+    pub(in crate::engine) fn looks_like(&self, other: &Self) -> bool {
+        let lasting = self.lasting_id && other.lasting_id;
+        let (a, b) = (self.modified, other.modified);
+        let apart = a.duration_since(b).or_else(|_| b.duration_since(a)).unwrap_or(Duration::MAX);
+        self.bytes == other.bytes
+            && apart <= if lasting { Duration::ZERO } else { Duration::from_secs(2) }
+            && (self.volume == other.volume || lasting && self.id == other.id)
     }
 
     /// The same file, not written to since.

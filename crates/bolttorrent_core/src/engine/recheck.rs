@@ -66,6 +66,8 @@ impl Shared {
         let session = self.require_session(seed.kind)?;
         self.settle_held_move(hash, true)?;
         self.ensure_not_moving(hash)?;
+        // A file without its name would be a missing one.
+        self.settle_left_names(hash)?;
         let seed = self.ensure_there_to_check(&session, seed).await?;
         // Issue #42: every file is read now, the chosen ones too.
         self.end_file_check(hash, FilesCheckEnd::AllChecked).await;

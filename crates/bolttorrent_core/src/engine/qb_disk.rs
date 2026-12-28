@@ -351,6 +351,7 @@ impl Shared {
                 changed |= self.forget_past_endings(&hash, &layout);
             }
         }
+        self.forget_mended_names();
         changed
     }
 

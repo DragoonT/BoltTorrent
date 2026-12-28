@@ -791,3 +791,28 @@ fn a_folder_renamed_in_two_steps_is_never_lost() {
     assert_eq!(std::fs::read(root.join("Sub/a")).unwrap(), b"a");
     assert_eq!(std::fs::read(root.join("taken")).unwrap(), b"other");
 }
+
+/// Issue #170: a file of which pieces are here and that somebody deleted gets no new life by a rename: a
+/// later write does not make it anew, for its pieces would pass for downloaded.
+#[test]
+fn a_file_that_is_gone_is_not_made_anew_after_a_rename() {
+    let dir = tempfile::tempdir().unwrap();
+    let layout = DiskLayout::new(dir.path(), &meta(&["a", "b"]), false, false);
+    std::fs::write(dir.path().join("a"), [1; 10]).unwrap();
+    layout.look_on_disk(0).unwrap();
+    std::fs::remove_file(dir.path().join("a")).unwrap();
+    assert!(layout.open_for_writing(0, false).is_err());
+    assert!(layout.rename(0, Path::new("c")).is_err());
+    layout.hold(|held| {
+        assert_eq!(held.spot(0).unwrap(), Spot::At(dir.path().join("a")));
+        held.renamed(std::iter::once((0, PathBuf::from("c"), None)));
+    });
+    assert!(layout.open_for_writing(0, false).is_err());
+    // One that was never there is made under its new name.
+    layout.hold(|held| {
+        assert_eq!(held.spot(1).unwrap(), Spot::Nowhere);
+        held.renamed(std::iter::once((1, PathBuf::from("d"), None)));
+    });
+    layout.open_for_writing(1, false).unwrap();
+    assert!(dir.path().join("d").exists() && !dir.path().join("c").exists());
+}

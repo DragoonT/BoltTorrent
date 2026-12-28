@@ -1045,10 +1045,6 @@ const SAYS: &[(&str, &str)] = &[
     ),
     // A rename of many files at once (issue #170).
     (
-        "The renaming of its files was interrupted. Connect their drive and check the files",
-        "Переименование её файлов прервалось. Подключите их диск и\u{a0}проверьте файлы",
-    ),
-    (
         "The renaming of its files was interrupted. Is the drive of {} connected?",
         "Переименование её файлов прервалось. Подключён ли диск с\u{a0}{}?",
     ),

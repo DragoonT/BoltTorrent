@@ -31,15 +31,27 @@ fn hook(w: &World, hook: impl Fn(At) + Send + Sync + 'static) {
     HOOKS.lock().push((w.hash.clone(), Arc::new(hook)));
 }
 
+fn link_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let at = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            link_tree(&entry.path(), &at);
+        } else {
+            fs::hard_link(entry.path(), at).unwrap();
+        }
+    }
+}
+
 /// What the disk has at `step` comes back with `cut`, changed by `then`.
 fn copy_at(w: &World, step: At, then: impl Fn(&Path) + Send + Sync + 'static) {
     let root = w.root().to_owned();
     hook(w, move |at| {
         if at == step {
             let cut = root.join("cut");
-            for part in ["state", "dl"] {
-                copy_tree(&root.join(part), &cut.join(part));
-            }
+            copy_tree(&root.join("state"), &cut.join("state"));
+            // The very files, as a power cut leaves them.
+            link_tree(&root.join("dl"), &cut.join("dl"));
             then(&cut.join("dl").join("Pack"));
         }
     });
@@ -157,13 +169,17 @@ async fn names_go_round_in_a_circle() {
     }
 }
 
+/// FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE: the file keeps its name.
+#[cfg(windows)]
+fn hold(path: PathBuf) -> fs::File {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    fs::OpenOptions::new().read(true).share_mode(3).open(path).unwrap()
+}
+
 /// One file in the middle cannot be renamed: every name is as it was, on the disk and in the list.
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_file_somebody_holds_stops_them_all() {
-    use std::os::windows::fs::OpenOptionsExt as _;
-    // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE.
-    let hold = |path: PathBuf| fs::OpenOptions::new().read(true).share_mode(3).open(path).unwrap();
     for open in [true, false] {
         let mut w = World::new(SEASON).await;
         if !open {
@@ -191,52 +207,234 @@ async fn a_file_somebody_holds_stops_them_all() {
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_name_that_cannot_go_back_is_tried_again() {
-    use std::os::windows::fs::OpenOptionsExt as _;
     for open in [true, false] {
         let mut w = World::new(SEASON).await;
         if !open {
             w.close().await;
             w.engine_again();
         }
-        let hold = |path: PathBuf| fs::OpenOptions::new().read(true).share_mode(3).open(path).unwrap();
-        let other = hold(w.home().join("ep 2.mkv"));
-        let held = Arc::new(Mutex::new(None));
-        let (home, taken) = (w.home(), held.clone());
-        // Between the two halves somebody opens the first file under its name in between.
-        hook(&w, move |at| {
-            if at == At::Between {
-                let name = tree(&home).into_iter().find(|n| n.starts_with("bolttorrent-renaming")).unwrap();
-                *taken.lock() = Some(hold(home.join(name)));
-            }
-        });
-        let asked = names([(0, "EP 1.mkv"), (1, "2")]);
-        w.engine().rename_files(&w.hash, asked).await.unwrap_err();
-        HOOKS.lock().retain(|(hash, _)| *hash != w.hash);
+        let held = stuck(&w).await;
         assert_eq!(listed(&w), ALL);
-        assert!(!w.home().join("ep 1.mkv").exists(), "{:?}", on_disk(&w));
-        assert!(record_path(&w.sh().data_dir, &w.hash).exists());
         if open {
             assert_eq!(w.have().await, [true; 4]);
-        } else {
-            let error = w.engine().rename_files(&w.hash, names([(1, "2")])).await.unwrap_err();
-            assert!(format!("{error:#}").contains("was interrupted"), "{error:#}");
         }
-        drop(other);
-        held.lock().take();
-        if !open {
+        drop(held);
+        if open {
+            sync(&w).await;
+        } else {
             w.open().await;
         }
-        w.settle().await;
-        {
-            let _guard = w.sh().op_lock.lock().await;
-            w.sh().sync_disk_names(w.sh().session(Kind::Intake).as_ref()).await;
-        }
         assert_eq!(on_disk(&w), ALL, "open: {open}");
-        w.reopen().await;
         no_record(&w);
         w.sound(&[true; 4], &ALL).await;
         w.close().await;
     }
+}
+
+/// A download whose first file is stuck under its name in between: another program holds it. Returns
+/// what holds it.
+#[cfg(windows)]
+async fn stuck(w: &World) -> fs::File {
+    let other = hold(w.home().join("ep 2.mkv"));
+    let held = Arc::new(Mutex::new(None));
+    let (home, taken) = (w.home(), held.clone());
+    hook(w, move |at| {
+        if at == At::Between {
+            let name = tree(&home).into_iter().find(|n| n.starts_with("bolttorrent-renaming")).unwrap();
+            *taken.lock() = Some(hold(home.join(name)));
+        }
+    });
+    w.engine().rename_files(&w.hash, names([(0, "EP 1.mkv"), (1, "2")])).await.unwrap_err();
+    HOOKS.lock().retain(|(hash, _)| *hash != w.hash);
+    drop(other);
+    assert!(w.sh().names_left(&w.hash) && !w.home().join("ep 1.mkv").exists());
+    let file = held.lock().take().unwrap();
+    file
+}
+
+#[cfg(windows)]
+async fn sync(w: &World) {
+    let _guard = w.sh().op_lock.lock().await;
+    w.sh().sync_disk_names(w.sh().session(Kind::Intake).as_ref()).await;
+}
+
+/// The record goes with the last wrong name, or with the download. A later start leaves alone what the
+/// person did with the files since, whatever names they have.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_old_record_never_touches_files_of_somebody_else() {
+    for mended in [true, false] {
+        let mut w = World::new(SEASON).await;
+        let record = record_path(&w.sh().data_dir, &w.hash);
+        drop(stuck(&w).await);
+        assert!(record.exists());
+        if mended {
+            sync(&w).await;
+            assert_eq!(on_disk(&w), ALL);
+            assert!(!record.exists() && !w.sh().names_left(&w.hash));
+        }
+        w.engine().remove(&w.hash, false).await.unwrap();
+        assert_eq!(on_disk(&w), ALL, "mended by the removal");
+        assert!(!record.exists());
+        w.close().await;
+    }
+    // It could not be settled at the removal: the start after takes the name in between only.
+    let mut w = World::new(SEASON).await;
+    let held = stuck(&w).await;
+    w.engine().remove(&w.hash, false).await.unwrap();
+    let record = record_path(&w.sh().data_dir, &w.hash);
+    w.close().await;
+    drop(held);
+    assert!(record.exists());
+    fs::rename(w.home().join("ep 2.mkv"), w.home().join("2")).unwrap();
+    w.engine_again();
+    assert_eq!(on_disk(&w), ["2", "ep 1.mkv", "s2/ep 1.mkv", "s2/note.txt"]);
+    assert!(!record.exists());
+    w.close().await;
+}
+
+/// While one is stuck nothing is done with the files that would lose sight of it: another rename, a
+/// check and a move say why, and go on once it is let go. A pause does it no harm.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stuck_file_is_settled_before_anything_else() {
+    for what in 0..3 {
+        let mut w = World::new(SEASON).await;
+        let held = stuck(&w).await;
+        w.engine().set_paused(&w.hash, true).await.unwrap();
+        w.tick().await;
+        w.engine().set_paused(&w.hash, false).await.unwrap();
+        assert_eq!(w.have().await, [true; 4]);
+        let ask = async |w: &World| match what {
+            0 => w.engine().rename_files(&w.hash, names([(3, "n.txt")])).await,
+            1 => w.engine().recheck(&w.hash).await,
+            _ => w.engine().move_storage(&w.hash, w.root().join("out")).await,
+        };
+        let error = format!("{:#}", ask(&w).await.unwrap_err());
+        assert!(error.contains("was interrupted") && error.contains("Could not rename"), "{error}");
+        assert!(w.sh().names_left(&w.hash));
+        assert_eq!(w.have().await, [true; 4]);
+        drop(held);
+        ask(&w).await.unwrap();
+        no_record(&w);
+        assert!(!w.sh().names_left(&w.hash));
+        w.sound(&[true; 4], &ALL).await;
+        w.close().await;
+    }
+}
+
+/// Two of one size change names and the power goes; one of them is lost. The other is never taken for
+/// it. And two that nothing tells apart are left where they are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_is_never_taken_for_another_one() {
+    let mut w = World::new(&[("a", 20000), ("b", 20000), ("c", 900)]).await;
+    copy_at(&w, At::Recorded, |home| fs::remove_file(home.join("a")).unwrap());
+    w.engine().rename_files(&w.hash, names([(0, "b"), (1, "a")])).await.unwrap();
+    cut(&mut w).await;
+    w.engine_again();
+    assert_eq!(on_disk(&w), ["b", "c"]);
+    assert!(fs::read(w.home().join("b")).unwrap() == w.data("b"));
+    assert!(!w.sh().names_left(&w.hash));
+    w.close().await;
+
+    // The names are changed and the list is not: by the numbers of the drive they would go back.
+    let mut w = World::new(&[("a", 20000), ("b", 20000), ("c", 900)]).await;
+    let same = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    for name in ["a", "b"] {
+        fs::File::options().write(true).open(w.home().join(name)).unwrap().set_modified(same).unwrap();
+    }
+    copy_at(&w, At::Renamed, |_| ());
+    w.engine().rename_files(&w.hash, names([(0, "b"), (1, "a")])).await.unwrap();
+    cut(&mut w).await;
+    let path = record_path(&w.root().join("state"), &w.hash);
+    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for file in record["files"].as_array_mut().unwrap() {
+        file["stamp"]["lasting_id"] = false.into();
+    }
+    fs::write(&path, record.to_string()).unwrap();
+    w.engine_again();
+    assert!(fs::read(w.home().join("b")).unwrap() == w.data("a"), "nobody can tell: not touched");
+    let saved = w.root().join("state").join("session-intake");
+    assert!(!tree(&saved).iter().any(|f| f.ends_with(".bitv")), "all is read again");
+    assert!(!path.exists());
+    w.close().await;
+}
+
+/// A drive that has another number since the last start (Linux gives them as it finds the drives) is no
+/// other drive when the very files are on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_drive_with_another_number_is_known_by_its_files() {
+    let mut w = World::new(SEASON).await;
+    copy_at(&w, At::Between, |_| ());
+    w.engine().rename_files(&w.hash, names([(0, "ep 2.mkv"), (1, "ep 1.mkv")])).await.unwrap();
+    cut(&mut w).await;
+    let path = record_path(&w.root().join("state"), &w.hash);
+    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for file in record["files"].as_array_mut().unwrap() {
+        file["volume"] = 7.into();
+        file["stamp"]["volume"] = 7.into();
+    }
+    fs::write(&path, record.to_string()).unwrap();
+    w.open().await;
+    w.settle().await;
+    assert_eq!(on_disk(&w), ALL);
+    no_record(&w);
+    w.close().await;
+}
+
+/// A complete file somebody deleted stops the rename, by its name; nothing of it counts as here later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_deleted_file_is_not_renamed_in_the_list() {
+    for looked in [true, false] {
+        let mut w = World::new(SEASON).await;
+        if !looked {
+            // Its session has not opened it since: only its pieces say that it was there.
+            w.reopen().await;
+        }
+        fs::remove_file(w.home().join("ep 2.mkv")).unwrap();
+        let error = refused(&w, names([(0, "1"), (1, "2")])).await;
+        assert!(error.contains("ep 2.mkv is gone from the disk"), "{error}");
+        let one = w.engine().rename_path(&w.hash, vec!["ep 2.mkv".into()], "2".into()).await;
+        assert!(format!("{:#}", one.unwrap_err()).contains("is gone from the disk"));
+        w.engine().rename_files(&w.hash, names([(0, "1")])).await.unwrap();
+        w.close().await;
+    }
+}
+
+/// How long it takes, and how long nothing of the download can be read meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement, not a check"]
+async fn two_thousand_files_measured() {
+    let list: Vec<String> = (0..2000).map(|i| format!("ep {i}.mkv")).collect();
+    let files: Vec<(&str, usize)> = list.iter().map(|n| (n.as_str(), 100)).collect();
+    let mut w = World::new(&files).await;
+    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
+    let watched = async |what: &str, work: Answer<()>| {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (seen, layout) = (stop.clone(), layout.clone());
+        let watch = std::thread::spawn(move || {
+            let mut worst = Duration::ZERO;
+            while !seen.load(std::sync::atomic::Ordering::SeqCst) {
+                let at = Instant::now();
+                layout.on_disk(0);
+                worst = worst.max(at.elapsed());
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            worst
+        });
+        let at = Instant::now();
+        let done = work.await;
+        let took = at.elapsed();
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        println!("{what}: {took:?}, held for {:?}, {}", watch.join().unwrap(), done.is_ok());
+    };
+    let new = (0..2000).map(|i| (i, format!("Show - S01E{i}.mkv"))).collect();
+    watched("2000 files", w.engine().rename_files(&w.hash, new)).await;
+    let round = (0..2000).map(|i| (i, format!("Show - S01E{}.mkv", (i + 1) % 2000))).collect();
+    watched("2000 in a circle", w.engine().rename_files(&w.hash, round)).await;
+    watched("the own names", w.engine().restore_names(&w.hash)).await;
+    watched("one file", w.engine().rename_path(&w.hash, vec!["ep 7.mkv".into()], "x".into())).await;
+    w.close().await;
 }
 
 /// The power goes at each step, with a circle in it. Until the list is written the old names come
@@ -289,9 +487,14 @@ async fn a_rename_cut_off_waits_for_its_drive() {
         let path = record_path(&w.root().join("state"), &w.hash);
         let on = |drive: Option<serde_json::Value>| {
             let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            let was = record["files"][0]["volume"].clone();
-            for file in record["files"].as_array_mut().unwrap() {
-                file["volume"] = drive.clone().unwrap_or(1.into());
+            let was = record["files"].clone();
+            match drive {
+                Some(files) => record["files"] = files,
+                None => for file in record["files"].as_array_mut().unwrap() {
+                    file["volume"] = 1.into();
+                    file["stamp"]["volume"] = 1.into();
+                    file["stamp"]["id"] = 1.into();
+                },
             }
             fs::write(&path, record.to_string()).unwrap();
             was

@@ -10,20 +10,25 @@
 //! touched a record of all names goes to `renames/<hash>.json` in the data folder. After a crash or a
 //! power cut the next start reads it before anything opens a file, looks where each file is, and
 //! gives it the name the list has for it: the old ones when the list was not written yet, else the
-//! new ones. After a circle both names are taken either way: there each file is told by its number on
-//! the drive, or by its size and time. A drive that is away keeps the download out of its session
-//! with that reason (`DropState::Renaming`), and the next look at it tries again.
+//! new ones. Each file is told by its number on the drive, or by its size and time (`Stamp`): what is
+//! not surely one of the record is never touched, and its torrent is read again instead. A drive that
+//! is away keeps the download out of its session with that reason, and the next look at it tries again.
+//!
+//! The record lives as long as a file really has a wrong name, and no longer: with the record on the
+//! disk (`Shared::left_names`) the names are settled before anything else is done with the files.
+//!
+//! While files get their names nothing is read or written of the download (`DiskLayout::hold`), so
+//! only the renames themselves are done then; all that asks the disk comes before or after.
 
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use super::{
-    drop_files::DropState,
     moves::journal::{DriveAway, Stamp, volume},
     *,
 };
-use crate::disk::{self, DiskLayout, Endings};
+use crate::disk::{self, DiskLayout, Endings, Spot};
 
 /// Said when a rename that was cut off cannot be finished.
 const LEFT: &str = "The renaming of its files was interrupted";
@@ -48,13 +53,8 @@ struct Step {
     ending: String,
     /// The name in between, for one whose old or new name another file needs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    via: Option<Via>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Via {
-    path: PathBuf,
-    /// Tells the file from the one it changes names with.
+    via: Option<PathBuf>,
+    /// Tells the file from any other one that has a name of the record by now.
     stamp: Stamp,
 }
 
@@ -64,10 +64,15 @@ fn record_path(data: &Path, hash: &str) -> PathBuf {
 
 fn read_record(path: &Path) -> anyhow::Result<Option<Record>> {
     match std::fs::read(path) {
-        Ok(bytes) => {
-            let record = serde_json::from_slice(&bytes);
-            Ok(Some(record.with_context(|| format!("{} is damaged", path.display()))?))
-        }
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(record) => Ok(Some(record)),
+            Err(e) => {
+                // Its names are lost. A file that has one in between is missing, and is told so.
+                tracing::warn!("{} is damaged: {e}", path.display());
+                std::fs::rename(path, path.with_extension("damaged"))?;
+                Ok(None)
+            }
+        },
         Err(e) if paths::is_absent(&e) => Ok(None),
         Err(e) => Err(e).with_context(|| format!("Could not read {}", path.display())),
     }
@@ -80,28 +85,20 @@ impl Record {
         crate::store::save_json(&path, self)
             .context("Could not note what is being renamed, so nothing was")
     }
-
-    fn forget(&self, data: &Path) {
-        if let Err(e) = std::fs::remove_file(record_path(data, &self.hash))
-            && !paths::is_absent(&e)
-        {
-            tracing::warn!("Could not remove the record of a rename: {e}");
-        }
-    }
 }
 
 fn is_there(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-/// A name as two of them are compared on the disk.
+/// A name as two of them are compared for a circle: on any drive.
 fn as_one(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
 /// Which files go through a name in between: those whose name another one gets, those that get one
 /// another has, and those that change only their case.
-fn tangle(steps: &mut [Step], hash: &str) -> anyhow::Result<()> {
+fn tangle(steps: &mut [Step], hash: &str) {
     let from: HashSet<String> = steps.iter().map(|s| as_one(&s.from)).collect();
     let to: HashSet<String> = steps.iter().map(|s| as_one(&s.to)).collect();
     let short = hash.get(..8).unwrap_or(hash);
@@ -110,25 +107,23 @@ fn tangle(steps: &mut [Step], hash: &str) -> anyhow::Result<()> {
         if !from.contains(&as_one(&step.to)) && !to.contains(&as_one(&step.from)) {
             continue;
         }
-        let stamp = Stamp::at(&step.from)
-            .with_context(|| format!("Could not open {}", step.from.display()))?
-            .with_context(|| format!("{} is gone", step.from.display()))?;
-        let path = loop {
+        step.via = loop {
             n += 1;
             let path = step.to.with_file_name(format!("bolttorrent-renaming-{short}-{n}"));
             if !is_there(&path) {
-                break path;
+                break Some(path);
             }
         };
-        step.via = Some(Via { path, stamp });
     }
-    Ok(())
 }
 
 /// Gives one file the name `path`, wherever it is `now`. One that is nowhere has none to give.
 fn bring(now: &mut Option<PathBuf>, path: &Path) -> anyhow::Result<()> {
     if let Some(from) = now.as_ref().filter(|now| now.as_os_str() != path.as_os_str()) {
-        disk::rename_file(from, path)?;
+        disk::rename_noreplace(from, path).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => anyhow!("{} already exists", path.display()),
+            _ => anyhow!(e).context(format!("Could not rename {} to {}", from.display(), path.display())),
+        })?;
         *now = Some(path.to_owned());
     }
     Ok(())
@@ -139,7 +134,7 @@ fn bring(now: &mut Option<PathBuf>, path: &Path) -> anyhow::Result<()> {
 fn carry(steps: &[Step], at: &mut [Option<PathBuf>], between: impl FnOnce()) -> anyhow::Result<()> {
     for (step, at) in steps.iter().zip(&mut *at) {
         if let Some(via) = step.via.as_ref().filter(|_| at.as_ref() != Some(&step.to)) {
-            bring(at, &via.path)?;
+            bring(at, via)?;
         }
     }
     between();
@@ -149,40 +144,39 @@ fn carry(steps: &[Step], at: &mut [Option<PathBuf>], between: impl FnOnce()) -> 
     Ok(())
 }
 
-/// Back to the old names, each file on its own: one that another program holds for a moment is waited
-/// for and leaves the others theirs. False when one did not get its name.
-fn carry_back(steps: &[Step], at: &mut [Option<PathBuf>]) -> bool {
-    for attempt in 0..20 {
-        if attempt > 0 {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let mut failed = None;
-        for (step, at) in steps.iter().zip(&mut *at) {
-            if let Some(via) = step.via.as_ref().filter(|_| at.as_ref() != Some(&step.from)) {
-                failed = bring(at, &via.path).err().or(failed);
-            }
-        }
-        for (step, at) in steps.iter().zip(&mut *at) {
-            let on_way = step.via.as_ref().is_none_or(|via| at.as_ref() == Some(&via.path));
-            if on_way {
-                failed = bring(at, &step.from).err().or(failed);
-            }
-        }
-        match failed {
-            None => return true,
-            Some(e) if attempt == 19 => tracing::warn!("Could not put a name back: {e:#}"),
-            Some(_) => {}
+/// Back to the old names, each file on its own: one that another program holds leaves the others
+/// theirs. The first reason one did not get its name.
+fn carry_back(steps: &[Step], at: &mut [Option<PathBuf>]) -> anyhow::Result<()> {
+    let mut failed = None;
+    for (step, at) in steps.iter().zip(&mut *at) {
+        if let Some(via) = step.via.as_ref().filter(|_| at.as_ref() != Some(&step.from)) {
+            failed = failed.or(bring(at, via).err());
         }
     }
-    false
+    for (step, at) in steps.iter().zip(&mut *at) {
+        if step.via.as_ref().is_none_or(|via| at.as_ref() == Some(via)) {
+            failed = failed.or(bring(at, &step.from).err());
+        }
+    }
+    failed.map_or(Ok(()), Err)
+}
+
+/// The folders these names lie in.
+fn parents<'a>(names: impl Iterator<Item = &'a PathBuf>) -> HashSet<&'a Path> {
+    names.filter_map(|p| p.parent()).collect()
+}
+
+fn make_folders<'a>(names: impl Iterator<Item = &'a PathBuf>) -> anyhow::Result<()> {
+    for folder in parents(names) {
+        std::fs::create_dir_all(folder).with_context(|| format!("Could not create {}", folder.display()))?;
+    }
+    Ok(())
 }
 
 /// The names are on the drive, not only in the system's memory, as far as the drive lets us ask for it:
 /// what is written after them counts on them.
 fn flush_folders(steps: &[Step]) {
-    let folders: HashSet<&Path> =
-        steps.iter().flat_map(|s| [&s.from, &s.to]).filter_map(|p| p.parent()).collect();
-    for folder in folders {
+    for folder in parents(steps.iter().flat_map(|s| [&s.from, &s.to])) {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         #[cfg(windows)]
@@ -211,40 +205,100 @@ fn clean(steps: &[Step], which: fn(&Step) -> &PathBuf) {
     }
 }
 
-impl Step {
-    /// Where the file is now, None when it is nowhere. `goal`: the name it should have. After a
-    /// circle that was cut off both its names may be another file's; true when nothing told which.
-    fn find(&self, goal: &Path) -> (Option<PathBuf>, bool) {
-        let there = |p: &Path| is_there(p).then(|| p.to_owned());
-        let Some(via) = &self.via else {
-            let at = there(goal).or_else(|| there(&self.from)).or_else(|| there(&self.to));
-            return (at, false);
-        };
-        if is_there(&via.path) {
-            return (Some(via.path.clone()), false);
-        }
-        if as_one(&self.from) == as_one(&self.to) {
-            // One name to a drive that does not tell case apart: given once more, it is right.
-            let other = [&self.from, &self.to].into_iter().find(|p| *p != goal && is_there(p));
-            return (other.cloned().or_else(|| there(goal)), false);
-        }
-        let mut places: Vec<(PathBuf, Stamp)> = Vec::new();
-        for path in [goal, &self.from, &self.to] {
-            if places.iter().all(|(p, _)| as_one(p) != as_one(path))
-                && let Ok(Some(stamp)) = Stamp::at(path)
-            {
-                places.push((path.to_owned(), stamp));
-            }
-        }
-        for level in 0..Stamp::LIKE {
-            let mut like = places.iter().filter(|(_, s)| via.stamp.is_like(s, level));
-            if let (Some((path, _)), None) = (like.next(), like.next()) {
-                return (Some(path.clone()), false);
-            }
-        }
-        // Two that are the same to look at, or it was changed since: it stays, and is read again.
-        (None, !places.is_empty())
+/// Where the files of a record are now, and whether one could not be told from another file.
+struct Located {
+    at: Vec<Option<PathBuf>>,
+    doubt: bool,
+}
+
+/// Looks for every file of `steps` under its names; `goals`: the ones they should have. One place is
+/// one file's only, and a file nobody can vouch for is nowhere. An error: a drive is away.
+fn locate(steps: &[Step], goals: &[PathBuf]) -> anyhow::Result<Located> {
+    let key = |p: &Path| if cfg!(target_os = "linux") { p.to_string_lossy().into_owned() } else { as_one(p) };
+    let mut there: HashMap<String, Option<Stamp>> = HashMap::new();
+    let mut at: Vec<Option<PathBuf>> = vec![None; steps.len()];
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut volumes: HashMap<&Path, bool> = HashMap::new();
+    for step in steps {
+        volumes
+            .entry(&step.folder)
+            .or_insert_with(|| volume(&step.folder).ok() == Some(step.volume));
     }
+    let names: Vec<Vec<&PathBuf>> = steps
+        .iter()
+        .zip(goals)
+        .map(|(step, goal)| {
+            let mut names: Vec<&PathBuf> = Vec::new();
+            for name in step.via.iter().chain([goal, &step.from, &step.to]) {
+                if names.iter().all(|n| key(n) != key(name)) {
+                    names.push(name);
+                }
+            }
+            names
+        })
+        .collect();
+    for name in names.iter().flatten() {
+        there.entry(key(name)).or_insert_with(|| Stamp::at(name).ok().flatten());
+    }
+    // Nobody but a rename of this torrent gives such a name.
+    for (i, step) in steps.iter().enumerate() {
+        if let Some(via) = &step.via
+            && volumes[step.folder.as_path()]
+            && is_there(via)
+        {
+            taken.insert(key(via));
+            at[i] = Some(via.clone());
+        }
+    }
+    for is_same in [Stamp::has_number_of, Stamp::looks_like] {
+        // Which places could be whose; only what one file alone could be is taken.
+        let mut found: Vec<Vec<String>> = vec![Vec::new(); steps.len()];
+        let mut wanted: HashMap<String, usize> = HashMap::new();
+        for (i, step) in steps.iter().enumerate().filter(|(i, _)| at[*i].is_none()) {
+            for name in &names[i] {
+                let key = key(name);
+                if !taken.contains(&key) && there[&key].as_ref().is_some_and(|s| is_same(&step.stamp, s)) {
+                    *wanted.entry(key.clone()).or_default() += 1;
+                    found[i].push(key);
+                }
+            }
+        }
+        for (i, keys) in found.into_iter().enumerate() {
+            if let [only] = keys.as_slice()
+                && wanted[only] == 1
+            {
+                at[i] = names[i].iter().find(|n| key(n) == *only).map(|n| (*n).clone());
+                taken.insert(only.clone());
+            }
+        }
+    }
+    let mut doubt = false;
+    for (i, step) in steps.iter().enumerate() {
+        if let Some(now) = &mut at[i] {
+            // To a drive that does not tell case apart the two are one: named once more, it is right.
+            if !cfg!(target_os = "linux")
+                && as_one(&step.from) == as_one(&step.to)
+                && as_one(now) == as_one(&goals[i])
+                && let Some(other) = [&step.from, &step.to].into_iter().find(|p| **p != goals[i])
+            {
+                now.clone_from(other);
+            }
+            continue;
+        }
+        if !volumes[step.folder.as_path()] {
+            return Err(DriveAway::new(format!(
+                "{LEFT}. Is the drive of {} connected?",
+                step.folder.display()
+            ))
+            .into());
+        }
+        let strange = names[i].iter().any(|n| {
+            let key = key(n);
+            !taken.contains(&key) && is_there(n)
+        });
+        doubt |= strange && (step.via.is_some() || !is_there(&goals[i]));
+    }
+    Ok(Located { at, doubt })
 }
 
 /// The torrent's own name of each file, as a rename takes it. One in qBittorrent's folder
@@ -383,21 +437,19 @@ impl Shared {
         self.check_seed_paths(seed, meta)?;
         self.check_seed_paths(seed, &renamed)?;
 
-        let layout = self.layouts.lock().get(hash).cloned();
-        let done = off_workers(|| self.rename_on_disk(seed, &meta.endings, layout.as_deref(), &changes));
-        let (record, mut at) = match done {
-            Ok(done) => done,
-            Err(NotDone { error, stuck }) => {
-                if stuck {
-                    self.names_stuck(hash, layout.is_some());
-                }
-                return Err(error);
-            }
+        // What the session has whole must be there: a file somebody deleted is none that has not begun yet.
+        let handle = torrent_handle(self.session(Kind::Intake).as_ref(), hash);
+        let have = handle.map(|h| h.stats().file_progress).unwrap_or_default();
+        let is_whole = |index: usize| {
+            let length = places.get(&index).map_or(0, |at| meta.files[*at].length);
+            length > 0 && have.get(index).is_some_and(|have| *have >= length)
         };
+        let layout = self.layouts.lock().get(hash).cloned();
+        let (record, mut at) = off_workers(|| {
+            self.rename_on_disk(seed, &meta.endings, layout.as_deref(), &changes, is_whole)
+        })?;
         let put_back = |at: &mut Vec<Option<PathBuf>>| {
-            if !off_workers(|| self.names_back(&record, at, layout.as_deref(), &changes)) {
-                self.names_stuck(hash, layout.is_some());
-            }
+            off_workers(|| self.names_back(&record, at, layout.as_deref(), &changes, 0));
         };
         // Issue #146: with another case only, Windows and a Mac took the files for being there already, and
         // the folder kept its name. It gets the new one itself, wherever files of it are.
@@ -451,9 +503,7 @@ impl Shared {
         }
         #[cfg(test)]
         tests::reached(hash, tests::At::ListSaved);
-        if !record.files.is_empty() {
-            record.forget(&self.data_dir);
-        }
+        self.forget_names(hash);
         self.metadata.lock().insert(hash.to_owned(), Arc::new(renamed));
         self.publish();
         Ok(true)
@@ -467,231 +517,316 @@ impl Shared {
         endings: &Endings,
         layout: Option<&DiskLayout>,
         changes: &[Change],
-    ) -> Result<(Record, Vec<Option<PathBuf>>), NotDone> {
-        let folders: HashSet<&Path> = changes.iter().map(|c| seed.file_folder(c.index)).collect();
+        is_whole: impl Fn(usize) -> bool,
+    ) -> anyhow::Result<(Record, Vec<Option<PathBuf>>)> {
+        let hash = seed.info_hash.as_str();
+        for _ in 0..5 {
+            let spots = match layout {
+                Some(layout) => layout.hold(|held| spots_of(held, changes))?,
+                None => Vec::new(),
+            };
+            let steps = self.steps(seed, endings, &spots, changes, &is_whole)?;
+            let mut at: Vec<Option<PathBuf>> = steps.iter().map(|s| Some(s.from.clone())).collect();
+            let record = Record { hash: hash.to_owned(), files: steps };
+            if !record.files.is_empty() {
+                self.left_names.lock().insert(hash.to_owned());
+                let ready = record.save(&self.data_dir);
+                if let Err(e) = ready.and_then(|()| make_folders(record.files.iter().map(|s| &s.to))) {
+                    clean(&record.files, |s| &s.to);
+                    self.forget_names(hash);
+                    return Err(e);
+                }
+                #[cfg(test)]
+                tests::reached(hash, tests::At::Recorded);
+            }
+            let between = || {
+                #[cfg(test)]
+                tests::reached(hash, tests::At::Between);
+            };
+            let done = match layout {
+                None => Some(carry(&record.files, &mut at, between)),
+                Some(layout) => layout.hold(|held| {
+                    // The session has made or opened one meanwhile: it is looked at again.
+                    if spots_of(held, changes).ok().as_ref() != Some(&spots) {
+                        return None;
+                    }
+                    let done = carry(&record.files, &mut at, between);
+                    // The first try at the way back while nobody can look.
+                    let rel: fn(&Change) -> &Vec<String> = match &done {
+                        Ok(()) => |c| &c.new,
+                        Err(_) => {
+                            let _ = carry_back(&record.files, &mut at);
+                            |c| &c.old
+                        }
+                    };
+                    held.renamed(located(&record, &at, changes, rel));
+                    Some(done)
+                }),
+            };
+            match done {
+                None => {
+                    clean(&record.files, |s| &s.to);
+                    self.forget_names(hash);
+                }
+                Some(Ok(())) => {
+                    clean(&record.files, |s| &s.from);
+                    flush_folders(&record.files);
+                    return Ok((record, at));
+                }
+                Some(Err(e)) => {
+                    self.names_back(&record, &mut at, layout, changes, 1);
+                    return Err(e);
+                }
+            }
+        }
+        bail!("The torrent changed meanwhile. Try again")
+    }
+
+    /// The way of every file that is on the disk, once it is sure that each can have its name.
+    fn steps(
+        &self,
+        seed: &Seed,
+        endings: &Endings,
+        spots: &[Spot],
+        changes: &[Change],
+        is_whole: &impl Fn(usize) -> bool,
+    ) -> anyhow::Result<Vec<Step>> {
         let mut volumes: HashMap<&Path, u64> = HashMap::new();
-        for folder in folders {
+        for folder in changes.iter().map(|c| seed.file_folder(c.index)).collect::<HashSet<_>>() {
             // Names cannot be changed where nobody sees the files: they would be looked for by the new ones.
             let away = || format!("Could not open {}. Is its drive connected?", folder.display());
             let on = seed.drive.as_deref().filter(|d| folder.starts_with(d));
-            let there = disk::volume_is_there(&disk::volume_root(folder)) && on.is_none_or(disk::is_mounted);
-            if !there {
-                return Err(anyhow!(away()).into());
-            }
+            ensure!(
+                disk::volume_is_there(&disk::volume_root(folder)) && on.is_none_or(disk::is_mounted),
+                away()
+            );
             volumes.insert(folder, volume(folder).with_context(away)?);
         }
-        let work = |held: &mut Option<disk::Held>| -> Result<(Record, Vec<Option<PathBuf>>), NotDone> {
-            let mut steps = Vec::new();
-            for change in changes {
-                // The parts of a file left out (issue #55) are named by the torrent, not by the file.
-                if seed.part_of(change.index).is_some() {
-                    continue;
-                }
-                let folder = seed.file_folder(change.index);
-                let (old, new) = (change.old_in(folder), change.new_in(folder));
-                let names = match held {
-                    Some(held) => held.names(change.index)?,
-                    None => disk::names_there(&old, endings),
-                };
-                for (from, ending) in names {
-                    let to = disk::with_incomplete_ext(&new, &ending);
-                    let (folder, volume) = (folder.to_owned(), volumes[folder]);
-                    steps.push(Step { index: change.index, folder, volume, from, to, ending, via: None });
-                }
+        let mut steps = Vec::new();
+        for (i, change) in changes.iter().enumerate() {
+            let spot = spots.get(i).unwrap_or(&Spot::Nowhere);
+            // The parts of a file left out (issue #55) are named by the torrent, not by the file.
+            if *spot == Spot::Kept || seed.part_of(change.index).is_some() {
+                continue;
             }
-            let mut own = HashSet::with_capacity(steps.len());
-            for step in &steps {
-                own.insert(path_key(&step.from)?);
-            }
-            for change in changes {
-                for to in disk::names_of(&change.new_in(seed.file_folder(change.index)), endings) {
-                    let free = !to.try_exists().map_err(anyhow::Error::from)?;
-                    if !free && !own.contains(&path_key(&to)?) {
-                        let text = format!("{} already exists. Choose a different name", to.display());
-                        return Err(anyhow!(text).into());
-                    }
-                }
-            }
-            tangle(&mut steps, &seed.info_hash)?;
-            let mut at: Vec<Option<PathBuf>> = steps.iter().map(|s| Some(s.from.clone())).collect();
-            let record = Record { hash: seed.info_hash.clone(), files: steps };
-            if record.files.is_empty() {
-                if let Some(held) = held {
-                    held.renamed(changes.iter().map(|c| (c.index, c.new.iter().collect(), None)));
-                }
-                return Ok((record, at));
-            }
-            record.save(&self.data_dir)?;
-            #[cfg(test)]
-            tests::reached(&record.hash, tests::At::Recorded);
-            let between = || {
-                #[cfg(test)]
-                tests::reached(&record.hash, tests::At::Between);
+            let folder = seed.file_folder(change.index);
+            let (old, new) = (change.old_in(folder), change.new_in(folder));
+            let names = match spot {
+                Spot::At(at) if is_there(at) => vec![(at.clone(), disk::ending_there(at, &old, endings))],
+                _ => disk::names_there(&old, endings),
             };
-            if let Err(error) = carry(&record.files, &mut at, between) {
-                let back = carry_back(&record.files, &mut at);
-                clean(&record.files, |s| &s.to);
-                if let Some(held) = held {
-                    held.renamed(located(&record, &at, changes, |c| &c.old));
-                }
-                if back {
-                    record.forget(&self.data_dir);
-                }
-                return Err(NotDone { error, stuck: !back });
+            ensure!(
+                !names.is_empty() || !matches!(spot, Spot::At(_)) && !is_whole(change.index),
+                "{} is gone from the disk. Check the files again to download it once more",
+                old.display()
+            );
+            for (from, ending) in names {
+                let stamp = Stamp::at(&from)
+                    .with_context(|| format!("Could not open {}", from.display()))?
+                    .with_context(|| format!("{} is gone", from.display()))?;
+                let to = disk::with_incomplete_ext(&new, &ending);
+                let (folder, volume) = (folder.to_owned(), volumes[folder]);
+                steps.push(Step { index: change.index, folder, volume, from, to, ending, via: None, stamp });
             }
-            clean(&record.files, |s| &s.from);
-            flush_folders(&record.files);
-            if let Some(held) = held {
-                held.renamed(located(&record, &at, changes, |c| &c.new));
-            }
-            Ok((record, at))
-        };
-        match layout {
-            Some(layout) => layout.hold(work),
-            None => work(&mut None),
         }
+        let mut own = HashSet::with_capacity(steps.len());
+        for step in &steps {
+            own.insert(path_key(&step.from)?);
+        }
+        for change in changes {
+            for to in disk::names_of(&change.new_in(seed.file_folder(change.index)), endings) {
+                ensure!(
+                    !to.try_exists()? || own.contains(&path_key(&to)?),
+                    "{} already exists. Choose a different name",
+                    to.display()
+                );
+            }
+        }
+        tangle(&mut steps, &seed.info_hash);
+        Ok(steps)
     }
 
-    /// The files go back to their old names after all. False when one could not: the record stays.
+    /// The files go back to their old names after all: one that another program holds for a moment is
+    /// waited for, for a second, `tries` of it over already. When one does not get its name the record
+    /// stays. A download in its session reads the file where it is and tries the name again each second
+    /// (`DiskLayout::sync_names_but`); whatever else is to be done with it settles the names first.
     fn names_back(
         &self,
         record: &Record,
         at: &mut [Option<PathBuf>],
         layout: Option<&DiskLayout>,
         changes: &[Change],
-    ) -> bool {
-        let mut work = |held: &mut Option<disk::Held>| {
-            let back = carry_back(&record.files, at);
-            clean(&record.files, |s| &s.to);
-            if let Some(held) = held {
-                held.renamed(located(record, at, changes, |c| &c.old));
+        tries: u32,
+    ) {
+        let is_back = |at: &[Option<PathBuf>]| {
+            record.files.iter().zip(at).all(|(s, at)| at.as_ref() == Some(&s.from))
+        };
+        let mut failed = make_folders(record.files.iter().map(|s| &s.from)).err();
+        for attempt in tries..20 {
+            if is_back(at) {
+                break;
             }
-            back
-        };
-        let back = match layout {
-            Some(layout) => layout.hold(work),
-            None => work(&mut None),
-        };
-        if back && !record.files.is_empty() {
-            record.forget(&self.data_dir);
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let done = match layout {
+                None => carry_back(&record.files, at),
+                Some(layout) => layout.hold(|held| {
+                    let done = carry_back(&record.files, at);
+                    held.renamed(located(record, at, changes, |c| &c.old));
+                    done
+                }),
+            };
+            failed = done.err();
         }
-        back
+        clean(&record.files, |s| &s.to);
+        if is_back(at) {
+            self.forget_names(&record.hash);
+        } else if let Some(e) = failed {
+            tracing::warn!("{LEFT}: {e:#}. It is tried again");
+        }
     }
 
-    /// A file did not get its old name back. A download in its session reads it where it is and tries
-    /// the name again each second (`DiskLayout::sync_names_but`); one out of it waits.
-    fn names_stuck(&self, hash: &str, open: bool) {
-        tracing::warn!("{LEFT}: a file of {hash} could not get its name back yet");
-        if !open {
-            self.drops.lock().insert(hash.to_owned(), DropState::Renaming);
+    /// No file of the download has a wrong name any more.
+    fn forget_names(&self, hash: &str) {
+        if !self.names_left(hash) {
+            return;
+        }
+        match std::fs::remove_file(record_path(&self.data_dir, hash)) {
+            Err(e) if !paths::is_absent(&e) => {
+                tracing::warn!("Could not remove the record of a rename: {e}");
+            }
+            _ => {
+                self.left_names.lock().remove(hash);
+            }
         }
     }
 
-    /// Gives the files of a rename that was cut off the names the list has for them. An error leaves
-    /// the record: it can be tried again. Call with the download out of its session.
-    async fn settle_names(&self, record: &Record) -> anyhow::Result<()> {
-        let doubt = off_workers(|| self.settle_on_disk(record))?;
-        if doubt && self.seed(&record.hash).is_ok() {
-            tracing::warn!("{LEFT}, and some of them look the same: every piece is read again");
-            self.verified.lock().remove(&record.hash);
-            self.forget_pieces(Kind::Intake, &record.hash).await?;
-        }
-        record.forget(&self.data_dir);
-        Ok(())
+    /// A rename has left a record: a file of the download may have a wrong name.
+    pub(super) fn names_left(&self, hash: &str) -> bool {
+        self.left_names.lock().contains(hash)
     }
 
-    fn settle_on_disk(&self, record: &Record) -> anyhow::Result<bool> {
-        let listed: HashMap<usize, PathBuf> = match self.seed(&record.hash) {
+    /// `sync_disk_names` gave the last file its name: the record goes. Call with `op_lock` held.
+    pub(super) fn forget_mended_names(&self) {
+        let left: Vec<String> = self.left_names.lock().iter().cloned().collect();
+        for hash in left {
+            let layout = self.layouts.lock().get(&hash).cloned();
+            let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), &hash).is_some();
+            if is_open && layout.is_some_and(|l| l.all_named()) {
+                self.forget_names(&hash);
+            }
+        }
+    }
+
+    /// Gives the files of a rename that was cut off, or could not be taken back, the names the list has
+    /// for them; nothing when there is no such rename. An error says what stands in the way, and leaves
+    /// the record: before anything else is done with the files this is to be asked. Call with `op_lock` held.
+    pub(super) fn settle_left_names(&self, hash: &str) -> anyhow::Result<()> {
+        if !self.names_left(hash) {
+            return Ok(());
+        }
+        off_workers(|| {
+            if let Some(record) = read_record(&record_path(&self.data_dir, hash))? {
+                let is_open = torrent_handle(self.session(Kind::Intake).as_ref(), hash).is_some();
+                let layout = self.layouts.lock().get(hash).cloned().filter(|_| is_open);
+                if self.settle_on_disk(&record, layout.as_deref())? {
+                    tracing::warn!("{LEFT}, and not every file could be told: all of them are read again");
+                    self.verified.lock().remove(hash);
+                    let id = Id20::from_str(hash).map_err(|e| anyhow!("{e}"))?;
+                    drop_files::forget_pieces(&self.data_dir, id)?;
+                }
+            }
+            self.forget_names(hash);
+            Ok(())
+        })
+    }
+
+    /// True: a file could not be told from another one, and was left alone.
+    fn settle_on_disk(&self, record: &Record, layout: Option<&DiskLayout>) -> anyhow::Result<bool> {
+        let listed: Option<HashMap<usize, PathBuf>> = match self.seed(&record.hash) {
             Ok(seed) => {
                 let (_, meta) = read_seed_metainfo(&seed)?;
-                meta.files.iter().map(|f| (f.index, meta.own_path(f).iter().collect())).collect()
+                Some(meta.files.iter().map(|f| (f.index, meta.own_path(f).iter().collect())).collect())
             }
-            // Off the list since: the names of before.
-            Err(_) => HashMap::new(),
+            Err(_) => None,
         };
-        let mut drives: HashMap<&Path, bool> = HashMap::new();
-        for step in &record.files {
-            let there = *drives
-                .entry(&step.folder)
-                .or_insert_with(|| volume(&step.folder).ok() == Some(step.volume));
-            if !there {
-                return Err(DriveAway::new(format!(
-                    "{LEFT}. Is the drive of {} connected?",
-                    step.folder.display()
-                ))
-                .into());
-            }
+        let mut steps = record.files.clone();
+        if listed.is_none() {
+            // Off the list since, and its files are the user's to name: only a name in between is ours.
+            steps.retain(|s| s.via.as_deref().is_some_and(is_there));
         }
-        let goals: Vec<PathBuf> = record
-            .files
+        let rels: Vec<PathBuf> = steps
             .iter()
-            .map(|s| match listed.get(&s.index) {
-                Some(rel) => disk::with_incomplete_ext(&s.folder.join(rel), &s.ending),
+            .map(|s| match listed.as_ref().and_then(|l| l.get(&s.index)) {
+                Some(rel) => rel.clone(),
+                None => s.from.strip_prefix(&s.folder).unwrap_or(&s.from).to_owned(),
+            })
+            .collect();
+        let goals: Vec<PathBuf> = steps
+            .iter()
+            .zip(&rels)
+            .map(|(s, rel)| match listed {
+                Some(_) => disk::with_incomplete_ext(&s.folder.join(rel), &s.ending),
                 None => s.from.clone(),
             })
             .collect();
-        let mut doubt = false;
-        let mut at = Vec::new();
-        let mut steps = record.files.clone();
-        for (step, goal) in steps.iter_mut().zip(goals) {
-            let (now, unsure) = step.find(&goal);
-            doubt |= unsure;
-            at.push(now);
-            step.to = goal;
+        let Located { mut at, doubt } = match layout {
+            None => locate(&steps, &goals)?,
+            // Its session knows where it reads them.
+            Some(layout) => {
+                let spots = layout.hold(|held| {
+                    steps.iter().map(|s| held.spot(s.index)).collect::<anyhow::Result<Vec<_>>>()
+                })?;
+                let mut seen = HashSet::new();
+                let mut at = |spot: Spot| match spot {
+                    Spot::At(at) if is_there(&at) && seen.insert(at.clone()) => Some(at),
+                    _ => None,
+                };
+                Located { at: spots.into_iter().map(&mut at).collect(), doubt: false }
+            }
+        };
+        let mut kept = Vec::new();
+        for ((step, goal), at) in steps.iter_mut().zip(&goals).zip(&at) {
+            step.to.clone_from(goal);
+            kept.extend(at.is_some().then(|| step.clone()));
         }
-        carry(&steps, &mut at, || ()).context(LEFT)?;
+        make_folders(kept.iter().map(|s| &s.to))?;
+        let done = match layout {
+            None => carry(&steps, &mut at, || ()),
+            Some(layout) => layout.hold(|held| {
+                let done = carry(&steps, &mut at, || ());
+                let files = steps.iter().zip(&rels).zip(&at);
+                held.renamed(files.map(|((s, rel), at)| (s.index, rel.clone(), at.clone())));
+                done
+            }),
+        };
         clean(&record.files, |s| &s.from);
         clean(&record.files, |s| &s.to);
-        flush_folders(&steps);
+        flush_folders(&kept);
+        done.context(LEFT)?;
         Ok(doubt)
     }
 
     /// The renames a crash or a power cut stopped, settled before any session opens a file.
-    pub(super) async fn recover_renames(&self) {
+    pub(super) fn recover_renames(&self) {
         for entry in std::fs::read_dir(self.data_dir.join("renames")).into_iter().flatten().flatten() {
-            if entry.path().extension().is_none_or(|e| e != "json") {
+            let path = entry.path();
+            let Some(hash) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+            if path.extension().is_none_or(|e| e != "json") {
                 continue;
             }
-            let record = match read_record(&entry.path()) {
-                Ok(Some(record)) => record,
-                Ok(None) => continue,
-                Err(e) => {
-                    // The names in it are lost; a file that has one in between is missing, and is told so.
-                    tracing::warn!("{e:#}");
-                    continue;
-                }
-            };
-            if let Err(e) = self.settle_names(&record).await {
-                tracing::warn!("\"{}\": {e:#}", record.hash);
-                if self.seed(&record.hash).is_ok() {
-                    self.drops.lock().insert(record.hash, DropState::Renaming);
-                }
+            self.left_names.lock().insert(hash.to_owned());
+            if let Err(e) = self.settle_left_names(hash) {
+                tracing::warn!("\"{hash}\": {e:#}");
             }
         }
     }
+}
 
-    /// The same for one download, before it goes into its session. Call with `op_lock` held.
-    pub(super) async fn finish_left_names(&self, hash: &str) -> anyhow::Result<()> {
-        if let Some(record) = read_record(&record_path(&self.data_dir, hash))? {
-            self.settle_names(&record).await?;
-        }
-        self.drops.lock().remove(hash);
-        Ok(())
-    }
-
-    /// The same for one that is about to leave the list: its files get the names the list has, or the
-    /// record stays for the next start, which gives them the names of before.
-    pub(super) fn settle_names_now(&self, hash: &str) {
-        if self.drops.lock().get(hash) != Some(&DropState::Renaming) {
-            return;
-        }
-        if let Ok(Some(record)) = read_record(&record_path(&self.data_dir, hash)) {
-            match off_workers(|| self.settle_on_disk(&record)) {
-                Ok(_) => record.forget(&self.data_dir),
-                Err(e) => tracing::warn!("\"{hash}\": {e:#}"),
-            }
-        }
-    }
+/// What the layout knows of the files of `changes`, in their order.
+fn spots_of(held: &disk::Held, changes: &[Change]) -> anyhow::Result<Vec<Spot>> {
+    changes.iter().map(|c| held.spot(c.index)).collect()
 }
 
 /// The .torrent's own names, by the rules the record reads them.
@@ -715,18 +850,6 @@ impl Change {
 
     fn new_in(&self, folder: &Path) -> PathBuf {
         folder.join(self.new.iter().collect::<PathBuf>())
-    }
-}
-
-/// Nothing was renamed, but for what is `stuck` under a new name or one in between.
-struct NotDone {
-    error: anyhow::Error,
-    stuck: bool,
-}
-
-impl From<anyhow::Error> for NotDone {
-    fn from(error: anyhow::Error) -> Self {
-        Self { error, stuck: false }
     }
 }
 
