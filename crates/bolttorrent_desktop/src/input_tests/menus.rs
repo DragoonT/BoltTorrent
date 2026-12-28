@@ -209,11 +209,14 @@ fn a_grey_line_says_why_in_classics_menus_too(cx: &mut TestAppContext) {
     for (name, wanted) in [("Calculus", 1), ("Kdenlive", 0)] {
         let row = format!("torrent-row-{}", w.download(name));
         w.click_at(row.clone().leak());
-        w.click_at("cl-menu-torrent");
-        w.frames(1);
-        assert_eq!(w.hints(&kit::drawn()), wanted, "the bar, {name}");
-        w.keys("escape escape");
-        w.frames(2);
+        // On a Mac the bar is the system's.
+        if cfg!(not(target_os = "macos")) {
+            w.click_at("cl-menu-torrent");
+            w.frames(1);
+            assert_eq!(w.hints(&kit::drawn()), wanted, "the bar, {name}");
+            w.keys("escape escape");
+            w.frames(2);
+        }
         w.right_click(&row);
         w.frames(1);
         let menu = kit::drawn();
