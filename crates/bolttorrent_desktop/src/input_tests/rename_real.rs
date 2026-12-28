@@ -307,3 +307,18 @@ fn a_torrent_without_episodes_is_told_so(cx: &mut TestAppContext) {
     let setup = listed(&mut w, &r.hash).iter().position(|n| n == "setup.exe").is_some();
     assert!(setup && w.here("rf-example") && w.here("rf-own-rule"));
 }
+
+/// The switch of the expression turned on and off again asked for no rule of a series.
+#[gpui_kit::test]
+fn the_switch_on_and_off_names_nothing(cx: &mut TestAppContext) {
+    let r = real("switch", "Editor", &["setup.exe", "01 - readme.txt", "02 - notes.txt"]);
+    let mut w = window(cx, &r);
+    let before = disk(&r.home);
+    ask(&mut w, &r.hash);
+    for press in ["rf-by-hand", "rf-expression", "rf-expression", "rf-go"] {
+        w.click_on(press);
+        w.frames(2);
+    }
+    assert!(w.read(|m| m.dialogs.rename_files.is_some()), "there is nothing to rename");
+    assert_eq!(disk(&r.home), before);
+}

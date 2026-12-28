@@ -123,6 +123,8 @@ struct Job {
     /// The file the example shows.
     example: usize,
     by_hand: bool,
+    /// The rule that stood there when "Regular expression" was turned on.
+    before_expression: Option<ByHand>,
     /// The box the parts are put into.
     last_box: Key,
     ready: bool,
@@ -237,6 +239,7 @@ impl RenameFilesView {
             planning: false,
             example: 0,
             by_hand: false,
+            before_expression: None,
             last_box: Key::Becomes,
             ready: false,
             rest: false,

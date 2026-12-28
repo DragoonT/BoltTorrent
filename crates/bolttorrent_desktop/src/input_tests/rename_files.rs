@@ -410,6 +410,13 @@ fn a_rule_is_written_by_hand(cx: &mut TestAppContext) {
     w.write("rf-now", r"episode (\d+) - \S+ - (.+)\.mkv");
     w.write("rf-becomes", "{1:3} {2}");
     assert_eq!(w.boxed("rf-example"), "001 First fire");
+    // Off again the names are those from before it, and a rule that was written there stands in its boxes.
+    w.press_there("rf-expression");
+    assert_eq!(w.boxed("rf-example"), format!("{SHOW} - S01E01 - 2024-03-01 - First fire"));
+    w.write("rf-becomes", "{season}x{episode} {title}");
+    w.press_there("rf-expression");
+    w.press_there("rf-expression");
+    assert_eq!((w.boxed("rf-becomes"), w.boxed("rf-example")), ("{season}x{episode} {title}".into(), "1x1 First fire".into()));
 }
 
 #[gpui_kit::test]
