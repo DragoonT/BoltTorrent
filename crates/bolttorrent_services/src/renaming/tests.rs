@@ -138,6 +138,98 @@ fn torrents_as_they_are_met() {
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Tracks of an album are no episodes: their names stay. What says that it is a series is one, by sound too.
+#[test]
+fn an_album_is_no_series() {
+    let same = |name: &str, files: &[&str]| assert_eq!(auto(name, files), vec!["NoNumber"; files.len()], "{name}");
+    same("Band - Album (2020)", &["01 - Intro.flac", "02 - Song.flac", "03. Third.flac", "cd2/01 - Other.flac"]);
+    same("Band - Discography", &["1999 - First/Band - 01 - One.mp3", "2001 - Second/Band - 02 - Two.mp3"]);
+    same("Книга", &["01.mp3", "02.mp3", "Глава 03.mp3"]);
+    same("Band", &["1 One.mp3", "2 Two.mp3", "3 Three.mp3", "CD 1 of 2.mp3", "Nocturne #2.mp3"]);
+    // Songs with the word in their titles, in an album all the same.
+    same("Album", &["01 - Intro.mp3", "02 - Episode 3.mp3", "03 - Season 2.mp3", "04 - A.mp3", "05 - B.mp3"]);
+
+    assert_eq!(
+        auto("Audio", &["Show S01E02.mp3", "01 - Theme.mp3", "02 - Theme.mp3"]),
+        ["Audio - S01E02 - Show.mp3", "NoNumber", "NoNumber"]
+    );
+    assert_eq!(auto("Audio", &["episode 3.mp3", "intro.mp3"]), ["Audio - S01E03.mp3", "NoNumber"]);
+    assert_eq!(auto("Радио", &["Выпуск 4 - Гость.mp3", "выпуск 5.ogg"]), ["Радио - S01E04 - Гость.mp3", "Радио - S01E05.ogg"]);
+    assert_eq!(auto("Podcast", &["#101 - Guest.mp3", "#102 - Other.mp3"])[1], "Podcast - S01E102 - Other.mp3");
+    // The folder or the torrent says it for all of them.
+    assert_eq!(auto("Drama", &["Season 2/01 - Fire.mp3"]), ["Drama - S02E01 - Fire.mp3"]);
+    assert_eq!(auto("Радио. Выпуски 1-2", &["01.mp3", "02.mp3"])[1], "Радио - S01E02.mp3");
+    // Beside a video the same names are its sound, or nobody's.
+    assert_eq!(
+        auto("Show", &["01 - One.mkv", "01 - One.flac", "Music/02 - Theme.mp3"]),
+        ["Show - S01E01 - One.mkv", "Show - S01E01 - One.flac", "Other"]
+    );
+
+    // A corrected name is the rule of the others all the same.
+    let album = ["01 - Intro.flac", "02 - Song.flac"];
+    assert_eq!(
+        learned("Band", &album, "Band - S01E01 - Intro.flac").unwrap(),
+        ["Band - S01E01 - Intro.flac", "Band - S01E02 - Song.flac"]
+    );
+    assert_eq!(
+        learned("Band - Album", &album, "Band - 01 - Intro.flac").unwrap(),
+        ["Band - 01 - Intro.flac", "Band - 02 - Song.flac"]
+    );
+}
+
+/// The season at the end of the show's name has its own place in the new one.
+#[test]
+fn the_season_is_no_part_of_the_name_of_the_show() {
+    let table = [
+        ("[Group] Kaze no Umi S2", "[Group] Kaze no Umi S2 - 01.mkv", "Kaze no Umi - S02E01.mkv"),
+        ("[Group] Kaze no Umi S2 - 01.mkv", "[Group] Kaze no Umi S2 - 01.mkv", "Kaze no Umi - S02E01.mkv"),
+        ("Kaze.no.Umi.S2.1080p", "Kaze.no.Umi.S2.E03.mkv", "Kaze no Umi - S02E03.mkv"),
+        ("Kaze no Umi (S2)", "04.mkv", "Kaze no Umi - S02E04.mkv"),
+        ("Kaze no Umi Season 2", "Kaze no Umi - 01.mkv", "Kaze no Umi - S02E01.mkv"),
+        ("Kaze no Umi 2nd Season", "Kaze no Umi 2nd Season - 01.mkv", "Kaze no Umi - S02E01.mkv"),
+        ("Море ветра 2 сезон", "01.mkv", "Море ветра - S02E01.mkv"),
+        ("Море ветра ТВ-2", "Море ветра ТВ-2 - 01.mkv", "Море ветра - S02E01.mkv"),
+        ("Море ветра (ТВ-2) [1080p]", "Море ветра (ТВ-2) - 05.mkv", "Море ветра - S02E05.mkv"),
+        ("Mob Psycho 100 S2", "Mob Psycho 100 S2 - 06.mkv", "Mob Psycho 100 - S02E06.mkv"),
+        ("86 S2", "86 S2 - 03.mkv", "86 - S02E03.mkv"),
+        // A number is no season, and a name is never left empty.
+        ("Mob Psycho 100", "Mob Psycho 100 - 05.mkv", "Mob Psycho 100 - S01E05.mkv"),
+        ("Area 51", "Area 51 - 05.mkv", "Area 51 - S01E05.mkv"),
+        ("Studio 60", "Studio 60 - 05.mkv", "Studio 60 - S01E05.mkv"),
+        ("Метод 2", "Метод 2 - 05.mkv", "Метод 2 - S01E05.mkv"),
+        ("S2", "05.mkv", "S2 - S02E05.mkv"),
+        // Several seasons are the season of no file.
+        ("Kaze no Umi S1-S2", "Kaze no Umi S1 - 01.mkv", "Kaze no Umi S1-S2 - S01E01 - Kaze no Umi.mkv"),
+        ("Reality TV-14", "Reality TV-14 - 05.mkv", "Reality TV-14 - S01E05.mkv"),
+    ];
+    for (torrent, file, new) in table {
+        assert_eq!(auto(torrent, &[file]), [new], "{torrent}");
+    }
+    // With its folder in it, as torrents mostly have one.
+    let both = ["Kaze no Umi S2/01.mkv", "Kaze no Umi S2/02.mkv"];
+    assert_eq!(auto("Kaze no Umi S2", &both)[1], "Kaze no Umi - S02E02.mkv");
+}
+
+/// How many episodes a torrent has is no part of the show's name, when its files say the same.
+#[test]
+fn the_range_of_the_episodes_is_no_part_of_the_name_of_the_show() {
+    let piece = ["One Piece - 1001.mkv", "One Piece - 1002.mkv", "One Piece - 1003.mkv"];
+    for name in ["One Piece 1001-1003", "One Piece (1001-1003)", "[Grp] One Piece - 1001-1003 [1080p]", "One Piece 1001 ~ 1003"] {
+        assert_eq!(auto(name, &piece)[0], "One Piece - S01E1001.mkv", "{name}");
+    }
+    assert_eq!(auto("Show 01-02", &["01.mkv", "02.mkv"]), ["Show - S01E01.mkv", "Show - S01E02.mkv"]);
+    assert_eq!(auto("Show S2 01-02", &["01.mkv", "02.mkv"]), ["Show - S02E01.mkv", "Show - S02E02.mkv"]);
+    assert_eq!(auto("Area 51 1-2", &["Area 51 - 01.mkv", "Area 51 - 02.mkv"])[1], "Area 51 - S01E02.mkv");
+    // Its files say another thing: it belongs to the name.
+    assert_eq!(auto("Apollo 11-13", &["01.mkv", "02.mkv"])[0], "Apollo 11-13 - S01E01.mkv");
+    // Years, and a name that is nothing else.
+    let years = ["1917 - episode 1.mkv", "1918 - episode 2.mkv"];
+    assert_eq!(of("War 1917-1918", &years).show(), "War 1917-1918");
+    assert_eq!(of("War 1917-1918", &["1917.mkv", "1918.mkv"]).show(), "War 1917-1918");
+    assert_eq!(of("1917-1918", &["1917.mkv", "1918.mkv"]).show(), "1917-1918");
+    assert_eq!(of("7-8", &["7.mkv", "8.mkv"]).show(), "7-8");
+}
+
 /// What one name leaves open the others of its folder may say.
 #[test]
 fn a_folder_says_more_than_a_name() {

@@ -68,6 +68,9 @@ static GOES_ON: LazyLock<Regex> = LazyLock::new(|| re(r"^[ .](\p{L}+)"));
 static EPISODE_NEXT: LazyLock<Regex> =
     LazyLock::new(|| re(&format!(r"(?i)^(?:{EPISODES}|eps?|e|эп|сер|вып)$")));
 
+/// «ТВ-2», "TV-2": the season of an anime in Russian releases. "TV-14" is for whom it is.
+static SEASON_TV: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}((?:ТВ|TV)-([1-6])){R}")));
+
 /// "ep 5", "E05", "эп. 5", "#5": the short words.
 static SHORT: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
@@ -105,6 +108,7 @@ static COUNTED: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Several episodes are meant by this word: "episode 5-10 best" is no 5 to 10.
 static SEVERAL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:episodes|сери[ий]|эпизоды|выпуски)"));
+static ANY_EPISODES: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}{EPISODES}{R}")));
 /// How many there are, and not which: «10 серий», "8 episodes".
 static COUNT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^\d+\s?(?:серий|серии|эпизоды|выпуски|episodes)$"));
 /// Marks of the quality that end a name by themselves.
@@ -121,6 +125,9 @@ static SAMPLE: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}(?:sample
 /// How many episodes a torrent has, behind the name: "(01-28)".
 static SPAN: LazyLock<Regex> =
     LazyLock::new(|| re(r"\s*[\[(]\s*\d{1,3}\s?[-–~]\s?\d{1,4}\s*[\])]\s*$"));
+/// The same with a number of any length, in brackets or not.
+static RANGE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"\s[\[(]?\s*(\d{1,4})\s?[-–~]\s?(\d{1,4})\s*[\])]?\s*$"));
 /// The end of a companion's name that says what it is: ".ru", ".eng.forced".
 static LANGUAGE: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)(?:[._ ](?:ru|rus|en|eng|uk|ukr|de|ger|deu|fr|fre|fra|es|spa|it|ita|pt|por|pt-br|pl|pol|ja|jp|jpn|zh|chi|zho|ko|kor|be|kk|kz|tr|tur|hu|hun|cs|cze|nl|dut|sv|swe|ar|ara|he|heb|forced|full|sdh|cc|signs|songs|default|надписи|полные|форсированные))+$")
@@ -229,7 +236,7 @@ pub(super) fn season_in(text: &str, is_file: bool) -> Option<(u32, Range<usize>)
         }
         return Some((number(&c, 2)?, whole.start()..first.end()));
     }
-    let c = SEASON_SHORT.captures(text)?;
+    let c = SEASON_SHORT.captures(text).or_else(|| SEASON_TV.captures(text))?;
     one(c.get(1)?.range(), number(&c, 2)?)
 }
 
@@ -276,6 +283,19 @@ pub(super) struct Read {
     pub quality: Option<usize>,
     /// The episode's number stands there alone, without a word that says what it counts.
     pub bare: bool,
+    pub said: Said,
+}
+
+/// How plainly a name says that it is of a series.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Said {
+    /// By a number at most.
+    #[default]
+    Not,
+    /// By a word for a season or an episode: "episode 3", «выпуск 4». A song may have one in its title.
+    InWords,
+    /// "S01E02".
+    Exactly,
 }
 
 /// A number that may be the episode's: the names beside it can say so.
@@ -370,6 +390,7 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
 
     if let Some(c) = EPISODE.captures(&text) {
         let (whole, first) = (c.get(1).unwrap(), number(&c, 3).unwrap_or(0));
+        out.said = Said::Exactly;
         let mut end = whole.end();
         let mut last = None;
         if let Some((m, l)) = c.get(4).zip(number(&c, 4)) {
@@ -398,6 +419,7 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
         return out;
     }
     if let Some(c) = CROSS.captures(&text) {
+        out.said = Said::InWords;
         let (whole, first) = (c.get(1).unwrap(), number(&c, 3).unwrap_or(0));
         let (last, end) = match number(&c, 4).map(|l| until(first, l, false, &text[whole.end()..])) {
             None => (first, whole.end()),
@@ -415,6 +437,7 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
     }
     if let Some(c) = only(&SPECIAL, &text, 2) {
         let (whole, n) = (c.get(1).unwrap().range(), number(&c, 2).unwrap_or(0));
+        out.said = Said::InWords;
         out.season = Some((0, whole.clone()));
         out.episode = Some((n, n, whole));
         return out;
@@ -424,6 +447,7 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
     let worded = |text: &str| if dotted { text.replace('.', " ") } else { text.to_owned() };
     out.season = season_in(&worded(&text), true);
     if let Some((_, at)) = &out.season {
+        out.said = Said::InWords;
         let next = GOES_ON.captures(&text[at.end..]).and_then(|c| c.get(1));
         out.season_in_title = next.is_some_and(|word| !EPISODE_NEXT.is_match(word.as_str()));
         blank(&mut text, at.clone());
@@ -431,10 +455,12 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
     match by_word(&worded(&text), show) {
         ByWord::None => {}
         ByWord::Episode(first, last, at) => {
+            out.said = Said::InWords;
             out.episode = Some((first, last, at));
             return out;
         }
         ByWord::Unclear(n, at) => {
+            out.said = Said::InWords;
             out.unclear = Some(Doubt { n, at, leads: false, padded: false, joined: true });
             return out;
         }
@@ -446,6 +472,10 @@ pub(super) fn read(stem: &str, show: &[String]) -> Read {
         if !(c[2].eq_ignore_ascii_case("e") && first.len() < 2)
             && let Some(n) = number(&c, 3)
         {
+            // "#101 - Guest" is an episode, and "Nocturne #2" is a nocturne.
+            if !c[2].starts_with(['#', '№']) || whole.start() == 0 {
+                out.said = Said::InWords;
+            }
             let said = c.get(4).is_some_and(|m| !text[first.end()..m.start()].ends_with('-'));
             let (last, end) = match number(&c, 4).map(|l| until(n, l, said, &text[whole.end()..])) {
                 None => (n, whole.end()),
@@ -730,7 +760,30 @@ pub(super) fn three_figures(folders: &mut [OfSeason]) {
     }
 }
 
+/// The sound files of one folder, in a torrent without a video: `reads` lose their numbers when most of the
+/// names say no season and no episode. They are tracks then, and "01 - Intro" is not the first episode.
+pub(super) fn tracks(reads: &mut [&mut Read]) {
+    let said = reads.iter().filter(|r| r.said != Said::Not).count();
+    if said * 2 >= reads.len() {
+        return;
+    }
+    for read in reads.iter_mut().filter(|r| r.said != Said::Exactly) {
+        (read.season, read.episode, read.unclear, read.bare) = (None, None, None, false);
+    }
+}
+
+/// The name of a folder or a torrent has a word for its episodes: «Выпуски 1-50».
+pub(super) fn says_episodes(name: &str) -> bool {
+    ANY_EPISODES.is_match(name)
+}
+
 impl Read {
+    /// The first and the last number that is its episode's, or may be.
+    pub(super) fn numbers(&self) -> Option<(u32, u32)> {
+        let found = self.episode.as_ref().map(|(first, last, _)| (*first, *last));
+        found.or(self.unclear.as_ref().map(|d| (d.n, d.n)))
+    }
+
     fn pack(&mut self, n: u32, at: Range<usize>) {
         self.unclear = Some(Doubt { n, at, leads: false, padded: false, joined: true });
     }
@@ -891,6 +944,30 @@ pub(super) fn show_of(name: &str) -> String {
         _ => release.name,
     };
     clean(&SPAN.replace(&show, ""))
+}
+
+/// "One Piece 1001-1003": how many the torrent has. `numbers`: the first and the last episode of its files,
+/// for a name may end so by itself. Two years are none.
+pub(super) fn without_range(show: &str, numbers: impl FnOnce(&str) -> Option<(u32, u32)>) -> &str {
+    let Some(c) = RANGE.captures(show) else { return show };
+    let (Some(first), Some(last)) = (number(&c, 1), number(&c, 2)) else { return show };
+    let name = &show[..c.get(0).map_or(show.len(), |m| m.start())];
+    let is_name = name.contains(char::is_alphanumeric) && first < last && !(is_year(first) && is_year(last));
+    match is_name && numbers(name) == Some((first, last)) {
+        true => name.trim_end_matches(|c: char| c.is_whitespace() || GAPS.contains(&c)),
+        false => show,
+    }
+}
+
+/// "Kaze no Umi S2" is the second season of "Kaze no Umi": the season has its own place in a name.
+pub(super) fn without_season(show: &str) -> &str {
+    let is_word = |text: &str| text.contains(char::is_alphanumeric);
+    match season_in(show, false) {
+        Some((_, at)) if is_word(&show[..at.start]) && !is_word(&show[at.end..]) => {
+            show[..at.start].trim_end_matches(|c: char| c.is_whitespace() || "-–—,.:/([".contains(c))
+        }
+        _ => show,
+    }
 }
 
 /// Without what no name of a file can have.
