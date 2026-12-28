@@ -359,6 +359,11 @@ impl Shared {
                 .await
                 .context("File recovery worker stopped")
                 .and_then(|r| r);
+                if done && clean.is_ok() {
+                    // While it is out of its session anyway, and before the move is said to be over: who hears that
+                    // may take the old drive away.
+                    self.parts_go_along(hash).await;
+                }
                 guard = self.op_lock.lock().await;
                 match clean {
                     Ok(()) => result,

@@ -70,7 +70,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   → Downloads
 - Each file can be skipped or have a normal or high priority
 - Unfinished files can stay in a folder of their own and can have the ending `.!qB` or one of yours
-- Parts of files you did not choose can be kept in one folder of their own, so a torrent's folder has only your files
+- A torrent's folder has only the files you chose: what it needs of their neighbours lies in a hidden folder beside the
+  download, or in one folder for all downloads, or among the torrent's files if you like that better
 - Finished downloads can move to another folder, all together or file by file as each is complete
 - Disk space can be reserved for whole files, and the list says how far that is; a pause stops it, and it goes on later. Skipped files take no space
 - When a drive has less than 2 GB left, its downloads pause, and go on once there is room. The limit is yours to set

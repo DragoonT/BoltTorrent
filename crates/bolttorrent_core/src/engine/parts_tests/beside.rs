@@ -1,0 +1,443 @@
+//! The hidden folder beside each download (issue #180): what comes into it and when, that it goes where the
+//! download goes, and that nothing is lost where it cannot be.
+
+use super::*;
+
+const HIDDEN: &str = ".bolttorrent-parts";
+
+/// The files left out are b, as `Case` has it, and the ends of it lie among the torrent's files.
+async fn new_download() -> Case {
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
+    case.folder = case.w.root().join("dl").join(HIDDEN);
+    case
+}
+
+impl Case {
+    async fn choose(&self, files: &[usize]) {
+        self.w.engine().set_only_files(&self.w.hash, files.to_vec()).await.unwrap();
+        self.round().await;
+    }
+
+    /// The parts are beside the download.
+    async fn put_beside(&self) {
+        self.sh().parts_due(&self.w.hash);
+        self.round().await;
+        assert_eq!(fs::read(self.part()).unwrap(), self.ends());
+    }
+
+    /// The list is as a version before this left it: nothing of its parts, and no choice.
+    async fn is_an_old_one(&self) {
+        self.sh().edit_seed(&self.w.hash, |s| {
+            s.parts = None;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(self.sh().parts_choice(), (PartsIn::Beside, false));
+    }
+
+    fn told(&self) -> Option<PathBuf> {
+        self.w.seed().parts.filter(|p| !p.files.is_empty()).map(|p| p.folder)
+    }
+
+    async fn whole(&self) {
+        self.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
+    }
+
+    /// The other place the download moves to, with the folder that is beside it there.
+    fn goes_to(&mut self) -> PathBuf {
+        let to = self.w.root().join("dl").join("Two");
+        self.folder = to.join(HIDDEN);
+        to
+    }
+}
+
+/// A download that is new gets the folder without a word from anybody, and only once there is something for it. It is
+/// gone with the last part in it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn it_comes_with_the_first_part_and_goes_with_the_last() {
+    let mut case = new_download().await;
+    let seed = case.w.seed();
+    let marked = Parts { folder: case.folder.clone(), files: BTreeMap::new() };
+    assert_eq!(seed.parts, Some(marked), "every file was chosen when it was added");
+    case.round().await;
+    assert!(!case.folder.exists(), "nobody asked for it yet");
+    case.put_beside().await;
+    assert_eq!(tree(&case.w.home()), ["a.bin", "c.bin"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        assert_eq!(fs::metadata(&case.folder).unwrap().file_attributes() & 2, 2, "hidden");
+    }
+    case.whole().await;
+    case.w.reopen().await;
+    case.whole().await;
+    assert_eq!(case.sh().parts_gone(), None);
+
+    case.w.engine().set_only_files(&case.w.hash, vec![0, 1, 2]).await.unwrap();
+    assert_eq!(case.w.have().await, HAVE);
+    assert!(!case.folder.exists() && case.b().exists());
+    case.w.close().await;
+}
+
+/// The update rearranges nothing that was in the list: no look, no move. When the person changes the option, it does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_in_the_list_waits_for_a_word() {
+    let mut case = new_download().await;
+    case.is_an_old_one().await;
+    case.w.reopen().await;
+    let before = tree(&case.w.root().join("dl"));
+    for _ in 0..2 {
+        case.round().await;
+    }
+    // Nor when its files are chosen and left out again.
+    case.choose(&[0]).await;
+    case.choose(&[0, 2]).await;
+    assert_eq!((tree(&case.w.root().join("dl")), case.w.seed().parts), (before.clone(), None));
+
+    case.w.engine().set_parts_in(PartsIn::Among).await.unwrap();
+    case.round().await;
+    assert_eq!(tree(&case.w.root().join("dl")), before);
+    case.w.engine().set_parts_in(PartsIn::Beside).await.unwrap();
+    case.round().await;
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    case.whole().await;
+    case.w.close().await;
+}
+
+/// A folder of the person's own stays theirs over the update. From there the parts go beside the download when the
+/// person says so, and back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn from_a_folder_of_ones_own_and_back() {
+    let mut case = new_download().await;
+    let own = case.w.root().join("dl").join("Parts");
+    case.is_an_old_one().await;
+    case.turn_on(&own).await;
+    case.w.reopen().await;
+    case.round().await;
+    let there = own.join(&case.w.hash).join("1.part");
+    assert!(there.exists() && !case.folder.exists());
+    case.w.engine().set_parts_in(PartsIn::Beside).await.unwrap();
+    case.round().await;
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    assert!(!there.exists() && own.is_dir(), "the person's folder is not removed");
+    case.whole().await;
+    case.turn_on(&own).await;
+    assert!(there.exists() && !case.folder.exists());
+    case.whole().await;
+    case.w.close().await;
+}
+
+/// The parts go along with the files in the move itself, whatever the option says now. The old folder is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_takes_the_parts_along() {
+    for among in [false, true] {
+        let mut case = new_download().await;
+        case.put_beside().await;
+        let old = case.folder.clone();
+        if among {
+            case.w.engine().set_parts_in(PartsIn::Among).await.unwrap();
+        }
+        let to = case.goes_to();
+        case.w.engine().move_storage(&case.w.hash, to.clone()).await.unwrap();
+        // At once, not with the next round.
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        assert_eq!(case.told(), Some(case.folder.clone()));
+        assert!(!old.exists());
+        assert_eq!(tree(&to.join("Pack")), ["a.bin", "c.bin"]);
+        case.whole().await;
+        case.w.close().await;
+    }
+}
+
+/// The power goes when the files are moved and the parts are written there, or when the list names them already: the
+/// old ones count until then, and after the next start and a round they are all in the new place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_power_cut_in_the_middle_of_a_move() {
+    for until in [At::Written, At::Listed] {
+        let mut case = new_download().await;
+        case.put_beside().await;
+        let (hash, root, old) = (case.w.hash.clone(), case.w.root().to_owned(), case.folder.clone());
+        LOOKS.lock().push((
+            hash.clone(),
+            Arc::new(move |at| {
+                if at == until {
+                    for part in ["state", "dl"] {
+                        copy_all(&root.join(part), &root.join("cut").join(part));
+                    }
+                }
+                false
+            }),
+        ));
+        let to = case.goes_to();
+        case.w.engine().move_storage(&hash, to).await.unwrap();
+        LOOKS.lock().retain(|(h, _)| *h != hash);
+        case.w.power_cut().await;
+        let of_old = old.join(&hash).join("1.part");
+        assert!(case.part().exists() && of_old.exists(), "{until:?}: both are there");
+        case.w.engine_again();
+        // What was copied by a copy of the disk has other stamps: such an old one stays, never the only one.
+        let named = case.told().unwrap().join(&hash).join("1.part");
+        assert_eq!(fs::read(named).unwrap(), case.ends(), "{until:?}");
+        case.w.open().await;
+        assert_eq!(case.w.have().await, HAVE, "{until:?}");
+        case.round().await;
+        assert_eq!(case.told(), Some(case.folder.clone()), "{until:?}");
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        case.whole().await;
+        case.w.close().await;
+    }
+}
+
+/// Where the download goes a file has the folder's name, or something is in the way of its parts, as on a full disk: it
+/// moves all the same, and its parts are read where they were.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parts_that_cannot_go_along_stay_and_count() {
+    for in_the_way in [HIDDEN.to_owned(), format!("{HIDDEN}/hash")] {
+        let mut case = new_download().await;
+        case.put_beside().await;
+        let old = case.folder.clone();
+        let to = case.goes_to();
+        let file = to.join(in_the_way.replace("hash", &case.w.hash));
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, b"mine").unwrap();
+        case.w.engine().move_storage(&case.w.hash, to).await.unwrap();
+        case.round().await;
+        assert_eq!(case.told(), Some(old.clone()));
+        case.whole().await;
+        assert_eq!(fs::read(&file).unwrap(), b"mine");
+        // Not again and again in this run, but after the next start.
+        assert!(case.sh().parts.refused.lock().contains_key(&case.w.hash));
+        fs::remove_file(&file).unwrap();
+        case.w.reopen().await;
+        case.round().await;
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        assert!(!old.exists());
+        case.whole().await;
+        case.w.close().await;
+    }
+}
+
+/// The name is taken by a file, or by a link to a folder of somebody's: nothing goes there or through it, and the
+/// download does without. The same when it happens to one that has its parts there already.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_that_is_taken_is_left_alone() {
+    for link in [false, true] {
+        let mut case = new_download().await;
+        let theirs = case.w.root().join("theirs");
+        fs::create_dir_all(&theirs).unwrap();
+        let take = |at: &Path| match link {
+            true => crate::disk::link_folder(at, &theirs),
+            false => fs::write(at, b"mine").unwrap(),
+        };
+        take(&case.folder);
+        case.sh().parts_due(&case.w.hash);
+        case.round().await;
+        assert_eq!(tree(&case.w.home()), ["a.bin", LEFT, "c.bin"]);
+        assert_eq!((case.told(), tree(&theirs)), (None, vec![]));
+        case.whole().await;
+        // It is free, and taken again when the parts are in it.
+        match link && cfg!(windows) {
+            true => fs::remove_dir(&case.folder).unwrap(),
+            false => fs::remove_file(&case.folder).unwrap(),
+        }
+        case.sh().parts.look_again();
+        case.put_beside().await;
+        case.w.reopen().await;
+        let away = case.w.root().join("away");
+        fs::rename(&case.folder, &away).unwrap();
+        take(&case.folder);
+        case.round().await;
+        assert_eq!((case.told(), tree(&theirs)), (None, vec![]), "{link}");
+        case.w.reopen().await;
+        // Its chosen files are whole whatever became of the parts.
+        for name in ["a.bin", "c.bin"] {
+            assert!(fs::read(case.w.home().join(name)).unwrap() == case.w.data(name));
+        }
+        assert!(case.w.settle().await.stats().finished && case.sh().seed_errors.lock().is_empty());
+        assert!(away.join(&case.w.hash).join("1.part").exists());
+        case.w.close().await;
+    }
+}
+
+/// A link in the place of the folder leads to the parts themselves, put on another drive say. They are read once and
+/// lie among the files from then on; what is behind the link stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parts_behind_a_link_come_back_among_the_files() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    let away = case.w.root().join("away");
+    fs::rename(&case.folder, &away).unwrap();
+    crate::disk::link_folder(&case.folder, &away);
+    case.round().await;
+    assert_eq!(case.told(), None);
+    let b = fs::read(case.b()).unwrap();
+    assert_eq!([&b[..HEAD], &b[40_000 - TAIL..]].concat(), case.ends());
+    assert!(away.join(&case.w.hash).join("1.part").exists());
+    case.w.have_in_time(&HAVE).await;
+    case.w.close().await;
+}
+
+/// Somebody deletes the folder. Nobody is told of a missing folder: the pieces it had a part of are wanted again, and
+/// the download stays complete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_somebody_deletes_is_made_again() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    case.round().await;
+    fs::remove_dir_all(&case.folder).unwrap();
+    case.round().await;
+    assert_eq!(case.w.have().await, [false, false, false, true]);
+    assert_eq!((case.sh().parts_gone(), case.told()), (None, Some(case.folder.clone())));
+    assert!(case.sh().no_place_for(&case.w.seed()).is_empty(), "they may come again");
+    assert!(case.w.settle().await.stats().finished);
+    case.w.close().await;
+}
+
+/// Two torrents saved in one folder have it together. What is not ours in it stays, and so does the folder then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_torrents_share_it() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    let other = case.folder.join("0".repeat(40));
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("3.part"), b"other").unwrap();
+    sweep(&case.folder, &case.w.hash, |_| false);
+    assert_eq!(tree(&case.folder), [format!("{}/", "0".repeat(40)), format!("{}/3.part", "0".repeat(40))]);
+    fs::write(case.folder.join("note.txt"), b"mine").unwrap();
+    sweep(&case.folder, &"0".repeat(40), |_| false);
+    assert_eq!(tree(&case.folder), ["note.txt"]);
+    fs::remove_file(case.folder.join("note.txt")).unwrap();
+    drop_parts_folder(&case.folder);
+    assert!(!case.folder.exists());
+    case.w.close().await;
+}
+
+/// While one torrent leaves with the last part, another one comes with its first.
+#[test]
+fn it_is_made_while_it_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = crate::disk::parts_beside(dir.path());
+    std::thread::scope(|s| {
+        let comes = s.spawn(|| {
+            for i in 0..300 {
+                let of = folder.join(format!("{i:040}"));
+                crate::disk::make_parts_dir(&of).unwrap();
+                fs::write(of.join("1.part"), b"x").unwrap();
+                fs::remove_dir_all(&of).unwrap();
+            }
+        });
+        while !comes.is_finished() {
+            drop_parts_folder(&folder);
+            std::thread::sleep(Duration::from_micros(500));
+        }
+    });
+}
+
+/// The person moved the whole folder by hand, the hidden one with it, and shows where the files are now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn found_elsewhere_with_the_parts_beside() {
+    for with_parts in [true, false] {
+        let mut case = new_download().await;
+        case.put_beside().await;
+        case.w.close().await;
+        let old = case.folder.clone();
+        let to = case.goes_to();
+        fs::create_dir_all(&to).unwrap();
+        fs::rename(case.w.home(), to.join("Pack")).unwrap();
+        if with_parts {
+            fs::rename(&old, &case.folder).unwrap();
+        }
+        case.w.open().await;
+        let found = case.w.engine().use_folder(&case.w.hash, to.join("Pack")).await.unwrap();
+        assert!(found.is_complete(), "{found:?}");
+        assert_eq!(case.told(), Some(if with_parts { &case.folder } else { &old }.clone()));
+        case.round().await;
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        assert!(!old.exists());
+        case.whole().await;
+        case.w.close().await;
+    }
+}
+
+/// Brought in with a copy of the settings, from here or from another system: the parts belong beside the download where
+/// it is now, and those that did not come along are downloaded again. Nobody is told of a folder that is missing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_of_the_settings_has_them_beside_too() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    let (seed, hash) = (case.w.seed(), case.w.hash.clone());
+    let torrent = fs::read(&seed.torrent_file).unwrap();
+    for was in [case.folder.clone(), "C:\\dl\\.bolttorrent-parts".into(), "/home/me/.bolttorrent-parts".into()] {
+        let there = tempfile::tempdir().unwrap();
+        let engine = offline(there.path());
+        let mut seed = seed.clone();
+        seed.folder = there.path().join("films").join("Pack");
+        seed.parts.as_mut().unwrap().folder = was;
+        let one = carry::Returning::new(seed, torrent.clone()).unwrap();
+        let done = engine.restore(vec![one]).await.unwrap();
+        assert_eq!(done.added, [hash.as_str()], "{done:?}");
+        let parts = engine.shared.seed(&hash).unwrap().parts.unwrap();
+        assert_eq!(parts.folder, there.path().join("films").join(HIDDEN));
+        assert!(parts.files.contains_key(&1));
+        assert!(engine.shared.no_place_for(&engine.shared.seed(&hash).unwrap()).is_empty());
+        engine.shutdown().await;
+    }
+    case.whole().await;
+    case.w.close().await;
+}
+
+/// Where it is: in the folder the torrent is saved in, never in its own, and never off its drive.
+#[test]
+fn beside_is_where_the_torrent_is_saved() {
+    use crate::adding::Root;
+    let base = std::path::absolute("saved").unwrap();
+    let at = |folder: &Path, root, drive: Option<&Path>| {
+        let seed = Seed { folder: folder.to_owned(), root, drive: drive.map(Into::into), ..Seed::default() };
+        (seed.parts_beside(true), seed.parts_beside(false))
+    };
+    let (own, hidden) = (base.join("Pack"), base.join(HIDDEN));
+    for root in [Root::Own, Root::Found] {
+        assert_eq!(at(&own, Some(root), None), (hidden.clone(), hidden.clone()));
+        assert_eq!(at(&own, Some(root), Some(&base)), (hidden.clone(), hidden.clone()));
+    }
+    assert_eq!(at(&base, Some(Root::None), None), (hidden.clone(), hidden.clone()));
+    // A record from before the root was kept: a torrent of many files had a folder of its own.
+    assert_eq!(at(&own, None, None), (hidden.clone(), own.join(HIDDEN)));
+    // Its folder is where a drive is mounted: beside it is another drive.
+    assert_eq!(at(&own, Some(Root::Found), Some(&own)).0, own.join(HIDDEN));
+    let drive = base.ancestors().last().unwrap();
+    assert_eq!(at(drive, Some(Root::Found), None).0, drive.join(HIDDEN));
+    for path in ["C:\\dl\\.bolttorrent-parts", "/dl/.bolttorrent-parts"] {
+        assert!(is_beside(Path::new(path)));
+    }
+    assert!(!is_beside(Path::new("/dl/.bolttorrent-parts/x")) && !is_beside(Path::new("/dl/Parts")));
+}
+
+/// What an older version reads in the settings, and what this one reads after it.
+#[test]
+fn the_choice_is_kept_for_older_versions_too() {
+    use crate::store::EngineSettings;
+    let own = PathBuf::from("/parts");
+    let mut settings = EngineSettings::default();
+    let text = serde_json::to_value(&settings).unwrap();
+    assert!(text.get("parts_place").is_none() && text.get("parts_folder").is_none(), "nobody said anything");
+    for (place, folder) in [
+        (PartsIn::Beside, None),
+        (PartsIn::Among, None),
+        (PartsIn::Folder(own.clone()), Some(serde_json::json!("/parts"))),
+    ] {
+        settings.set_parts_in(place.clone());
+        let mut text = serde_json::to_value(&settings).unwrap();
+        assert_eq!(text.get("parts_folder"), folder.as_ref(), "all an older version knows");
+        let back: EngineSettings = serde_json::from_value(text.clone()).unwrap();
+        assert_eq!((back.parts_in(), &back), (place.clone(), &settings));
+        // It writes the list without what it does not know.
+        text.as_object_mut().unwrap().remove("parts_place");
+        let back: EngineSettings = serde_json::from_value(text).unwrap();
+        assert_eq!(back.parts_in(), if folder.is_some() { place } else { PartsIn::Beside });
+        assert_eq!(back.parts_place, None);
+    }
+}

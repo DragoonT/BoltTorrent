@@ -645,7 +645,7 @@ impl Shared {
 
 /// Issue #116: the drive its folder is on, when the record does not say so yet. One that is away stays noted,
 /// whatever its folder is on meanwhile.
-fn drive_now(seed: &Seed) -> Option<Box<Path>> {
+pub(super) fn drive_now(seed: &Seed) -> Option<Box<Path>> {
     let noted = seed.drive.as_deref().filter(|d| seed.folder.starts_with(d));
     if noted.is_some_and(|d| !crate::disk::is_mounted(d)) {
         return None;

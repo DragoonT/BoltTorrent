@@ -162,6 +162,7 @@ fn intake_starts_again_only_for_what_its_session_is_built_with() {
     assert!(!changed(|s| s.max_active_downloads = 10));
     assert!(!changed(|s| s.air_encryption = EncryptionMode::Require));
     assert!(!changed(|s| s.incomplete_ext = true));
+    assert!(!changed(|s| s.parts_place = Some(crate::store::PartsPlace::Among)));
 }
 
 /// The torrents of `engine`, as a copy holds them.

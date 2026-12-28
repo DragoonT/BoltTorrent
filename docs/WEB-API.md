@@ -195,6 +195,9 @@ when it is missing.
 passwords in it and `folders`, a JSON object of folders in the file and the ones here. `preview=true` returns what would change
 and changes nothing.
 
+`use_unwanted_folder` is always false: BoltTorrent makes no `.unwanted`. The parts of files that are not chosen lie where
+**Settings → Downloads → Parts of unchosen files** says, which the Web API does not change.
+
 `app/preferences` and `app/setPreferences` have these besides qBittorrent's:
 
 | Key | Setting |

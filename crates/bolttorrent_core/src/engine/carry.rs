@@ -237,6 +237,9 @@ fn restarts_intake(before: &EngineSettings, after: &EngineSettings) -> bool {
             incomplete_suffix: none.incomplete_suffix,
             move_completed_files: none.move_completed_files,
             move_completed_to: none.move_completed_to,
+            // Taken by the next look at the parts (`PartsState::look_again`).
+            parts_folder: none.parts_folder,
+            parts_place: none.parts_place,
             // Taken by a session when it starts next, as after a change in the settings.
             behaviour: none.behaviour,
             // `net_extras_changed` says it of these.
@@ -309,7 +312,7 @@ impl Returning {
         }
         let known: BTreeSet<usize> = meta.files.iter().map(|f| f.index).collect();
         seed.high_files.retain(|i| known.contains(i));
-        seed.parts = seed.parts.take().filter(|p| p.folder.is_absolute());
+        seed.parts = seed.parts.take().filter(|p| p.folder.is_absolute() || crate::disk::is_beside(&p.folder));
         let rules = seed.name_rules();
         if let Some(parts) = &mut seed.parts {
             // The bytes it says a small file has are those of this torrent, or it says nothing.
@@ -563,6 +566,9 @@ impl Shared {
         for layout in self.layouts.lock().values() {
             layout.set_incomplete_ext(after.incomplete_ext);
         }
+        if before.parts_in() != after.parts_in() || before.parts_place != after.parts_place {
+            self.parts.look_again();
+        }
         if before.banned != after.banned {
             self.apply_filters_to_sessions();
         }
@@ -766,6 +772,11 @@ impl Shared {
         keys: &mut FolderKeys,
     ) -> anyhow::Result<Seed> {
         one.settle_deleted()?;
+        // The folder beside it is beside it here too, wherever that is.
+        let beside = one.seed.parts_beside(one.meta.multi_file);
+        if let Some(parts) = one.seed.parts.as_mut().filter(|p| crate::disk::is_beside(&p.folder)) {
+            parts.folder = beside;
+        }
         let hash = &one.seed.info_hash;
         self.ensure_not_deleting(&one.seed.folder, &one.meta)?;
         taken.take(&one.seed, one.names(keys))?;

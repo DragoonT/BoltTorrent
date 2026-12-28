@@ -1,4 +1,4 @@
-//! The folder for parts of files left out (issue #55, `EngineSettings::parts_folder`).
+//! The folder for parts of files left out (issue #55, `EngineSettings::parts_in`).
 //!
 //! A piece can begin in a chosen file and end in one left out. It is downloaded whole, and what of
 //! it belongs to the file left out needs a place. Without this folder that is the file itself, made
@@ -6,6 +6,14 @@
 //! that are needed are kept, in a small file under `<folder>/<info hash>/`: the ends of the file,
 //! as "Delete from disk" keeps them (`KeptEnds`, issue #34). The storage reads and writes them there
 //! (`disk::Place::apart`), so such a piece is checked and given to others like any.
+//!
+//! Beside each download, unless the person says otherwise (issue #180): `<where it is saved>/.bolttorrent-parts`, on
+//! the download's own drive and hidden, made with the first part and gone with the last. A download that was in the
+//! list before that stays as it was until the option is changed by hand (`EngineSettings::parts_place`), which
+//! `Seed::parts` tells: a new one names the folder beside it from the start, also with every file chosen. When its
+//! files move, the parts go along at the end of the move (`parts_go_along`); whatever way it got to another place,
+//! the look every few seconds sees that its parts are not beside it and brings them (`Shared::aim`). Where the
+//! folder cannot be made or its name is taken, the parts are among the files (`leave_beside`).
 //!
 //! `Seed::parts` says which files' parts are there, and in which folder. It is the record that
 //! counts: a download whose record names another folder than the settings do is brought in line
@@ -15,21 +23,24 @@
 //! were made of go: one of ours that holds nothing else (`is_leftover`). What is done is noted
 //! before it is begun (`record.rs`), and a start after a power cut finishes or undoes it.
 //!
-//! A folder that is not there takes nothing from the chosen files (issue #54): the shared pieces are
+//! A folder chosen by hand that is not there takes nothing from the chosen files (issue #54): the shared pieces are
 //! offered to nobody and asked of nobody, and the window says so once for all downloads
 //! (`Snapshot::parts_gone`). When it is back, or another folder is named that has the small files, the
 //! pieces are read again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::AtomicU32,
+};
 
 use librqbit::{KeptEnds, ReadOnlyCheck, TorrentLayout};
 
 use super::{moves::journal::Stamp, *};
 use crate::{
-    disk::{Endings, INCOMPLETE_EXT, part_path},
+    disk::{Endings, INCOMPLETE_EXT, can_hold_parts, drop_parts_folder, is_beside, is_name_taken, part_path},
     status::PartsGone,
-    store::Parts,
-    unwanted::{outside, the_one},
+    store::{Parts, PartsIn},
+    unwanted::{inside, outside, the_one},
 };
 use record::{Entry, Record};
 
@@ -38,6 +49,10 @@ mod record;
 
 /// How often it is looked whether the folders are there.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
+
+/// One round of so many looks at the folders beside the downloads too: with one for each place something was saved in
+/// they may be on many drives, some of them asleep or across the network.
+const LOOK_BESIDE: u32 = 12;
 
 /// A sparse file takes its room in steps, at both ends.
 const ROOM_STEPS: u64 = 256 * 1024;
@@ -52,14 +67,37 @@ pub(super) struct PartsState {
     /// A round is under way.
     busy: AtomicBool,
     last: Mutex<Option<Instant>>,
+    rounds: AtomicU32,
     /// Whether each folder was there when its downloads went into their session.
     here: Mutex<HashMap<PathBuf, bool>>,
     /// Downloads to put into their session anew, a folder being back or gone.
     again: Mutex<BTreeSet<String>>,
     gone: Mutex<Option<PartsGone>>,
+    /// Downloads whose parts could not be brought into this folder, or out of it: not tried again before the next
+    /// start, or another choice.
+    refused: Mutex<HashMap<String, PathBuf>>,
     /// Folders the small files of a torrent that left the list are still to go from. They go in a
     /// moment, on a thread of their own, and the torrent may be back by then.
     leaving: Arc<Mutex<HashMap<String, PathBuf>>>,
+}
+
+impl PartsState {
+    /// The option was changed: the next round looks through the list, and it comes at once.
+    pub(super) fn look_again(&self) {
+        self.refused.lock().clear();
+        self.looked.store(false, Ordering::Release);
+        *self.last.lock() = None;
+    }
+}
+
+/// Where the parts of a download belong.
+struct Aim {
+    folder: PathBuf,
+    /// Only the parts that are kept apart already go there.
+    follow_only: bool,
+    /// What lies in qBittorrent's `.unwanted` stays there: nobody asked for another place, and qBittorrent may look
+    /// for it.
+    leave_aside: bool,
 }
 
 /// A file left out whose parts go into the folder.
@@ -213,9 +251,10 @@ fn plan(
     meta: &Metainfo,
     layout: &TorrentLayout,
     have: &[u8],
-    target: &Path,
+    aim: &Aim,
     stop: &dyn Fn() -> bool,
 ) -> anyhow::Result<Option<Vec<Item>>> {
+    let target = aim.folder.as_path();
     let chosen = |index: usize| seed.only_files.as_ref().is_none_or(|c| c.contains(&index));
     let endings = with_incomplete(seed);
     let (mut items, mut is_needed) = (Vec::new(), false);
@@ -251,7 +290,7 @@ fn plan(
             items.push(item);
             continue;
         }
-        if item.ends.stored() == 0 {
+        if item.ends.stored() == 0 || aim.follow_only || aim.leave_aside && item.own.is_some() {
             continue;
         }
         let root = seed.file_folder(f.index).to_owned();
@@ -296,7 +335,8 @@ struct Work {
 /// will be read from now on. An error: nothing has changed. Blocks.
 fn write_parts(work: &Work, target: &Path, data: &Path) -> anyhow::Result<Record> {
     let Work { seed, bytes, meta, layout, have, items } = work;
-    ensure!(target.is_dir(), "The folder {} is not there", target.display());
+    // The one beside the download is made with the first small file.
+    ensure!(is_beside(target) || target.is_dir(), "The folder {} is not there", target.display());
     let record = Record {
         hash: seed.info_hash.clone(),
         target: target.to_owned(),
@@ -319,6 +359,10 @@ fn write_parts(work: &Work, target: &Path, data: &Path) -> anyhow::Result<Record
             let to = part_path(target, &seed.info_hash, item.index);
             if from.is_part {
                 record::copy(&from.path, &to)?;
+                if is_beside(target) {
+                    // A piece that was damaged before is no reason to leave them behind on another drive.
+                    continue;
+                }
             } else {
                 drop_files::write_side(&from.path, &to, &item.ends, item.length)?;
             }
@@ -384,12 +428,23 @@ pub(super) fn kept_apart(seed: &Seed) -> impl Iterator<Item = (usize, KeptEnds)>
     seed.parts.iter().flat_map(|p| p.files.iter()).map(|(index, ends)| (*index, *ends))
 }
 
+/// The folder of the parts of `seed` when its files were found in `folder`: they are not where the list has them, and
+/// they are beside the files there. The person moved it all together.
+pub(super) fn came_along(seed: &Seed, folder: &Path, multi_file: bool) -> Option<PathBuf> {
+    use crate::adding::Root;
+    let was = seed.parts.as_ref().filter(|p| !p.files.is_empty() && is_beside(&p.folder))?;
+    let root = Some(if multi_file { Root::Found } else { Root::None });
+    let there = Seed { folder: folder.to_owned(), root, ..seed.clone() }.parts_beside(multi_file);
+    let has = |parts: &Path| !is_name_taken(parts) && parts.join(&seed.info_hash).is_dir();
+    (!has(&was.folder) && has(&there)).then_some(there)
+}
+
 /// Removes the small files of a torrent but those to `keep`, and its folder when nothing is left in
-/// it. Only what is named as such a file is touched.
+/// it, with the one beside the downloads when it was the last there. Only what is named as such a file is touched.
 pub(super) fn sweep(folder: &Path, hash: &str, keep: impl Fn(usize) -> bool) {
     let dir = folder.join(hash);
     // Never through a link: the folder is made by this program, or it is not ours.
-    if hash.len() != 40 || !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+    if hash.len() != 40 || is_name_taken(folder) || !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
         return;
     }
     for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -407,28 +462,32 @@ pub(super) fn sweep(folder: &Path, hash: &str, keep: impl Fn(usize) -> bool) {
         }
     }
     let _ = std::fs::remove_dir(&dir);
+    drop_parts_folder(folder);
 }
 
 impl Engine {
-    /// The folder for parts of files left out (issue #55), or None: they are made among the
-    /// torrent's files again. It is made when it is not there. Downloads whose parts are elsewhere
-    /// are brought in line one after the other; turned off, they stay where they are.
-    pub fn set_parts_folder(
+    /// Where the parts of files left out go (issues #55, #180), chosen by the person. A folder for all of them is
+    /// made when it is not there. Downloads whose parts are elsewhere are brought in line one after the other; with
+    /// `Among` they stay where they are.
+    pub fn set_parts_in(
         &self,
-        folder: Option<PathBuf>,
+        place: PartsIn,
     ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let folder = folder.filter(|p| !p.as_os_str().is_empty());
-        let checked = match &folder {
-            Some(folder) => std::path::absolute(folder)
+        let checked = match place {
+            PartsIn::Folder(folder) if folder.as_os_str().is_empty() => Err(anyhow!("Choose a folder")),
+            PartsIn::Folder(folder) => std::path::absolute(&folder)
                 .with_context(|| format!("{} is not a valid folder path", folder.display()))
-                .map(Some),
-            None => Ok(None),
+                .map(PartsIn::Folder),
+            place => Ok(place),
         };
         let sh = self.shared.clone();
-        let update = checked.map(|folder| {
-            let made = folder.clone();
+        let update = checked.map(|place| {
+            let made = match &place {
+                PartsIn::Folder(folder) => Some(folder.clone()),
+                _ => None,
+            };
             let update = self.update_settings(move |s| {
-                s.parts_folder = folder;
+                s.set_parts_in(place);
                 Ok(())
             });
             (made, update)
@@ -443,41 +502,93 @@ impl Engine {
                 .await??;
             }
             update.await?;
-            sh.parts.looked.store(false, Ordering::Release);
-            *sh.parts.last.lock() = None;
+            sh.parts.look_again();
             Ok(())
         }
     }
 }
 
 impl Shared {
-    /// A new download with files left out: their parts go into the folder, when one is named and
-    /// there. A file that is on the disk already stays what it is; the look that follows sorts it
-    /// out once its pieces are known. `add_request` calls it before the download is in the list.
-    pub(super) fn give_parts_a_place(&self, seed: &mut Seed, meta: &Metainfo, bytes: &Bytes) {
-        let Some(folder) = self.store.lock().settings.parts_folder.clone() else {
-            return;
-        };
-        let Some(chosen) = seed.only_files.clone() else { return };
-        if seed.kind != Kind::Intake || !folder.is_dir() {
+    /// A new download: the parts of its files left out go into the folder for them, when there is one. A file that
+    /// is on the disk already stays what it is; the look that follows sorts it out once its pieces are known.
+    /// `add_request` calls it before the download is in the list. `is_brought`: another client had it, whose files
+    /// stay as they are until the person chooses a place for parts.
+    pub(super) fn give_parts_a_place(&self, seed: &mut Seed, meta: &Metainfo, bytes: &Bytes, is_brought: bool) {
+        if seed.kind != Kind::Intake {
             return;
         }
-        let Ok(layout) = TorrentLayout::of(bytes.clone(), seed.name_rules()) else { return };
-        self.parts_come(&seed.info_hash, &folder);
+        let (place, is_said) = self.parts_choice();
+        let folder = match place {
+            PartsIn::Folder(folder) if folder.is_dir() && seed.only_files.is_some() => folder,
+            PartsIn::Beside if is_said || !is_brought => {
+                if let Some(drive) = attach::drive_now(seed) {
+                    seed.drive = Some(drive);
+                }
+                seed.parts_beside(meta.multi_file)
+            }
+            _ => return,
+        };
         let mut files = BTreeMap::new();
-        for f in meta.files.iter().filter(|f| f.length > 0 && !chosen.contains(&f.index)) {
-            let ends = layout.kept_ends(f.index);
-            let own = seed.folder.join(f.path.iter().collect::<PathBuf>());
-            let is_there = crate::disk::names_of(&own, &meta.endings)
-                .iter()
-                .any(|p| std::fs::symlink_metadata(p).is_ok());
-            if is_there {
-                self.parts_due(&seed.info_hash);
-            } else if ends.stored() > 0 {
-                files.insert(f.index, ends);
+        if let Some(chosen) = &seed.only_files
+            && let Ok(layout) = TorrentLayout::of(bytes.clone(), seed.name_rules())
+        {
+            for f in meta.files.iter().filter(|f| f.length > 0 && !chosen.contains(&f.index)) {
+                let ends = layout.kept_ends(f.index);
+                let own = seed.folder.join(f.path.iter().collect::<PathBuf>());
+                // Also where qBittorrent keeps what it was not to download (issue #54): it is read there.
+                let aside = seed.folder.join(inside(&f.path).iter().collect::<PathBuf>());
+                let is_there = [own, aside]
+                    .iter()
+                    .flat_map(|p| crate::disk::names_of(p, &meta.endings))
+                    .any(|p| std::fs::symlink_metadata(p).is_ok());
+                if is_there {
+                    self.parts_due(&seed.info_hash);
+                } else if ends.stored() > 0 {
+                    files.insert(f.index, ends);
+                }
             }
         }
+        if is_beside(&folder)
+            && !files.is_empty()
+            && let Err(e) = can_hold_parts(&folder)
+        {
+            tracing::warn!("\"{}\": the parts of its files left out are made among its files: {e:#}", seed.shown_name());
+            self.parts.due.lock().remove(&seed.info_hash);
+            return;
+        }
+        self.parts_come(&seed.info_hash, &folder);
         seed.parts = Some(Parts { folder, files });
+    }
+
+    /// Where the parts go, and whether the person ever said so.
+    fn parts_choice(&self) -> (PartsIn, bool) {
+        let store = self.store.lock();
+        let is_said = store.settings.parts_folder.is_some() || store.settings.parts_place.is_some();
+        (store.settings.parts_in(), is_said)
+    }
+
+    /// The folder for its parts beside `seed`, where it is now.
+    fn beside(&self, seed: &Seed) -> PathBuf {
+        // Only an old record has to ask its .torrent.
+        let multi_file = seed.root.is_some() || self.metainfo(&seed.info_hash).is_ok_and(|m| m.multi_file);
+        seed.parts_beside(multi_file)
+    }
+
+    /// Where the parts of `seed` belong. None: they are to stay as they are.
+    fn aim(&self, seed: &Seed, (place, is_said): &(PartsIn, bool)) -> Option<Aim> {
+        let parts = seed.parts.as_ref().filter(|p| is_beside(&p.folder));
+        let (folder, follow_only) = match place {
+            PartsIn::Folder(folder) => (folder.clone(), false),
+            // One from before this was the rule has no such record.
+            PartsIn::Beside if *is_said || parts.is_some() => (self.beside(seed), false),
+            // What is beside it stays that wherever it goes.
+            PartsIn::Among if parts.is_some_and(|p| !p.files.is_empty()) => (self.beside(seed), true),
+            _ => return None,
+        };
+        if follow_only && parts.is_some_and(|p| p.folder == folder) {
+            return None;
+        }
+        Some(Aim { folder, follow_only, leave_aside: !is_said })
     }
 
     /// The download is looked at when its turn comes (`look_after_parts`).
@@ -491,9 +602,15 @@ impl Shared {
         let Some(parts) = seed.parts.as_ref().filter(|p| !p.files.is_empty()) else {
             return Vec::new();
         };
-        let is_here = parts.folder.is_dir();
+        let is_here = parts.folder.is_dir() && !is_name_taken(&parts.folder);
         self.parts.here.lock().entry(parts.folder.clone()).or_insert(is_here);
-        if is_here { Vec::new() } else { parts.files.keys().copied().collect() }
+        // Beside the download it is made with the first part: it is only missing when something else has its name,
+        // or when the download is elsewhere by now.
+        let is_to_come = || {
+            let base = parts.folder.parent().filter(|_| is_beside(&parts.folder) && !is_name_taken(&parts.folder));
+            base.is_some_and(|base| seed.folder.starts_with(base))
+        };
+        if is_here || is_to_come() { Vec::new() } else { parts.files.keys().copied().collect() }
     }
 
     pub(super) fn parts_gone(&self) -> Option<PartsGone> {
@@ -515,36 +632,50 @@ impl Shared {
     }
 
     async fn parts_round(self: &Arc<Self>) {
-        let (target, used) = {
+        let choice = self.parts_choice();
+        let used = {
             let store = self.store.lock();
-            let target = store.settings.parts_folder.clone();
-            if let Some(target) = &target
-                && !self.parts.looked.swap(true, Ordering::AcqRel)
-            {
-                let is_due = |s: &&Seed| {
-                    s.kind == Kind::Intake
-                        && s.only_files.is_some()
-                        && s.parts.as_ref().is_none_or(|p| p.folder != *target)
-                };
-                let due = store.seeds.iter().filter(is_due).map(|s| s.info_hash.clone());
-                self.parts.due.lock().extend(due);
+            let is_away = |s: &Seed| {
+                let aim = self.aim(s, &choice).map(|aim| aim.folder);
+                aim.is_some_and(|aim| s.parts.as_ref().is_none_or(|p| p.folder != aim))
+            };
+            let mut due = self.parts.due.lock();
+            if choice.1 && choice.0 != PartsIn::Among && !self.parts.looked.swap(true, Ordering::AcqRel) {
+                let is_due = |s: &&Seed| s.kind == Kind::Intake && s.only_files.is_some() && is_away(s);
+                due.extend(store.seeds.iter().filter(is_due).map(|s| s.info_hash.clone()));
             }
+            let refused = self.parts.refused.lock();
             let mut used: HashMap<PathBuf, Vec<String>> = HashMap::new();
             for s in &store.seeds {
                 if let Some(parts) = s.parts.as_ref().filter(|p| !p.files.is_empty()) {
                     used.entry(parts.folder.clone()).or_default().push(s.info_hash.clone());
+                    // The download went elsewhere, in whatever way.
+                    if is_beside(&parts.folder) && is_away(s) && !refused.contains_key(&s.info_hash) {
+                        due.insert(s.info_hash.clone());
+                    }
                 }
             }
-            (target, used)
+            used
         };
-        if let Some(target) = target.clone().filter(|t| !used.contains_key(t)) {
+        let own = match &choice.0 {
+            PartsIn::Folder(folder) => Some(folder.clone()),
+            _ => None,
+        };
+        if let Some(target) = own.clone().filter(|t| !used.contains_key(t)) {
             // Nobody misses anything in it: named in a copy of the settings, or never used.
             let made = tokio::task::spawn_blocking(move || std::fs::create_dir_all(target)).await;
             if let Ok(Err(e)) = made {
                 tracing::debug!("The folder for parts of files left out: {e}");
             }
         }
-        self.watch_folders(&used).await;
+        let looks_beside = cfg!(test) || self.parts.rounds.fetch_add(1, Ordering::Relaxed).is_multiple_of(LOOK_BESIDE);
+        self.watch_folders(&used, looks_beside).await;
+        for hash in self.cannot_be_beside(&used, looks_beside).await {
+            if self.shutdown.is_cancelled() {
+                return;
+            }
+            self.leave_beside(&hash).await;
+        }
         let again: Vec<String> = self.parts.again.lock().iter().cloned().collect();
         for hash in again {
             if self.shutdown.is_cancelled() {
@@ -554,41 +685,46 @@ impl Shared {
                 self.parts.again.lock().remove(&hash);
             }
         }
-        let Some(target) = target else {
-            // Turned off: what is there stays there.
-            self.parts.due.lock().clear();
-            return;
-        };
         let due: Vec<String> = self.parts.due.lock().iter().cloned().collect();
-        if !due.is_empty() {
-            self.name_folder_as(&target).await;
+        if let Some(own) = own.filter(|_| !due.is_empty()) {
+            self.name_folder_as(&own, None).await;
         }
         for hash in due {
             if self.shutdown.is_cancelled() {
                 return;
             }
-            match self.settle_parts(&hash, &target).await {
-                Ok(Settled::Later) => continue,
-                Ok(Settled::Done) => {}
-                Err(e) => {
-                    let name = self.seed(&hash).map(|s| s.shown_name().to_owned());
-                    tracing::warn!(
-                        "\"{}\": the parts of its files left out stay where they are: {e:#}",
-                        name.unwrap_or(hash.clone())
-                    );
+            // None: what is there stays there.
+            if let Some(aim) = self.seed(&hash).ok().and_then(|s| self.aim(&s, &choice)) {
+                if is_beside(&aim.folder) {
+                    self.name_folder_as(&aim.folder, Some(&hash)).await;
+                }
+                match self.settle_parts(&hash, aim).await {
+                    Ok(Settled::Later) => continue,
+                    Ok(Settled::Done) => {}
+                    Err((folder, e)) => self.parts_stay(&hash, folder, &e),
                 }
             }
             self.parts.due.lock().remove(&hash);
         }
     }
 
+    fn parts_stay(&self, hash: &str, folder: PathBuf, why: &anyhow::Error) {
+        let name = self.seed(hash).map(|s| s.shown_name().to_owned());
+        tracing::warn!(
+            "\"{}\": the parts of its files left out stay where they are: {why:#}",
+            name.unwrap_or(hash.to_owned())
+        );
+        self.parts.refused.lock().insert(hash.to_owned(), folder);
+    }
+
     /// The folder of the settings may be the one downloads have their parts in already, named in
     /// another way (`disk::same_folder`): nothing is to be moved then, and from now on the list names
-    /// it as the settings do.
-    async fn name_folder_as(&self, target: &Path) {
+    /// it as the settings do. `only`: for this download alone, whose folder is the one beside it.
+    async fn name_folder_as(&self, target: &Path, only: Option<&str>) {
+        let is_asked = |s: &&Seed| only.is_none_or(|hash| s.info_hash == hash);
         let others: BTreeSet<PathBuf> = {
             let store = self.store.lock();
-            let folders = store.seeds.iter().filter_map(|s| Some(&s.parts.as_ref()?.folder));
+            let folders = store.seeds.iter().filter(is_asked).filter_map(|s| Some(&s.parts.as_ref()?.folder));
             folders.filter(|f| *f != target).cloned().collect()
         };
         if others.is_empty() {
@@ -609,7 +745,7 @@ impl Shared {
             return;
         }
         let _guard = self.op_lock.lock().await;
-        for seed in &mut self.store.lock().seeds {
+        for seed in self.store.lock().seeds.iter_mut().filter(|s| is_asked(&&**s)) {
             if let Some(parts) = seed.parts.as_mut().filter(|p| same.contains(&p.folder)) {
                 parts.folder = target.to_owned();
             }
@@ -620,15 +756,24 @@ impl Shared {
 
     /// Whether the folders in use are there, what changed for their downloads, and what the window
     /// says of one that is not.
-    async fn watch_folders(&self, used: &HashMap<PathBuf, Vec<String>>) {
-        let folders: Vec<PathBuf> = used.keys().cloned().collect();
+    async fn watch_folders(&self, used: &HashMap<PathBuf, Vec<String>>, looks_beside: bool) {
+        let folders: Vec<PathBuf> = used.keys().filter(|f| looks_beside || !is_beside(f)).cloned().collect();
         let look = move || folders.into_iter().map(|f| (f.is_dir(), f)).collect::<Vec<_>>();
         let Ok(now) = tokio::task::spawn_blocking(look).await else { return };
         let mut gone: Option<(PathBuf, usize)> = None;
+        let mut emptied: Vec<String> = Vec::new();
         {
             let mut here = self.parts.here.lock();
             here.retain(|folder, _| used.contains_key(folder));
             for (is_here, folder) in now {
+                if is_beside(&folder) {
+                    // It comes with the first part and goes with the last one: nobody is told. But when somebody
+                    // deleted it, the pieces it had a part of are to be downloaded again.
+                    if here.insert(folder.clone(), is_here) == Some(true) && !is_here {
+                        emptied.extend(used[&folder].iter().cloned());
+                    }
+                    continue;
+                }
                 if here.insert(folder.clone(), is_here).is_some_and(|was| was != is_here) {
                     self.parts.again.lock().extend(used[&folder].iter().cloned());
                 }
@@ -637,6 +782,11 @@ impl Shared {
                 if !is_here && gone.as_ref().is_none_or(|(_, most)| count > *most) {
                     gone = Some((folder, count));
                 }
+            }
+        }
+        for hash in emptied {
+            if self.has_shared_pieces(&hash).await {
+                self.parts.again.lock().insert(hash);
             }
         }
         let known = self.parts_gone();
@@ -656,6 +806,111 @@ impl Shared {
             folder.display()
         );
         *self.parts.gone.lock() = Some(PartsGone { folder, torrents, pieces });
+    }
+
+    /// It has a piece with a part in the folder for them, as far as its session knows.
+    async fn has_shared_pieces(&self, hash: &str) -> bool {
+        let handle = torrent_handle(self.session(Kind::Intake).as_ref(), hash);
+        let (Some(handle), Ok(seed)) = (handle, self.seed(hash)) else { return false };
+        let Ok((have, _)) = handle.have_pieces() else { return false };
+        let look = move || {
+            let layout = TorrentLayout::of(read_seed_metainfo(&seed).ok()?.0, seed.name_rules()).ok()?;
+            let mut pieces = kept_apart(&seed).flat_map(|(index, _)| shared_pieces(&layout, index));
+            Some(pieces.any(|p| has(&have, p)))
+        };
+        tokio::task::spawn_blocking(look).await.ok().flatten().unwrap_or(false)
+    }
+
+    /// The downloads whose parts cannot be in the folder beside them: something else has its name, or a download
+    /// stopped and the folder cannot be written. A full disk is not that.
+    async fn cannot_be_beside(&self, used: &HashMap<PathBuf, Vec<String>>, looks: bool) -> Vec<String> {
+        let session = self.session(Kind::Intake);
+        let stopped = |hash: &String| {
+            let handle = torrent_handle(session.as_ref(), hash);
+            handle.is_some_and(|h| matches!(h.stats().state, TorrentStatsState::Error))
+        };
+        let beside: Vec<(PathBuf, Vec<String>, bool)> = used
+            .iter()
+            .filter(|(folder, _)| is_beside(folder))
+            .map(|(folder, hashes)| (folder.clone(), hashes.clone(), hashes.iter().any(stopped)))
+            .filter(|(_, _, any_stopped)| looks || *any_stopped)
+            .collect();
+        if beside.is_empty() {
+            return Vec::new();
+        }
+        let look = move || {
+            let cannot = |(folder, _, any_stopped): &(PathBuf, Vec<String>, bool)| {
+                is_name_taken(folder) || *any_stopped && can_hold_parts(folder).is_err()
+            };
+            beside.into_iter().filter(cannot).flat_map(|(_, hashes, _)| hashes).collect::<Vec<_>>()
+        };
+        let mut hashes = tokio::task::spawn_blocking(look).await.unwrap_or_default();
+        hashes.retain(|hash| !self.parts.refused.lock().contains_key(hash));
+        hashes
+    }
+
+    /// The parts of its files left out are among its files from now on, as without a folder for them. What the
+    /// folder has of them goes along when it can be read.
+    async fn leave_beside(&self, hash: &str) {
+        let _guard = self.op_lock.lock().await;
+        let Ok(seed) = self.seed(hash) else { return };
+        let Some(parts) = seed.parts.clone().filter(|p| !p.files.is_empty()) else { return };
+        if self.ensure_not_moving(hash).is_err()
+            || self.ensure_drop_over(hash).is_err()
+            || self.ensure_no_leftover(hash).is_err()
+            || self.held_moves.lock().contains_key(hash)
+        {
+            return;
+        }
+        match self.out_of_parts(hash, &parts.files.keys().copied().collect()).await {
+            Ok(()) => {
+                tracing::warn!(
+                    "\"{}\": {} cannot be used, so the parts of its files left out are among its files",
+                    seed.shown_name(),
+                    parts.folder.display()
+                );
+                self.seed_errors.lock().remove(hash);
+                self.back_to_session(hash).await;
+            }
+            Err(e) => self.parts_stay(hash, parts.folder, &e),
+        }
+    }
+
+    /// Its files are in another folder now: the parts that were beside them go there too. The download is out of its
+    /// session and marked as moving. What fails here is tried once more by the next round; until the list names
+    /// the new small files the old ones are the ones that count, a power cut included.
+    pub(super) async fn parts_go_along(&self, hash: &str) {
+        let Ok(seed) = self.seed(hash) else { return };
+        let Some(was) = seed.parts.as_ref().filter(|p| !p.files.is_empty() && is_beside(&p.folder)) else { return };
+        let aim = self.aim(&seed, &self.parts_choice()).filter(|a| is_beside(&a.folder) && a.folder != was.folder);
+        let Some(aim) = aim.map(|aim| Aim { follow_only: true, ..aim }) else { return };
+        self.name_folder_as(&aim.folder, Some(hash)).await;
+        let Ok(seed) = self.seed(hash) else { return };
+        if seed.parts.as_ref().is_some_and(|p| p.folder == aim.folder) {
+            return;
+        }
+        self.parts_come(hash, &aim.folder);
+        let (data, target, name) = (self.data_dir.clone(), aim.folder.clone(), seed.shown_name().to_owned());
+        let copied = tokio::task::spawn_blocking(move || {
+            let (bytes, meta) = read_seed_metainfo(&seed)?;
+            let layout = TorrentLayout::of(bytes.clone(), seed.name_rules())?;
+            let Some(items) = plan(&seed, &meta, &layout, &[], &aim, &|| false)? else { return Ok(None) };
+            can_hold_parts(&aim.folder)?;
+            let work = Work { seed, bytes, meta, layout, have: Vec::new(), items };
+            let record = write_parts(&work, &aim.folder, &data)?;
+            anyhow::Ok(Some((record, work.items)))
+        });
+        let done = match copied.await.map_err(|e| anyhow!("Internal error: {e}")).and_then(|r| r) {
+            Ok(None) => Ok(()),
+            Ok(Some((record, items))) => {
+                let _guard = self.op_lock.lock().await;
+                self.commit_parts(&record, &target, &items).await
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = done {
+            tracing::warn!("\"{name}\": the parts of its files left out are not beside it yet: {e:#}");
+        }
     }
 
     /// The download leaves its session and comes back, so that its storage finds the parts, or does
@@ -681,7 +936,8 @@ impl Shared {
     /// Whether the download can be brought in line now, and with what of it. Call with `op_lock` held.
     fn may_settle(&self, hash: &str) -> Result<(Seed, Arc<Session>, Arc<ManagedTorrent>), Settled> {
         let Ok(seed) = self.seed(hash) else { return Err(Settled::Done) };
-        if seed.kind != Kind::Intake || seed.only_files.is_none() {
+        // One without files is in no session (issue #104). Choosing some asks for a look again.
+        if seed.kind != Kind::Intake || seed.only_files.is_none() || seed.has_no_files() {
             return Err(Settled::Done);
         }
         if self.ensure_not_moving(hash).is_err()
@@ -702,10 +958,18 @@ impl Shared {
         if is_known { Ok((seed, session, handle)) } else { Err(Settled::Later) }
     }
 
-    /// Brings one download in line with the settings: the parts of its files left out go into
-    /// `target`. What there is to do is found out while it runs and every command with it; then it is
+    /// `settle_parts_in`, with the folder an error is about.
+    async fn settle_parts(self: &Arc<Self>, hash: &str, aim: Aim) -> Result<Settled, (PathBuf, anyhow::Error)> {
+        let folder = aim.folder.clone();
+        self.settle_parts_in(hash, aim).await.map_err(|e| (folder, e))
+    }
+
+    /// Brings one download in line with the settings: the parts of its files left out go where they
+    /// belong. What there is to do is found out while it runs and every command with it; then it is
     /// compared with what is there once nobody else writes to it.
-    async fn settle_parts(self: &Arc<Self>, hash: &str, target: &Path) -> anyhow::Result<Settled> {
+    async fn settle_parts_in(self: &Arc<Self>, hash: &str, aim: Aim) -> anyhow::Result<Settled> {
+        let to = aim.folder.clone();
+        let target = to.as_path();
         let (seed, have) = {
             let _guard = self.op_lock.lock().await;
             match self.may_settle(hash) {
@@ -713,19 +977,23 @@ impl Shared {
                 Err(settled) => return Ok(settled),
             }
         };
-        let (sh, look, to) = (self.clone(), seed.clone(), target.to_owned());
+        let (sh, look) = (self.clone(), seed.clone());
         let looked = tokio::task::spawn_blocking(move || {
-            if !to.is_dir() {
+            if !is_beside(&aim.folder) && !aim.folder.is_dir() {
                 return Ok(None);
             }
             let (bytes, meta) = read_seed_metainfo(&look)?;
             let layout = TorrentLayout::of(bytes.clone(), look.name_rules())?;
             let print = sh.whose_files();
-            let items = plan(&look, &meta, &layout, &have, &to, &|| sh.shutdown.is_cancelled())?;
+            let items = plan(&look, &meta, &layout, &have, &aim, &|| sh.shutdown.is_cancelled())?;
             let items = items.map(|items| sh.apart_from_others(&look, &meta, items));
             #[cfg(test)]
             tests::reached(&look.info_hash, tests::At::Looked);
-            anyhow::Ok(Some((bytes, meta, layout, print, items.filter(|items| !items.is_empty()))))
+            let items = items.filter(|items| !items.is_empty());
+            if items.is_some() && is_beside(&aim.folder) {
+                can_hold_parts(&aim.folder)?;
+            }
+            anyhow::Ok(Some((bytes, meta, layout, print, items)))
         });
         let looked = looked.await.context("Could not look at the files of the torrent")??;
         let Some((bytes, meta, layout, print, items)) = looked else {
@@ -915,6 +1183,7 @@ impl Shared {
         }
         self.parts.due.lock().remove(&seed.info_hash);
         self.parts.again.lock().remove(&seed.info_hash);
+        self.parts.refused.lock().remove(&seed.info_hash);
     }
 
     /// The torrent has its small files in `folder` from now on: what was to go from there when it left

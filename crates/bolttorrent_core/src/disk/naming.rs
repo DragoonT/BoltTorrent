@@ -308,26 +308,98 @@ pub(crate) fn apply_deleted(meta: &mut Metainfo, deleted: &BTreeMap<usize, KeptE
     }
 }
 
+/// The folder for parts of files left out beside the downloads saved in `base` (issue #180).
+pub(crate) fn parts_beside(base: &Path) -> PathBuf {
+    base.join(PARTS_FOLDER)
+}
+
+/// It is one of those, by its name: a record says it after a move, an import or an older version too. Also when it
+/// is a path of another system.
+pub(crate) fn is_beside(folder: &Path) -> bool {
+    let text = folder.to_string_lossy();
+    text.rsplit(['/', '\\']).next() == Some(PARTS_FOLDER)
+}
+
+/// Something else has the name of the folder beside the downloads: a file, or a link, which is never followed.
+pub(crate) fn is_name_taken(folder: &Path) -> bool {
+    is_beside(folder) && std::fs::symlink_metadata(folder).is_ok_and(|m| !m.is_dir())
+}
+
+/// Makes the folder of a torrent in the folder for parts. The one beside the downloads is hidden, and another torrent
+/// that leaves may remove it, empty, at this very moment.
+pub(crate) fn make_parts_dir(dir: &Path) -> std::io::Result<()> {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    let folder = dir.parent().filter(|f| is_beside(f));
+    if folder.is_some_and(is_name_taken) {
+        return Err(std::io::Error::other(format!("{} is not a folder", dir.parent().unwrap_or(dir).display())));
+    }
+    let mut tries = 0;
+    loop {
+        match std::fs::create_dir_all(dir) {
+            // Windows denies what is asked of a folder on its way out. A folder nobody may write to says the same.
+            Err(e)
+                if folder.is_some()
+                    && (e.kind() == NotFound && tries < 200 || e.kind() == PermissionDenied && tries < 20) =>
+            {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => return Err(e),
+            Ok(()) => break,
+        }
+    }
+    if let Some(folder) = folder {
+        hide(folder);
+    }
+    Ok(())
+}
+
+/// The folder beside the downloads goes when nothing is left in it. Any other one is the person's own.
+pub(crate) fn drop_parts_folder(folder: &Path) {
+    if is_beside(folder) && !is_name_taken(folder) {
+        let _ = std::fs::remove_dir(folder);
+    }
+}
+
+/// Whether parts can be written into the folder beside the downloads. It is there afterwards only if it was before.
+/// Where they are saved is made by the download itself: nothing is asked of a folder that is not there yet.
+pub(crate) fn can_hold_parts(folder: &Path) -> anyhow::Result<()> {
+    ensure!(!is_name_taken(folder), "{} is not a folder", folder.display());
+    if !folder.parent().is_some_and(Path::is_dir) {
+        return Ok(());
+    }
+    let tried = (|| {
+        std::fs::create_dir_all(folder)?;
+        hide(folder);
+        tempfile::Builder::new().prefix(".bolttorrent-").tempfile_in(folder)?.close()
+    })();
+    drop_parts_folder(folder);
+    tried.with_context(|| format!("Could not write to {}", folder.display()))
+}
+
 /// Hides the folder with what is kept of deleted files, as the dot in its name does on a Mac.
 pub(crate) fn hide_kept_folder(folder: &Path) {
+    hide(&folder.join(KEPT_FOLDER));
+}
+
+fn hide(dir: &Path) {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt as _;
         use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW};
-        let dir = folder.join(KEPT_FOLDER);
-        if let Ok(meta) = std::fs::symlink_metadata(&dir)
+        if let Ok(meta) = std::fs::symlink_metadata(dir)
             && meta.is_dir()
             && meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN == 0
         {
             // SAFETY: the path ends with a 0. A folder that stays visible does no harm.
             unsafe {
                 SetFileAttributesW(
-                    wide(&dir).as_ptr(),
+                    wide(dir).as_ptr(),
                     meta.file_attributes() | FILE_ATTRIBUTE_HIDDEN,
                 )
             };
         }
     }
     #[cfg(not(windows))]
-    let _ = folder;
+    let _ = dir;
 }

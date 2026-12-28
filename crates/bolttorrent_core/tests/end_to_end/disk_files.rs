@@ -156,6 +156,8 @@ async fn a_skipped_file_takes_almost_no_room() {
     let source = serve_multi(&t, &tracker).await;
     let cfg = test_config(tmp.path());
     let engine = started(&cfg).await;
+    // Beside the download (issue #180) there would be no such file.
+    engine.set_parts_in(bolttorrent_core::PartsIn::Among).await.unwrap();
     let dl = tmp.path().join("dl");
     let hash = engine
         .add_request(AddRequest {

@@ -177,7 +177,7 @@ pub(super) fn convert_snapshot(
             incomplete_ext: settings.incomplete_ext,
             incomplete_suffix: settings.incomplete_suffix.clone(),
             move_completed_files: settings.move_completed_files,
-            parts_folder: settings.parts_folder.as_ref().map(|p| p.display().to_string()),
+            parts_in: settings.parts_in(),
             share: settings.share.clone(),
             rules: settings.rules.clone(),
             alt: settings.alt,

@@ -98,7 +98,7 @@ pub(in crate::engine) fn write_side(
     let unfinished = PathBuf::from(name);
     let written = (|| {
         let dir = side.parent().context("bug: no parent")?;
-        std::fs::create_dir_all(dir)?;
+        disk::make_parts_dir(dir)?;
         match std::fs::remove_file(&unfinished) {
             Err(e) if !paths::is_absent(&e) => return Err(e.into()),
             _ => {}

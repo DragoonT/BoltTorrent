@@ -258,6 +258,7 @@ impl Shared {
             ..Seed::default()
         };
         seed.set_endings(&meta.endings);
+        let is_brought = carried.is_some();
         if let Some(carried) = carried {
             carried.apply(&mut seed);
             // The copies it gave away before are marks without a date, not events.
@@ -288,7 +289,7 @@ impl Shared {
                 }
             }
         }
-        off_workers(|| self.give_parts_a_place(&mut seed, &meta, &source.bytes));
+        off_workers(|| self.give_parts_a_place(&mut seed, &meta, &source.bytes, is_brought));
         let saved = self.commit(|store| {
             let queue_before: Vec<u32> = store.seeds.iter().map(|s| s.queue_pos).collect();
             if seed.kind == Kind::Intake && plan.add_to_top {

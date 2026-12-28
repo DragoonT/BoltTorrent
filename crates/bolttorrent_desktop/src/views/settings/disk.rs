@@ -2,13 +2,13 @@
 //! incomplete downloads with moving finished files out of it one by one, the ending of
 //! unfinished files and preallocation. Air never downloads, so none of these touch its files.
 
-use std::rc::Rc;
+use std::{path::PathBuf, rc::Rc};
 
 use gpui_kit::{Context, Focusable, Window};
 
 use super::{Key, SettingsView, defaults, help::Term, ui};
 use crate::{
-    api::EngineSettings,
+    api::{EngineSettings, PartsIn},
     i18n::{L, Lf},
     theme::Palette,
 };
@@ -123,22 +123,7 @@ impl SettingsView {
             "Каждый файл переезжает из папки для недокачанного, как только он скачан и проверен, а остальное докачивается там",
         ))
         .flips(s.move_completed_files, one_default, cx, |this, cx, to| this.save_disk(cx, |d| to(&mut d.one_by_one)));
-        let parts = self.folder_row(
-            "set-parts-folder",
-            L("Folder for parts of unchosen files", "Папка для частей невыбранных файлов"),
-            s.parts_folder.clone(),
-            L(
-                "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need stays here, and the torrent's folder has only your files.",
-                "На стыке выбранного и\u{a0}невыбранного файла качается немного от обоих. Лишнее лежит здесь, а\u{a0}в папке раздачи только ваши файлы",
-            ),
-            Some(L(
-                "Off: such files appear in the torrent's folder, nearly empty.",
-                "Выключено: такие файлы появляются в\u{a0}папке раздачи, почти пустые",
-            )),
-            Rc::new(|this, f, cx| this.save_parts(f, cx)),
-            p,
-            cx,
-        );
+        let (parts, parts_folder) = self.parts_rows(s, p, cx);
         let ext_default = d.incomplete_ext;
         let ext = ui::switch_row(
             "set-incomplete-ext",
@@ -171,26 +156,87 @@ impl SettingsView {
         ))
         .help(Term::Prealloc)
         .flips(s.preallocate, pre_default, cx, |this, cx, to| this.save_disk(cx, |d| to(&mut d.preallocate)));
-        vec![folder, one_by_one, ext, suffix, parts, prealloc]
+        let mut rows = vec![folder, one_by_one, ext, suffix, parts];
+        rows.extend(parts_folder);
+        rows.push(prealloc);
+        rows
     }
 
-    /// The folder for parts of files that are not chosen (issue #55): turned on, off, or where it
-    /// is now.
-    pub(super) fn save_parts(&mut self, folder: Option<String>, cx: &mut Context<Self>) {
+    /// Where the parts of files that are not chosen go (issues #55, #180), and under it the folder when they have
+    /// one of their own.
+    fn parts_rows(&mut self, s: &EngineSettings, p: &Palette, cx: &mut Context<Self>) -> (ui::Row, Option<ui::Row>) {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Place {
+            Beside,
+            Folder,
+            Among,
+        }
+        let (now, hint) = match &s.parts_in {
+            PartsIn::Beside => (Place::Beside, L(
+                "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need lies in a hidden folder beside the download, on the same drive, and the torrent's folder has only your files.",
+                "На стыке выбранного и\u{a0}невыбранного файла качается немного от обоих. Лишнее лежит в\u{a0}скрытой папке рядом с\u{a0}загрузкой, на том же диске, а\u{a0}в папке раздачи только ваши файлы",
+            )),
+            PartsIn::Folder(_) => (Place::Folder, L(
+                "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need lies in one folder for all downloads, and the torrent's folder has only your files.",
+                "На стыке выбранного и\u{a0}невыбранного файла качается немного от обоих. Лишнее лежит в\u{a0}одной папке для всех загрузок, а\u{a0}в папке раздачи только ваши файлы",
+            )),
+            PartsIn::Among => (Place::Among, L(
+                "Where a file you chose meets one you didn't, both are downloaded a little. The one you didn't choose appears in the torrent's folder too, nearly empty.",
+                "На стыке выбранного и\u{a0}невыбранного файла качается немного от обоих. Невыбранный тоже появляется в\u{a0}папке раздачи, почти пустой",
+            )),
+        };
+        let items = [
+            (Place::Beside, L("Beside the download", "Рядом с\u{a0}загрузкой")),
+            (Place::Folder, L("In a folder", "В\u{a0}папке")),
+            (Place::Among, L("Among the torrent's files", "Среди файлов раздачи")),
+        ];
+        let control = ui::choice("set-parts-place", &items, now, p, |place| {
+            Box::new(cx.listener(move |this, _, _, cx| match place {
+                Place::Beside => this.save_parts(PartsIn::Beside, cx),
+                Place::Among => this.save_parts(PartsIn::Among, cx),
+                // Nothing changes until there is a folder.
+                Place::Folder => this.pick_path(true, cx, |this, f, cx| {
+                    this.save_parts(PartsIn::Folder(f.into()), cx);
+                }),
+            }))
+        });
+        let row = ui::Row::new("set-parts-folder", L("Parts of unchosen files", "Части невыбранных файлов"))
+            .hint(hint)
+            .control(control)
+            .changed(now != Place::Beside, cx.listener(|this, _, _, cx| this.save_parts(PartsIn::Beside, cx)));
+        let PartsIn::Folder(folder) = &s.parts_in else { return (row, None) };
+        let folder = self.folder_row(
+            "set-parts-own",
+            L("Folder for parts of unchosen files", "Папка для частей невыбранных файлов"),
+            Some(folder.display().to_string()),
+            L("One for all downloads. When you change it, the parts move there.", "Одна на все загрузки. Если её сменить, части переедут"),
+            None,
+            Rc::new(|this, f: Option<String>, cx| {
+                if let Some(f) = f {
+                    this.save_parts(PartsIn::Folder(PathBuf::from(f)), cx);
+                }
+            }),
+            p,
+            cx,
+        );
+        (row, Some(folder.sub(true)))
+    }
+
+    pub(super) fn save_parts(&mut self, place: PartsIn, cx: &mut Context<Self>) {
         let Some(s) = self.engine(cx) else { return };
-        let old = s.parts_folder.clone();
-        if old == folder {
+        let old = s.parts_in.clone();
+        if old == place {
             return;
         }
-        let (shown, sent) = (folder.clone(), folder);
+        let (shown, sent) = (place.clone(), place);
         self.change_engine(
             L(
-                "Couldn't change the folder for parts of files",
-                "Не удалось сменить папку для частей файлов",
+                "Couldn't change where parts of files are kept",
+                "Не удалось сменить место для частей файлов",
             ),
             cx,
-            move |s| s.parts_folder.clone_from(&shown),
-            move |b| b.settings().set_parts_folder(sent),
+            move |s| s.parts_in.clone_from(&shown),
+            move |b| b.settings().set_parts_in(sent),
             move |this, cx| this.save_parts(old, cx),
         );
     }

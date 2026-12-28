@@ -65,6 +65,8 @@ struct Read<'a> {
     infos: &'a [librqbit::file_info::FileInfo],
     /// The names its files have there where they are not the torrent's own (`Seed::renames`).
     renames: &'a BTreeMap<usize, Vec<String>>,
+    /// The folder with the parts of its files left out came along with them (issue #180).
+    parts: Option<&'a Path>,
 }
 
 /// The torrent as its files are looked for in a folder pointed at by hand.
@@ -433,7 +435,7 @@ impl Shared {
         ensure!(!seed.has_no_files(), load::NO_FILES);
         let intake = seed.kind == Kind::Intake;
         // Looking at the folder and opening its files may take a while: outside the lock.
-        let s = seed.clone();
+        let mut s = seed.clone();
         let prepared = tokio::task::spawn_blocking(move || {
             let candidate = candidate(&s)?;
             let (folder, mut spots) = look(&candidate, &chosen, intake);
@@ -475,6 +477,10 @@ impl Shared {
                 .iter()
                 .filter_map(|s| Some((s.index, s.path.clone()?)))
                 .collect();
+            let came_along = parts::came_along(&s, &folder, meta.multi_file);
+            if let (Some(there), Some(parts)) = (&came_along, &mut s.parts) {
+                parts.folder.clone_from(there);
+            }
             // Files left out, their parts in a folder of their own (issue #55).
             for (index, _) in parts::kept_apart(&s) {
                 by_index.extend(s.part_of(index).map(|(path, _)| (index, path)));
@@ -484,11 +490,11 @@ impl Shared {
             })?
             .kept(kept)
             .kept(parts::kept_apart(&s));
-            Ok::<_, anyhow::Error>((meta, folder, spots, check, renames))
+            Ok::<_, anyhow::Error>((meta, folder, spots, check, renames, came_along))
         })
         .await
         .map_err(|e| anyhow!("Internal error: {e}"))??;
-        let (meta, folder, spots, check, renames) = prepared;
+        let (meta, folder, spots, check, renames, came_along) = prepared;
         let meta = Arc::new(meta);
         let job = Arc::new(Verifying {
             check,
@@ -573,6 +579,7 @@ impl Shared {
                     spots: &spots,
                     infos,
                     renames: &renames,
+                    parts: came_along.as_deref(),
                 };
                 self.commit_folder(hash, &seed, &folder, &meta, &read).await
             }
@@ -671,6 +678,9 @@ impl Shared {
             }
             s.names = crate::store::NAMES_NOW;
             s.renames.clone_from(read.renames);
+            if let (Some(there), Some(parts)) = (read.parts, &mut s.parts) {
+                parts.folder = there.to_owned();
+            }
             s.split = None;
             s.deleted_files = meta.deleted.iter().map(|(i, d)| (*i, d.kept)).collect();
             s.suffixes_before.clone_from(&meta.endings.before);

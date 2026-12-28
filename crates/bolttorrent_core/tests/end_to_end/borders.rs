@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use bolttorrent_core::{AddRequest, Engine, EventKind, SeedState, Source};
+use bolttorrent_core::{AddRequest, Engine, EventKind, PartsIn, SeedState, Source};
 use crate::common::{
     pack::{PIECE, Pack, Peer, seeding, started},
     *,
@@ -59,6 +59,8 @@ fn as_2_7_left_it(data: &Path, hash: &str, map: &[u8], marked: bool) {
 }
 
 async fn added(engine: &Engine, pack: &Pack, folder: &Path, chosen: &[usize]) {
+    // As 2.7 had them, among the torrent's files.
+    engine.set_parts_in(PartsIn::Among).await.unwrap();
     let request = AddRequest {
         only_files: Some(chosen.to_vec()),
         ..intake(Source::File(pack.torrent.clone()), folder.into())
