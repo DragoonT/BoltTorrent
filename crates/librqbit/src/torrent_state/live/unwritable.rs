@@ -199,7 +199,7 @@ mod tests {
         // Two small ones in one piece, and nobody is asked for it before both work.
         u.failed([(1, 3..4), (2, 3..4)], now);
         u.worked(|| [1].into_iter());
-        assert_eq!(u.held(), [3..4]);
+        assert_eq!(u.held(), std::slice::from_ref(&(3..4)));
         u.worked(|| [2].into_iter());
         assert!(u.held().is_empty() && u.0.lock().is_none());
         u.worked(|| -> std::iter::Empty<usize> { panic!("nothing fails: the files are not looked up") });
