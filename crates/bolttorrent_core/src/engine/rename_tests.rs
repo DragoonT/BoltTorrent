@@ -1014,7 +1014,9 @@ async fn what_cannot_be_is_refused_as_a_whole() {
     assert!(refused(&w, names([(0, "x"), (1, "b.!qB")])).await.contains("cannot end with"));
     assert!(refused(&w, names([(0, "x"), (9, "y")])).await.contains("No such file"));
     fs::write(w.home().join("Strange"), b"mine").unwrap();
-    assert!(refused(&w, names([(0, "x"), (1, "strange")])).await.contains("already exists") || !cfg!(windows));
+    // On Linux these are two names, and both files have room.
+    let there = if cfg!(target_os = "linux") { "Strange" } else { "strange" };
+    assert!(refused(&w, names([(0, "x"), (1, there)])).await.contains("already exists"));
     // Also where it would be the name of an unfinished file.
     fs::write(w.home().join("new.!qB"), b"mine").unwrap();
     assert!(refused(&w, names([(0, "x"), (1, "new")])).await.contains("already exists"));
