@@ -406,6 +406,7 @@ fn a_rule_is_written_by_hand(cx: &mut TestAppContext) {
     w.press_there("rf-back");
     assert_eq!(w.boxed("rf-example"), format!("{SHOW} - S01E01 - 2024-03-01 - First fire"));
     w.press_there("rf-expression");
+    assert_eq!(w.boxed("rf-example"), "episode 1 - 2024-03-01 - First fire", "with one ending");
     w.write("rf-now", r"episode (\d+) - \S+ - (.+)\.mkv");
     w.write("rf-becomes", "{1:3} {2}");
     assert_eq!(w.boxed("rf-example"), "001 First fire");

@@ -445,10 +445,11 @@ impl RenameFilesView {
             let becomes = shown(pattern_of(&job.want.choice.how));
             let by_hand = job.want.by_hand.get_or_insert(ByHand { becomes, ..ByHand::default() });
             by_hand.expression = !by_hand.expression;
-            // The words of one mean nothing in the other: a rule that fits the example is there to begin with.
+            // The words of one mean nothing in the other: a rule that leaves every name as it is stands there to begin
+            // with. The ending is put behind it.
             if by_hand.expression {
-                by_hand.now = Some(r"(.+)\.(\w+)".to_owned());
-                by_hand.becomes = "{1}.{2}".to_owned();
+                by_hand.now = Some(r"(.+)\.\w+".to_owned());
+                by_hand.becomes = "{1}".to_owned();
             } else {
                 by_hand.now = None;
                 by_hand.becomes = shown(DEFAULT_PATTERN);
