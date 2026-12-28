@@ -137,12 +137,12 @@ impl Behaviour {
         Ok(self)
     }
 
-    /// The read cache as the library takes it.
     /// Whether a few hashed pieces speak for the others (issue #172): a choice within `verify_on_upload`.
     pub fn is_sample_enough(&self) -> bool {
         self.verify_on_upload && self.trust_after_sample
     }
 
+    /// The read cache as the library takes it.
     pub fn read_cache(&self) -> ReadCacheConfig {
         ReadCacheConfig {
             mode: self.read_mode,
