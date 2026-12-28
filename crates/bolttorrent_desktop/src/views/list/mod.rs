@@ -530,6 +530,7 @@ impl ListView {
                 }
                 // The details panel's "More" button: the row's own menu, at the button. A
                 // press on the button while its menu is open only closes the menu.
+                UiEvent::NamesChanged(_) => {}
                 UiEvent::RowMenu(hash, at) => {
                     if popup::shut_by(at, window, cx) {
                         continue;
@@ -1199,6 +1200,10 @@ impl ListView {
         if m.details_shown(&hash) {
             entries = menu::with_details_shown(entries);
         }
+        let other_names = m.has_other_names(&hash);
+        if other_names {
+            entries = menu::with_other_names(entries);
+        }
         let lines = menu_lines(entries, t, &cx.entity());
         self.menu_of = Some(hash.clone());
         let view = cx.entity().downgrade();
@@ -1219,6 +1224,19 @@ impl ListView {
             .closed(closed)
             .open(window, cx);
         cx.notify();
+        // Whether its files have other names is asked now; the answer is there before the menu is seen.
+        let Some(hash) = self.menu_of.clone() else { return };
+        let has = self.model.update(cx, |m, cx| m.ask_other_names(hash.clone(), cx));
+        cx.spawn_in(window, async move |this, cx| {
+            if has.await.is_some_and(|has| has != other_names) {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if this.menu_of.as_ref() == Some(&hash) {
+                        this.row_menu_at(hash, at, by_key, window, cx);
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     /// The open popup (`live`), or the one on its way out, which takes no keys or clicks. The

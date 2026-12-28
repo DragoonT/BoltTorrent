@@ -328,6 +328,14 @@ impl DetailsView {
             cx.notify();
         })
         .detach();
+        cx.subscribe(&model, |this, _, ev: &crate::model::UiEvent, cx| {
+            if let crate::model::UiEvent::NamesChanged(hash) = ev
+                && this.hash.as_ref() == Some(hash)
+            {
+                this.reload_files(cx);
+            }
+        })
+        .detach();
         let scroll = ScrollHandle::new();
         model.update(cx, |m, _| m.note_scroll("details", &scroll));
         Self {

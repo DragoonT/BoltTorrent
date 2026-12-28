@@ -956,6 +956,10 @@ impl ClassicView {
         if in_pane {
             entries = menu::with_details_shown(entries);
         }
+        let other_names = m.has_other_names(&hash);
+        if other_names {
+            entries = menu::with_other_names(entries);
+        }
         let targets = row_actions::targets(m, Some(&hash));
         // Here a category, a tag and a limit are one press each; the line with all of them
         // goes to the head of «Ещё ›».
@@ -1009,8 +1013,20 @@ impl ClassicView {
         });
         self.show_menu(menu, at, None, lines, pop::MENU, by_keys, window, cx);
         if let Some(m) = &mut self.row_menu {
-            m.row = Some(row);
+            m.row = Some(row.clone());
         }
+        // Whether its files have other names is asked now; the answer is there before the menu is seen.
+        let has = self.model.update(cx, |m, cx| m.ask_other_names(row.clone(), cx));
+        cx.spawn_in(window, async move |this, cx| {
+            if has.await.is_some_and(|has| has != other_names) {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if this.row_menu.as_ref().is_some_and(|m| m.row.as_ref() == Some(&row)) {
+                        this.open_row_menu(row, at, by_keys, window, cx);
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     // ---- the columns' arrangement ------------------------------------------------------------

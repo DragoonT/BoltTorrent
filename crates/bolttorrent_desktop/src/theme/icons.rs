@@ -110,6 +110,8 @@ pub mod glyph {
     pub const BACK: char = '\u{F829}';
     /// One start of tracker addresses put in place of another (issue #28).
     pub const REPLACE: char = '\u{F82A}';
+    pub const RENAME_FILES: char = '\u{F82B}';
+    pub const FORMER_NAMES: char = '\u{F82C}';
 }
 
 /// The icon key (`crate::icons`) a glyph constant draws. `None` only for the window caption
@@ -200,6 +202,8 @@ pub fn glyph_key(g: char) -> Option<&'static str> {
         glyph::QUEUE_BOTTOM => "arrow-down-to-line",
         glyph::BACK => "chevron-left",
         glyph::REPLACE => "replace",
+        glyph::RENAME_FILES => "files",
+        glyph::FORMER_NAMES => "undo-2",
         _ => return None,
     })
 }

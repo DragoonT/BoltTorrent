@@ -12,6 +12,7 @@
 //! of `Backend` and its domains), and the subjects: `torrents`, `peers`, `feeds`, `awards`, `network`, `limits`, …
 
 mod scenario;
+mod season;
 mod mock;
 mod begin;
 mod clock;

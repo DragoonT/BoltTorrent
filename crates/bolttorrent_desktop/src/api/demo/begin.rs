@@ -485,6 +485,7 @@ impl State {
             Scenario::NoAdapter
             | Scenario::Plain
             | Scenario::Unreached
+            | Scenario::Season
             | Scenario::Vpns
             | Scenario::VpnOn
             | Scenario::VpnLost
@@ -554,6 +555,9 @@ impl State {
         }
         if scenario == Scenario::Links {
             links::set(self);
+        }
+        if scenario == Scenario::Season {
+            season::set(self);
         }
         if scenario == Scenario::Found {
             let many = |t: &MockTorrent| {

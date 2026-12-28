@@ -63,6 +63,9 @@ actions!(
         AddPeersTo,
         /// «Заменить адрес трекера…» of the targets (issue #28)
         ReplaceTrackerAddress,
+        /// "Rename files…" of the selected torrent, and its former names back (issue #170)
+        RenameTorrentFiles,
+        PutNamesBack,
         /// Alt+Home / Alt+End in the list
         QueueTop,
         QueueBottom,
@@ -207,6 +210,8 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         ReplaceTrackerAddress => |m: &Entity<AppModel>, cx: &mut Context<V>| {
             run(m, RowAct::ReplaceTrackers, None, cx)
         },
+        RenameTorrentFiles => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::RenameFiles, None, cx),
+        PutNamesBack => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::FormerNames, None, cx),
         QueueTop => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::QueueTop, None, cx),
         QueueBottom => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::QueueBottom, None, cx),
         PauseAll => |m: &Entity<AppModel>, cx: &mut Context<V>| pause_all(m, true, cx),
@@ -1057,6 +1062,9 @@ pub(crate) fn run<V: 'static>(
             }
             None => m.ask_add_peers(Some(h), cx),
         }),
+        // Of one torrent: another one has another show.
+        RowAct::RenameFiles => model.update(cx, |m, cx| m.ask_rename_files(h, Vec::new(), cx)),
+        RowAct::FormerNames => model.update(cx, |m, cx| m.put_names_back(h, cx)),
         RowAct::ReplaceTrackers => {
             let list = hashes(&|x| !x.trackers.is_empty());
             model.update(cx, |m, cx| m.ask_replace_trackers(Some(list), cx));

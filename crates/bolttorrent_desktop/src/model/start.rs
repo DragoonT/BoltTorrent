@@ -169,6 +169,13 @@ impl AppModel {
             Some("plugins") => self.dialogs.plugins_open = true,
             Some("fixes") => self.open_fixes(true, cx),
             Some("addpeers") => self.dialogs.add_peers_for = pick.clone(),
+            Some("renamefiles") => {
+                let files = |t: &&Torrent| crate::views::dialogs::rename_files::can(t);
+                let season = self.torrents_of(Kind::Intake).into_iter().find(files).map(|t| t.info_hash.clone());
+                if let Some(hash) = pick.clone().or(season) {
+                    self.ask_rename_files(hash, Vec::new(), cx);
+                }
+            }
             Some("replacetrackers") => self.dialogs.replacing_trackers = pick.clone().map(|h| vec![h]),
             Some("exportsettings") => self.dialogs.settings_file = Some(SettingsFile::Export),
             Some("importsettings") => {

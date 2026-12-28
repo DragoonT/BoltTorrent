@@ -9,6 +9,7 @@ use crate::{
     layout::{Column, GroupBy, ListTable},
     model::{Filter, Order, SortKey, ViewMode},
     theme::glyph,
+    views::dialogs::rename_files,
 };
 
 use super::{
@@ -80,6 +81,9 @@ pub enum RowAct {
     MarkComplete,
     /// The start of the tracker addresses of all the targets changes, keys kept (issue #28).
     ReplaceTrackers,
+    /// "Rename files…", and the former names of all of them again (issue #170).
+    RenameFiles,
+    FormerNames,
 }
 
 /// The commands that mean something for a file from a link (issue #46), too: it has no pieces, no
@@ -569,6 +573,18 @@ pub fn with_details_shown(mut menu: Vec<Entry>) -> Vec<Entry> {
     menu
 }
 
+/// The menu of a torrent whose files have other names than it gives them: they can have the former ones back.
+pub fn with_other_names(mut menu: Vec<Entry>) -> Vec<Entry> {
+    let at = menu.iter().position(|e| matches!(e, Entry::Item(i) if i.pick == Pick::Row(RowAct::RenameFiles)));
+    if let Some(at) = at {
+        menu.insert(
+            at + 1,
+            Entry::Item(row(rename_files::back_label(), glyph::FORMER_NAMES, RowAct::FormerNames)),
+        );
+    }
+    menu
+}
+
 /// The menu of a row, the ten things it is opened for: run it and look at it, change what it is
 /// and where it lies, three lists for the rest (`submenu`), and removing it last. Shortcuts are
 /// the window's (`actions::bind_keys`); a command picked on one of several picked rows applies
@@ -644,6 +660,9 @@ pub fn row_menu(t: &Torrent, kind: Kind) -> Vec<Entry> {
             "F2",
         ),
     ]);
+    if rename_files::can(t) {
+        items.push(Entry::Item(row(rename_files::label(), glyph::RENAME_FILES, RowAct::RenameFiles)));
+    }
     // A download's files are moved; Air's are seeded where they are, so its menu points it at
     // another folder in that place. A download has that once in a while, under "More".
     items.push(if kind == Kind::Intake {

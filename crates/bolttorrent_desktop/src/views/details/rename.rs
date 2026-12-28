@@ -82,6 +82,16 @@ impl DetailsView {
         cx.notify();
     }
 
+    /// "Rename files…" for those under `folder`, or for all of them.
+    pub(super) fn rename_many(&mut self, folder: Vec<String>, cx: &mut Context<Self>) {
+        let Some(hash) = self.hash.clone() else { return };
+        // Its window is the main one's: that comes up from under a window of the details' own.
+        if self.always_docked {
+            cx.defer(crate::views::mini::show_main);
+        }
+        self.model.update(cx, |m, cx| m.ask_rename_files(hash, folder, cx));
+    }
+
     pub(super) fn cancel_rename(&mut self, cx: &mut Context<Self>) {
         if self.renaming.take().is_some() {
             cx.notify();
@@ -133,6 +143,7 @@ impl DetailsView {
                     if ours {
                         this.reload_files(cx);
                     }
+                    this.model.update(cx, |m, cx| m.names_changed(&hash, cx));
                 }
                 (Err(e), Some(r)) => {
                     r.busy = false;

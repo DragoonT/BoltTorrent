@@ -587,7 +587,7 @@ impl ClassicView {
                         });
                     }
                 }
-                UiEvent::RowMenu(..) => {}
+                UiEvent::RowMenu(..) | UiEvent::NamesChanged(_) => {}
             },
         ));
         // Alt+Tab: Alt comes up in another window.

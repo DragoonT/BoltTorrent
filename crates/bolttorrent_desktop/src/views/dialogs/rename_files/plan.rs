@@ -1,0 +1,742 @@
+//! What the window shows of a rename, without the window: the new name of every file and the few questions that are left.
+//! It is the one place that calls `bolttorrent_services::renaming`.
+//!
+//! `Reading` reads the names of the torrent once, `Want` is what the person chose, `work` makes an `Outcome` of the two. It is asked
+//! again at each key and may run on another thread.
+
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet, HashMap},
+};
+
+use bolttorrent_core::disk::{NameFault, name_fault};
+use bolttorrent_services::renaming::{
+    At, Choice, Episode, How, Parts, PatternFault, Renaming, Span, Why,
+};
+
+use crate::{alphabet::cmp_names, api::FileRow, i18n::Lc};
+
+/// "Short": the episode and its title.
+pub const SHORT_PATTERN: &str = "S{season:2}E{episode:2} - {title}.{ext}";
+/// More questions of one kind than this are not asked one by one: the table has the rest.
+const ASKED: usize = 6;
+
+pub struct File {
+    pub index: u32,
+    pub path: Vec<String>,
+    pub length: u64,
+    /// A sample, a picture, a description: not touched unless it is ticked.
+    pub extra: bool,
+    /// Of subtitles and sound tracks: the video they are named after, by its place in the list.
+    pub video: Option<usize>,
+    /// Of a video: those.
+    pub mates: Vec<usize>,
+}
+
+impl File {
+    pub fn name(&self) -> &str {
+        self.path.last().map_or("", String::as_str)
+    }
+
+    /// Where its ending begins, the dot included.
+    pub fn stem(&self) -> usize {
+        self.name().rfind('.').filter(|dot| *dot > 0).unwrap_or(self.name().len())
+    }
+
+    pub fn ending(&self) -> &str {
+        &self.name()[self.stem()..]
+    }
+
+    pub fn folder(&self) -> &[String] {
+        &self.path[..self.path.len() - 1]
+    }
+}
+
+/// The files of a torrent (or of one of its folders), read.
+pub struct Reading {
+    pub files: Vec<File>,
+    /// The videos, folder by folder in the order of their names; then what is not touched.
+    pub main: Vec<usize>,
+    pub extra: Vec<usize>,
+    /// The place of each file in those two.
+    place: Vec<usize>,
+    name: String,
+    suffix: String,
+    reader: Renaming,
+}
+
+impl Reading {
+    /// `folder`: only what is under it. `suffix`: what marks unfinished files.
+    pub fn new(name: &str, rows: &[FileRow], folder: &[String], suffix: &str) -> Self {
+        let mut files: Vec<File> = rows
+            .iter()
+            .filter(|r| r.path.len() > folder.len() && r.path.starts_with(folder))
+            .map(|r| File {
+                index: r.index,
+                path: r.path.clone(),
+                length: r.length,
+                extra: false,
+                video: None,
+                mates: Vec::new(),
+            })
+            .collect();
+        let reader = Renaming::new(name, files.iter().map(|f| (f.index as usize, f.path.clone())), suffix);
+        let base = reader.plan(&Choice::default()).unwrap_or_default();
+        for (file, line) in files.iter_mut().zip(&base) {
+            file.extra = matches!(line.why, Some(Why::Sample | Why::Picture | Why::Other));
+        }
+        find_videos(&reader, &mut files);
+        let sorted = |extra: bool| {
+            let mut of: Vec<usize> =
+                (0..files.len()).filter(|i| files[*i].extra == extra && files[*i].video.is_none()).collect();
+            of.sort_by(|a, b| by_path(&files[*a], &files[*b]));
+            of
+        };
+        let (main, extra) = (sorted(false), sorted(true));
+        let mut place = vec![0; files.len()];
+        for (n, i) in main.iter().chain(&extra).enumerate() {
+            place[*i] = n;
+            files[*i].mates.iter().for_each(|m| place[*m] = n);
+        }
+        Self { files, main, extra, place, name: name.to_owned(), suffix: suffix.to_owned(), reader }
+    }
+
+    /// Whether these are the names it was read from.
+    pub fn is_of(&self, rows: &[FileRow], folder: &[String]) -> bool {
+        let mut now = rows.iter().filter(|r| r.path.len() > folder.len() && r.path.starts_with(folder));
+        self.files.iter().all(|f| now.next().is_some_and(|r| r.index == f.index && r.path == f.path))
+            && now.next().is_none()
+    }
+
+    pub fn show(&self) -> &str {
+        self.reader.show()
+    }
+
+    /// The text of a part, as it stands in the old name.
+    pub fn text(&self, at: usize, span: &Span) -> &str {
+        let file = &self.files[at];
+        let of = match span.at {
+            At::Name => file.name(),
+            At::Folder(depth) => file.path.get(depth as usize).map_or("", String::as_str),
+            At::Torrent => &self.name,
+        };
+        of.get(span.range()).unwrap_or("")
+    }
+
+    /// How many characters too long `name` is for file `at`, the longest of its subtitles counted in.
+    pub fn too_long(&self, at: usize, name: &str) -> usize {
+        let file = &self.files[at];
+        let stem = name.strip_suffix(file.ending()).unwrap_or(name);
+        let tails = file.mates.iter().map(|m| self.tail(at, *m)).chain([file.ending()]);
+        let longest = tails.max_by_key(|t| t.len()).unwrap_or("");
+        let whole: Vec<char> = stem.chars().collect();
+        let fits = |n: usize| {
+            let short: String = whole[..n].iter().chain(&longest.chars().collect::<Vec<_>>()).collect();
+            name_fault(&short, &self.suffix) != Some(NameFault::TooLong)
+        };
+        // The most characters that fit.
+        let (mut low, mut high) = (0, whole.len());
+        while low < high {
+            let mid = (low + high).div_ceil(2);
+            if fits(mid) { low = mid } else { high = mid - 1 }
+        }
+        whole.len() - low
+    }
+
+    /// `name` cut at a word so that it fits, without its ending.
+    pub fn shortened(&self, at: usize, name: &str) -> String {
+        let stem = name.strip_suffix(self.files[at].ending()).unwrap_or(name);
+        let over = self.too_long(at, name);
+        if over == 0 {
+            return stem.to_owned();
+        }
+        let room = stem.chars().count().saturating_sub(over + 1);
+        let cut: String = stem.chars().take(room).collect();
+        let word = cut.rfind(char::is_whitespace).filter(|i| *i > cut.len() / 2).unwrap_or(cut.len());
+        format!("{}…", cut[..word].trim_end_matches([' ', ',', '.', '-', '–']))
+    }
+
+    /// What subtitles add to the name of their video.
+    fn tail(&self, video: usize, mate: usize) -> &str {
+        let (video, mate) = (&self.files[video], self.files[mate].name());
+        let stem = &video.name()[..video.stem()];
+        match mate.get(..stem.len()) {
+            Some(same) if same.eq_ignore_ascii_case(stem) => &mate[stem.len()..],
+            _ => &mate[mate.rfind('.').unwrap_or(mate.len())..],
+        }
+    }
+
+    /// The names of files whose numbers were told by the person: each is read as if it began with them.
+    fn numbered(&self, choice: &Choice, numbers: &BTreeMap<usize, Number>, lines: &[Row]) -> Vec<(usize, String)> {
+        if numbers.is_empty() {
+            return Vec::new();
+        }
+        let read = numbers.iter().map(|(at, n)| {
+            let (file, parts) = (&self.files[*at], &lines[*at].parts);
+            let season = n.season.or(parts.season.map(|s| s.n)).unwrap_or(choice.season);
+            let mut gone: Vec<Span> = parts.season.map(|s| s.span).into_iter().chain(parts.show).collect();
+            if let Episode::Found { span, .. } = parts.episode {
+                gone.push(span);
+            }
+            gone.retain(|s| s.at == At::Name);
+            gone.sort_by_key(|s| s.range().start);
+            let (mut rest, mut from) = (String::new(), 0);
+            let stem = file.stem();
+            for span in gone {
+                let r = span.range();
+                if r.start >= from && r.end <= stem {
+                    rest.push_str(&file.name()[from..r.start]);
+                    from = r.end;
+                }
+            }
+            rest.push_str(&file.name()[from..stem]);
+            let rest = rest.trim_matches(|c: char| c.is_whitespace() || "-–—_.,".contains(c));
+            let last = if n.last > n.first { format!("-E{:02}", n.last) } else { String::new() };
+            let gap = if rest.is_empty() { "" } else { " - " };
+            let name = format!("S{season:02}E{:02}{last}{gap}{rest}{}", n.first, file.ending());
+            (*at, file.folder().iter().cloned().chain([name]).collect::<Vec<_>>())
+        });
+        let same = Choice {
+            how: How::Auto { pattern: pattern_of(&choice.how).to_owned() },
+            show: Some(choice.show.clone().unwrap_or_else(|| self.show().to_owned())),
+            season: choice.season,
+            ticked: numbers.keys().map(|at| (*at, true)).collect(),
+            ..Choice::default()
+        };
+        let made = Renaming::new(&self.name, read, &self.suffix);
+        let made = made.plan(&same).unwrap_or_default();
+        made.iter()
+            .map(|l| (l.index, l.new.clone().unwrap_or_else(|| l.old.to_owned())))
+            .collect()
+    }
+
+    fn lines(&self, choice: &Choice, numbers: &BTreeMap<usize, Number>) -> Result<Vec<Row>, PatternFault> {
+        let plan = |choice: &Choice| -> Result<Vec<Row>, PatternFault> {
+            let lines = self.reader.plan(choice)?;
+            Ok(lines
+                .into_iter()
+                .map(|l| Row { by_hand: choice.typed.contains_key(&l.index), new: l.new, why: l.why, parts: l.parts })
+                .collect())
+        };
+        let mut rows = plan(choice)?;
+        let mut all = choice.clone();
+        for (at, name) in self.numbered(choice, numbers, &rows) {
+            all.typed.entry(self.files[at].index as usize).or_insert(name);
+        }
+        // What is not as "now" says is read as it would be without it.
+        if let How::Mask { becomes, .. } = &choice.how
+            && rows.iter().any(|r| r.why == Some(Why::NoMatch))
+            && let Ok(alone) = plan(&Choice { how: How::Auto { pattern: becomes.clone() }, ..choice.clone() })
+        {
+            for (at, alone) in alone.into_iter().enumerate().filter(|(at, _)| rows[*at].why == Some(Why::NoMatch)) {
+                if let Some(new) = alone.new.filter(|_| self.files[at].video.is_none()) {
+                    all.typed.entry(self.files[at].index as usize).or_insert(new);
+                }
+            }
+        }
+        if all.typed.len() > choice.typed.len() {
+            let by_hand: Vec<bool> = rows.iter().map(|r| r.by_hand).collect();
+            rows = plan(&all)?;
+            rows.iter_mut().zip(by_hand).for_each(|(r, by_hand)| r.by_hand = by_hand);
+            numbers.keys().for_each(|at| rows[*at].by_hand = true);
+        }
+        Ok(rows)
+    }
+}
+
+/// Which files are named after which: the engine tells it by what becomes of them when the videos are called "<0>", "<1>".
+fn find_videos(reader: &Renaming, files: &mut [File]) {
+    // With a video beside it, does a file of this ending go by the video's name?
+    let mut follows: HashMap<String, bool> = HashMap::new();
+    for f in files.iter().filter(|f| !f.extra) {
+        follows.entry(f.ending().to_lowercase()).or_insert_with_key(|ending| {
+            let pair = [(0, vec!["q.mkv".to_owned()]), (1, vec![format!("q.q{ending}")])];
+            let named = Choice { typed: [(0, "w.mkv".to_owned())].into(), ..Choice::default() };
+            let pair = Renaming::new("q", pair, "");
+            pair.plan(&named).is_ok_and(|l| l[1].new.as_deref().is_some_and(|n| n.starts_with('w')))
+        });
+    }
+    let is_mate = |f: &File| f.extra || follows[&f.ending().to_lowercase()];
+    let mut named = Choice::default();
+    for (at, f) in files.iter().enumerate().filter(|(_, f)| !is_mate(f)) {
+        named.typed.insert(f.index as usize, format!("<{at}>{}", f.ending()));
+    }
+    let Ok(lines) = reader.plan(&named) else { return };
+    let of = |new: &str| new.strip_prefix('<')?.split_once('>')?.0.parse::<usize>().ok();
+    let found: Vec<(usize, usize)> = (lines.iter().enumerate())
+        .filter(|(at, _)| is_mate(&files[*at]) && !files[*at].extra)
+        .filter_map(|(at, l)| Some((at, of(l.new.as_deref()?)?)))
+        .collect();
+    for (mate, video) in found {
+        files[mate].video = Some(video);
+        files[video].mates.push(mate);
+    }
+}
+
+fn by_path(a: &File, b: &File) -> Ordering {
+    // What lies in no folder comes after the folders, as in the list of files.
+    let folders = a.folder().is_empty().cmp(&b.folder().is_empty());
+    let mut both = a.path.iter().zip(&b.path);
+    folders
+        .then_with(|| both.find_map(|(a, b)| Some(cmp_names(a, b)).filter(|o| o.is_ne())).unwrap_or(Ordering::Equal))
+        .then(a.path.len().cmp(&b.path.len()))
+        .then(a.index.cmp(&b.index))
+}
+
+/// The number the person told of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Number {
+    pub season: Option<u32>,
+    pub first: u32,
+    pub last: u32,
+}
+
+/// "Write the rule yourself", as it stands in the boxes: the parts by the names the window shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ByHand {
+    /// None: the program reads the names by itself.
+    pub now: Option<String>,
+    pub becomes: String,
+    pub expression: bool,
+}
+
+/// What the person chose so far.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Want {
+    pub choice: Choice,
+    /// The example as it is being typed, with its ending. It becomes a part of `choice` once another thing is done.
+    pub example: Option<(usize, String)>,
+    pub numbers: BTreeMap<usize, Number>,
+    pub by_hand: Option<ByHand>,
+    /// Several folders that count alike are left so.
+    pub alike: bool,
+    /// The questions the person did something about: they stay in sight, folded.
+    pub answered: Vec<Card>,
+}
+
+/// What becomes of one file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub new: Option<String>,
+    pub why: Option<Why>,
+    pub parts: Parts,
+    /// Its name or its number is the person's.
+    pub by_hand: bool,
+}
+
+impl Row {
+    /// It gets a new name with "Rename".
+    pub fn goes(&self) -> bool {
+        self.new.is_some() && self.why.is_none()
+    }
+
+    pub fn stops(&self) -> bool {
+        self.why.is_some_and(Why::stops)
+    }
+
+    fn asks(&self) -> bool {
+        matches!(self.why, Some(Why::NoNumber | Why::Unclear(_) | Why::BelowOne | Why::NoMatch))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// The names are without the number of the episode, and many of them meet.
+    NumberLeftOut,
+    /// No name has a number.
+    NoNumbers,
+    /// Which episode is it?
+    Number,
+    /// One number in several folders.
+    Alike,
+    /// These would get one name.
+    Same,
+    Long,
+    NotAllowed,
+}
+
+/// One question.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub kind: Kind,
+    /// By their places in the list, never empty.
+    pub files: Vec<usize>,
+}
+
+impl Card {
+    pub fn meets(&self, other: &[usize]) -> bool {
+        self.files.iter().any(|f| other.contains(f))
+    }
+}
+
+/// Which of the two boxes a mistake is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fault {
+    pub in_now: bool,
+    pub what: PatternFault,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outcome {
+    /// `Want::choice` with what the example has taught.
+    pub choice: Choice,
+    /// The example did not tell how to name the others.
+    pub alone: bool,
+    /// The example taught something: "Write the rule yourself" is out of date.
+    pub learned: bool,
+    /// One for each file, in the list's order. Empty with a `fault`.
+    pub rows: Vec<Row>,
+    pub fault: Option<Fault>,
+    /// With "now" written by hand: how many names are like it.
+    pub fits: Option<usize>,
+    /// The questions that are open, and those that were answered.
+    pub cards: Vec<(Card, bool)>,
+    /// Files without a number there is no card for.
+    pub more: usize,
+    /// How many files get a new name.
+    pub goes: usize,
+}
+
+impl Outcome {
+    pub fn open(&self) -> usize {
+        self.cards.iter().filter(|c| c.1).count()
+    }
+
+    pub fn count(&self, kind: Kind) -> usize {
+        self.cards.iter().filter(|(c, open)| *open && c.kind == kind).map(|(c, _)| c.files.len()).sum()
+    }
+
+    /// Nothing can be renamed before this is solved.
+    pub fn stopped(&self) -> bool {
+        self.fault.is_some() || self.rows.iter().any(Row::stops)
+    }
+
+    /// What the engine is asked for.
+    pub fn names(&self, r: &Reading) -> BTreeMap<u32, String> {
+        let files = r.files.iter().zip(&self.rows).filter(|(_, row)| row.goes());
+        files.filter_map(|(f, row)| Some((f.index, row.new.clone()?))).collect()
+    }
+}
+
+pub fn pattern_of(how: &How) -> &str {
+    match how {
+        How::Auto { pattern } => pattern,
+        How::Mask { becomes, .. } | How::Expression { becomes, .. } => becomes,
+    }
+}
+
+/// The parts by the names people write in the braces. The English ones are understood in every language.
+pub fn words() -> [(&'static str, &'static str); 7] {
+    [
+        ("show", Lc("a word in braces for a part of a file name; one word, each another", "show", "название")),
+        ("season", Lc("a word in braces for a part of a file name; one word, each another", "season", "сезон")),
+        ("episode", Lc("a word in braces for a part of a file name; one word, each another", "episode", "серия")),
+        ("date", Lc("a word in braces for a part of a file name; one word, each another", "date", "дата")),
+        ("title", Lc("a word in braces for a part of a file name; one word, each another", "title", "заголовок")),
+        ("rest", Lc("a word in braces for a part of a file name; one word, each another", "rest", "остаток")),
+        ("any", Lc("a word in braces for a part of a file name; one word, each another", "any", "любое")),
+    ]
+}
+
+/// Every "{word…}" of `text` through `turn`.
+fn braces(text: &str, turn: impl Fn(&str) -> Option<&'static str>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut left = text;
+    while let Some(open) = left.find('{') {
+        let Some(end) = left[open..].find('}').map(|e| e + open) else { break };
+        let inside = &left[open + 1..end];
+        let (word, width) = inside.split_at(inside.find(':').unwrap_or(inside.len()));
+        out.push_str(&left[..=open]);
+        out.push_str(turn(word.trim()).unwrap_or(word));
+        out.push_str(width);
+        out.push('}');
+        left = &left[end + 1..];
+    }
+    out + left
+}
+
+/// A rule as the window writes it: the parts in its language, without the ending, which every name keeps.
+pub fn shown(pattern: &str) -> String {
+    let all = words();
+    let pattern = pattern.strip_suffix(".{ext}").unwrap_or(pattern);
+    braces(pattern, |w| all.iter().find(|(own, _)| *own == w).map(|(_, shown)| *shown))
+}
+
+/// And as the engine reads it.
+fn read(text: &str, ending: bool) -> String {
+    let all = words();
+    let out = braces(text, |w| {
+        let w = w.to_lowercase();
+        all.iter().find(|(_, shown)| shown.to_lowercase() == w).map(|(own, _)| *own)
+    });
+    if out.trim().is_empty() || !ending || out.contains("{ext}") { out } else { out + ".{ext}" }
+}
+
+impl ByHand {
+    pub fn how(&self) -> How {
+        let becomes = read(&self.becomes, true);
+        match &self.now {
+            None => How::Auto { pattern: becomes },
+            // Its braces count how often something comes: they are no parts.
+            Some(now) if self.expression => How::Expression { now: now.clone(), becomes },
+            Some(now) => How::Mask { now: read(now, true), becomes },
+        }
+    }
+
+    /// "Now" as it could be written for file `at`: its own name with the parts for what is there.
+    pub fn now_of(r: &Reading, at: usize, parts: &Parts) -> String {
+        let file = &r.files[at];
+        let (stem, name) = (file.stem(), file.name());
+        let mut places: Vec<(std::ops::Range<usize>, &str)> = Vec::new();
+        let mut put = |span: Option<Span>, word: &'static str| {
+            if let Some(span) = span.filter(|s| s.at == At::Name && s.range().end <= stem) {
+                places.push((span.range(), word));
+            }
+        };
+        // Of "episode 12" the figures alone.
+        let figures = |span: Span| -> Option<std::ops::Range<usize>> {
+            let text = name.get(span.range())?;
+            let from = text.find(|c: char| c.is_ascii_digit())?;
+            let to = text.rfind(|c: char| c.is_ascii_digit())? + 1;
+            Some(span.range().start + from..span.range().start + to)
+        };
+        put(parts.date, "date");
+        put(parts.title, "title");
+        put(parts.show, "show");
+        for (span, word) in [
+            (parts.season.map(|s| s.span), "season"),
+            (if let Episode::Found { span, .. } = parts.episode { Some(span) } else { None }, "episode"),
+        ] {
+            if let Some(range) = span.filter(|s| s.at == At::Name).and_then(figures) {
+                places.push((range, word));
+            }
+        }
+        places.sort_by_key(|p| p.0.start);
+        let (mut out, mut from) = (String::new(), 0);
+        for (range, word) in places.into_iter().filter(|p| p.0.end <= stem) {
+            if range.start >= from {
+                out.push_str(&name[from..range.start]);
+                out.push_str(&format!("{{{word}}}"));
+                from = range.end;
+            }
+        }
+        shown(&(out + &name[from..stem]))
+    }
+}
+
+pub fn work(r: &Reading, want: &Want) -> Outcome {
+    let mut choice = want.choice.clone();
+    if let Some(by_hand) = &want.by_hand {
+        choice.how = by_hand.how();
+    }
+    let mut out = Outcome::default();
+    let mut rows = r.lines(&choice, &want.numbers);
+    if let Some((at, typed)) = &want.example {
+        let index = r.files[*at].index as usize;
+        let is_so = rows.as_ref().is_ok_and(|rows| match &rows[*at].new {
+            Some(new) => new == typed,
+            None => r.files[*at].name() == typed,
+        });
+        if !is_so {
+            match r.reader.learn(&choice, index, typed) {
+                Some(next) => (choice, out.learned) = (next, true),
+                None => {
+                    choice.typed.insert(index, typed.clone());
+                    out.alone = true;
+                }
+            }
+            rows = r.lines(&choice, &want.numbers);
+        }
+    }
+    match rows {
+        Ok(rows) => out.rows = rows,
+        Err(what) => {
+            let by = match &choice.how {
+                How::Auto { .. } => false,
+                How::Mask { becomes, .. } => {
+                    r.reader.plan(&Choice { how: How::Auto { pattern: becomes.clone() }, ..Choice::default() }).is_ok()
+                }
+                How::Expression { now, .. } => {
+                    matches!(what, PatternFault::Expression(_)) || now.trim().is_empty()
+                }
+            };
+            out.fault = Some(Fault { in_now: by, what });
+            out.choice = choice;
+            return out;
+        }
+    }
+    if let How::Mask { .. } | How::Expression { .. } = &choice.how {
+        let alone = Choice { typed: BTreeMap::new(), ..choice.clone() };
+        out.fits = r.reader.plan(&alone).ok().map(|lines| {
+            r.main.iter().filter(|at| lines[**at].why != Some(Why::NoMatch)).count()
+        });
+    }
+    out.goes = out.rows.iter().filter(|r| r.goes()).count();
+    let (cards, more) = questions(r, want, pattern_of(&choice.how), &out.rows);
+    out.more = more;
+    let answered = want.answered.iter().filter(|a| !cards.iter().any(|c| c.meets(&a.files)));
+    out.cards = answered.map(|a| (a.clone(), false)).collect();
+    out.cards.extend(cards.into_iter().map(|c| (c, true)));
+    // They keep their places while they are answered.
+    out.cards.sort_by_key(|(c, _)| (c.kind, r.place[c.files[0]]));
+    out.choice = choice;
+    out
+}
+
+/// What the person has to decide, and for how many files more without a number there is no question.
+fn questions(r: &Reading, want: &Want, pattern: &str, rows: &[Row]) -> (Vec<Card>, usize) {
+    let mut cards = Vec::new();
+    let mut seen: BTreeSet<usize> = BTreeSet::new();
+
+    // Subtitles go by their video: it is the one that is asked about.
+    let of = |at: usize| r.files[at].video.filter(|_| !rows[at].by_hand).unwrap_or(at);
+    let mut group: BTreeMap<usize, usize> = BTreeMap::new();
+    fn root(group: &BTreeMap<usize, usize>, mut at: usize) -> usize {
+        while let Some(up) = group.get(&at).filter(|up| **up != at) {
+            at = *up;
+        }
+        at
+    }
+    for (at, row) in rows.iter().enumerate() {
+        let Some(Why::Meets(other)) = row.why else { continue };
+        let (mut a, mut b) = (of(at), of(other));
+        if a == b {
+            (a, b) = (at, other);
+        }
+        group.entry(a).or_insert(a);
+        group.entry(b).or_insert(b);
+        let (a, b) = (root(&group, a), root(&group, b));
+        group.insert(a.max(b), a.min(b));
+    }
+    let mut same: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for at in group.keys() {
+        same.entry(root(&group, *at)).or_default().push(*at);
+    }
+    seen.extend(group.keys());
+    if group.len() > 4 && !pattern.contains("{episode") {
+        let mut files: Vec<usize> = group.keys().copied().collect();
+        files.sort_by_key(|at| r.place[*at]);
+        cards.push(Card { kind: Kind::NumberLeftOut, files });
+    } else {
+        for mut files in same.into_values() {
+            files.sort_by_key(|at| (r.place[*at], *at));
+            cards.push(Card { kind: Kind::Same, files });
+        }
+    }
+    for (at, row) in rows.iter().enumerate() {
+        let kind = match row.why {
+            Some(Why::TooLong) => Kind::Long,
+            Some(Why::NotAllowed | Why::EndingLost) => Kind::NotAllowed,
+            _ => continue,
+        };
+        if seen.insert(of(at)) {
+            cards.push(Card { kind, files: vec![of(at)] });
+        }
+    }
+
+    let asks: Vec<usize> = r.main.iter().copied().filter(|at| rows[*at].asks()).collect();
+    let mut more = 0;
+    if asks.len() > 1 && asks.len() == r.main.len() {
+        cards.push(Card { kind: Kind::NoNumbers, files: asks });
+    } else {
+        // One that is being answered keeps its place among them.
+        more = asks.len().saturating_sub(ASKED);
+        cards.extend(asks.into_iter().take(ASKED).map(|at| Card { kind: Kind::Number, files: vec![at] }));
+    }
+    if !want.alike && pattern.contains("{episode") {
+        cards.extend(alike(r, rows));
+    }
+    (cards, more)
+}
+
+/// Folders that count the episodes of one season each from its beginning ("Disc 1", "Disc 2"): a server would take them for one.
+fn alike(r: &Reading, rows: &[Row]) -> Option<Card> {
+    let mut first: HashMap<(Option<u32>, u32), &[String]> = HashMap::new();
+    let mut again: BTreeSet<&[String]> = BTreeSet::new();
+    let numbered = |at: &&usize| rows[**at].goes() && !rows[**at].by_hand;
+    for at in r.main.iter().filter(numbered) {
+        let Episode::Found { first: n, .. } = rows[*at].parts.episode else { continue };
+        let folder = r.files[*at].folder();
+        let season = rows[*at].parts.season.map(|s| s.n);
+        let had = *first.entry((season, n)).or_insert(folder);
+        if had != folder {
+            again.insert(folder);
+        }
+    }
+    if again.is_empty() {
+        return None;
+    }
+    let files = r.main.iter().filter(|at| again.contains(r.files[**at].folder()) && numbered(at));
+    Some(Card { kind: Kind::Alike, files: files.copied().collect() })
+}
+
+/// The numbers of the files of `Kind::Alike` when each folder goes on from the one before it.
+pub fn counted_on(r: &Reading, rows: &[Row], files: &[usize]) -> BTreeMap<usize, Number> {
+    let numbers = |at: usize| match rows[at].parts.episode {
+        Episode::Found { first, last, .. } => Some((rows[at].parts.season.map(|s| s.n), first, last)),
+        _ => None,
+    };
+    let mut top: HashMap<Option<u32>, u32> = HashMap::new();
+    for (season, _, last) in r.main.iter().filter(|at| !files.contains(at)).filter_map(|at| numbers(*at)) {
+        let top = top.entry(season).or_default();
+        *top = last.max(*top);
+    }
+    let mut out = BTreeMap::new();
+    for part in files.chunk_by(|a, b| r.files[*a].folder() == r.files[*b].folder()) {
+        let of: Vec<_> = part.iter().filter_map(|at| Some((*at, numbers(*at)?))).collect();
+        let Some(least) = of.iter().map(|(_, n)| n.1).min() else { continue };
+        let before = top.clone();
+        for (at, (season, first, last)) in of {
+            let begin = before.get(&season).map_or(least, |top| top + 1);
+            let number = Number { season, first: first - least + begin, last: last - least + begin };
+            let top = top.entry(season).or_default();
+            *top = number.last.max(*top);
+            out.insert(at, number);
+        }
+    }
+    out
+}
+
+/// The answer that is ready for a file without a number: the one that stands in its name, the one that is missing in its
+/// season, or the next after the last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ready {
+    InName(u32),
+    Missing(u32),
+    Next(u32),
+}
+
+impl Ready {
+    pub fn number(self) -> u32 {
+        let (Ready::InName(n) | Ready::Missing(n) | Ready::Next(n)) = self;
+        n
+    }
+}
+
+/// `before`: how many questions before this one are of the same season and would take a number each.
+pub fn ready(r: &Reading, want: &Want, out: &Outcome, at: usize, before: usize) -> Option<Ready> {
+    if let Some(Why::Unclear(n)) = out.rows[at].why {
+        return Some(Ready::InName(n));
+    }
+    let season = |at: usize| out.rows[at].parts.season.map_or(want.choice.season, |s| s.n);
+    let mut taken: BTreeSet<u32> = BTreeSet::new();
+    for other in r.main.iter().filter(|o| **o != at && season(**o) == season(at)) {
+        let (first, last) = match (want.numbers.get(other), out.rows[*other].parts.episode) {
+            (Some(n), _) => (n.first, n.last),
+            (None, Episode::Found { first, last, .. }) => (first, last),
+            _ => continue,
+        };
+        taken.extend(first..=last.min(first.saturating_add(50)));
+    }
+    let last = *taken.last()?;
+    // Of a season that begins in the middle nothing is missing before it.
+    let begin = *taken.first()?;
+    let from = if begin <= 2 { 1 } else { begin };
+    let missing = (from..=last).filter(|n| !taken.contains(n)).nth(before);
+    let gaps = (from..=last).filter(|n| !taken.contains(n)).count();
+    Some(missing.map_or(Ready::Next(last + 1 + (before.saturating_sub(gaps)) as u32), Ready::Missing))
+}
+
+#[cfg(test)]
+#[path = "plan_tests.rs"]
+mod tests;
