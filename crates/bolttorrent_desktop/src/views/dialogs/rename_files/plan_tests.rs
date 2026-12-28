@@ -145,6 +145,17 @@ fn a_name_that_is_too_long_is_shortened_with_its_subtitles() {
     assert_eq!(out.rows[1].new.clone().unwrap(), format!("{short}.ru.forced.srt"));
 }
 
+/// Letters of two bytes, and names whose end is nowhere near a space: it fits by the drive's own count.
+#[test]
+fn a_shortened_name_fits_whatever_its_letters_are() {
+    for long in ["слово ".repeat(60), "щ".repeat(300), "話".repeat(300), "a".repeat(300)] {
+        let r = reading(&["episode 1.mkv", "episode 2.mkv"]);
+        let short = r.shortened(0, &format!("{}.mkv", long.trim()));
+        assert!(short.ends_with('…') && short.len() > 60, "{short}");
+        assert_eq!(r.too_long(0, &format!("{short}.mkv")), 0, "{short}");
+    }
+}
+
 #[test]
 fn folders_that_count_alike_are_asked_about_and_counted_on() {
     let r = reading(&["Disc 1/episode 1.mkv", "Disc 1/episode 2.mkv", "Disc 2/episode 1.mkv", "Disc 2/episode 2-3.mkv"]);

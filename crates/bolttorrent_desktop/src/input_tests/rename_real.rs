@@ -16,7 +16,6 @@ use crate::{
     api::live::LiveBackend,
     model::StartOptions,
     prefs::{Look, Prefs},
-    views::dialogs::rename_files,
 };
 
 /// A torrent of real files in a folder of the test's own, all there.
@@ -229,7 +228,8 @@ fn undo_with_something_in_its_way(cx: &mut TestAppContext) {
 /// A whole path beyond 260 characters, each name of it allowed.
 #[gpui_kit::test]
 fn a_path_may_be_longer_than_260_characters(cx: &mut TestAppContext) {
-    let title = "очень длинное название серии ".repeat(5);
+    // Linux has room for 255 bytes in a name, and these letters take two.
+    let title = "очень длинное название серии ".repeat(if cfg!(target_os = "linux") { 4 } else { 5 });
     let folder = "f".repeat(60);
     let files: Vec<String> =
         (1..=2).map(|n| format!("Season 1/{folder}/episode {n} - {}.mkv", title.trim())).collect();
@@ -279,7 +279,7 @@ fn every_refusal_is_short(cx: &mut TestAppContext) {
         let names = [(0u32, "Lamp - S01E01.mkv".to_owned()), (3u32, third.to_owned())].into();
         let done = block_on(files.rename_files(&r.hash, names));
         let e = done.expect_err(says);
-        let said = rename_files::refusal::short(&format!("{e:#}"));
+        let said = crate::views::dialogs::rename_files::refusal::short(&format!("{e:#}"));
         assert!(said.contains(says) && !said.contains("Season 1"), "{said:?} of {e:#}");
         assert_eq!(disk(&r.home), before, "{said}");
     };
