@@ -631,7 +631,7 @@ impl RenameFilesView {
         cx.notify();
         let (ask, names) = (job.ask.clone(), job.out.names(&r));
         let renamed: Done = (r.files.iter())
-            .filter_map(|f| Some((f.index, f.name().to_owned(), names.get(&f.index)?.trim().to_owned())))
+            .filter_map(|f| Some((f.index, f.name().to_owned(), names.get(&f.index)?.clone())))
             .collect();
         let api = self.model.read(cx).backend().files();
         let model = self.model.clone();

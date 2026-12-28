@@ -334,3 +334,15 @@ fn the_example_is_the_largest_file(cx: &mut TestAppContext) {
     let b = w.box_in_focus().unwrap();
     assert_eq!(b.value(&mut w.cx), "setup");
 }
+
+/// A torrent's own name may begin with a space.
+#[gpui_kit::test]
+fn undo_gives_a_name_with_a_space_before_it_back(cx: &mut TestAppContext) {
+    let r = real("space", "Lamp", &[" episode 1.mkv", "episode 2.mkv"]);
+    let mut w = window(cx, &r);
+    let before = disk(&r.home);
+    ask(&mut w, &r.hash);
+    go(&mut w);
+    undo(&mut w);
+    assert_eq!(disk(&r.home), before);
+}

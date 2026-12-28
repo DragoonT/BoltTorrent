@@ -472,15 +472,17 @@ impl Shared {
     async fn rename_files(&self, hash: &str, names: BTreeMap<usize, String>) -> anyhow::Result<()> {
         let _guard = self.op_lock.lock().await;
         let (seed, meta) = self.to_rename(hash).await?;
-        let named = named(&meta);
+        let (named, own) = (named(&meta), original(&seed).ok());
         let mut paths = BTreeMap::new();
         for (index, name) in names {
             let file = named.files.iter().find(|f| f.index == index);
             let mut path = file.context("No such file in the torrent")?.path.clone();
-            *path.last_mut().context("bug: no name")? = name.trim().to_owned();
+            // Only the torrent itself gives a name with a space before or behind it: that one is given back as it was.
+            let own = own.iter().flat_map(|m| &m.files).find(|f| f.index == index).and_then(|f| f.path.last());
+            let name = if own == Some(&name) { name } else { name.trim().to_owned() };
+            *path.last_mut().context("bug: no name")? = name;
             paths.insert(index, path);
         }
-        let own = original(&seed).ok();
         self.rename_all(&seed, &meta, &named, own.as_ref(), paths).await
     }
 

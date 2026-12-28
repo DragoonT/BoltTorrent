@@ -134,9 +134,10 @@ impl FilesApi for DemoCalls {
                 let Some(old) = paths.get_mut(index as usize).and_then(|p| p.last_mut()) else {
                     bail!("No such file in the torrent");
                 };
-                let name = name.trim();
+                let is_own = own.get(index as usize).and_then(|p| p.last()) == Some(&name);
+                let name = if is_own { &name[..] } else { name.trim() };
                 if *old != name {
-                    if own.get(index as usize).and_then(|p| p.last()).is_none_or(|own| own != name) {
+                    if !is_own {
                         bolttorrent_core::disk::validate_file_name(name)?;
                     }
                     *old = name.to_owned();

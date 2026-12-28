@@ -505,7 +505,7 @@ impl Outcome {
     /// What the engine is asked for.
     pub fn names(&self, r: &Reading) -> BTreeMap<u32, String> {
         let files = r.files.iter().zip(&self.rows).filter(|(_, row)| row.goes());
-        files.filter_map(|(f, row)| Some((f.index, row.new.clone()?))).collect()
+        files.filter_map(|(f, row)| Some((f.index, row.new.as_deref()?.trim().to_owned()))).collect()
     }
 }
 
