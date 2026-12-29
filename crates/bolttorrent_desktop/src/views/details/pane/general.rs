@@ -462,7 +462,8 @@ impl DetailsView {
                             .child(theme::svg_icon("triangle-alert", 16., p.red))
                             .child(div().min_w_0().child(said)),
                     )
-                    .child(div().flex_shrink_0().child(mend)),
+                    // Under each other where the pane is narrower than all of them.
+                    .child(div().flex_shrink_0().max_w_full().child(mend)),
             );
         }
         if let Some(plate) = self.found_plate(t, true, p, cx) {
