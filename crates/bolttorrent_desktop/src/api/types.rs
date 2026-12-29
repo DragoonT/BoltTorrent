@@ -61,6 +61,12 @@ pub enum StateName {
 }
 
 impl StateName {
+    /// It is at work or waits for its turn: what "Pause all" is there for.
+    pub fn runs_or_waits(self) -> bool {
+        use StateName::*;
+        matches!(self, Downloading | Seeding | Queued | Checking | Reserving)
+    }
+
     /// Its files are checked or moved, or get their room ([`Torrent::share_is_of_files`]: what its percent is of).
     pub fn on_files(self) -> bool {
         matches!(self, StateName::Checking | StateName::Reserving | StateName::Moving)

@@ -522,7 +522,7 @@ struct MenuState {
 
 impl MenuState {
     fn of(s: &crate::api::Snapshot) -> Self {
-        use crate::api::{Kind, SpeedMode, StateName::*};
+        use crate::api::{Kind, SpeedMode, StateName};
         let any = |is: fn(&crate::api::StateName) -> bool| s.torrents.iter().any(|t| is(&t.state));
         let mut done: Vec<_> = s
             .torrents
@@ -533,8 +533,8 @@ impl MenuState {
         done.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
         MenuState {
             quiet: Some(s.settings.speed_mode == SpeedMode::Quiet),
-            running: any(|s| matches!(s, Downloading | Seeding | Queued | Checking)),
-            paused: any(|s| matches!(s, Paused)),
+            running: any(|s| s.runs_or_waits()),
+            paused: any(|s| *s == StateName::Paused),
             finished: done
                 .into_iter()
                 .take(FINISHED)
@@ -773,6 +773,8 @@ mod tests {
         assert_eq!(live(&s), (true, true), "one runs, one stands");
         s.torrents[1].state = StateName::Done;
         assert_eq!(live(&s), (false, true));
+        s.torrents[1].state = StateName::Reserving;
+        assert_eq!(live(&s), (true, true), "its room is being reserved");
         assert_eq!(live(&with(&[])), (false, false));
     }
 

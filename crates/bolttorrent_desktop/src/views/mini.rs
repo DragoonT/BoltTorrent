@@ -507,7 +507,7 @@ pub fn show_main_as(minimized: bool, cx: &mut App) {
 }
 
 fn downloads(t: &Torrent) -> bool {
-    t.kind == Kind::Intake && !t.finished && t.state == StateName::Downloading
+    t.kind == Kind::Intake && !t.finished && matches!(t.state, StateName::Downloading | StateName::Reserving)
 }
 
 fn queued(t: &Torrent) -> bool {
@@ -572,14 +572,11 @@ fn busy_line(torrents: &[Torrent], scope: Option<Kind>) -> Option<String> {
 /// What «Приостановить все» would do: stop what runs or waits (true), start again what was
 /// stopped by hand (false), or nothing.
 fn pause_all(torrents: &[Torrent], scope: Option<Kind>) -> Option<bool> {
-    use StateName::*;
-    let any = |states: &[StateName]| {
-        torrents.iter().any(|t| within(t, scope) && states.contains(&t.state))
-    };
-    if any(&[Downloading, Seeding, Queued, Checking]) {
+    let any = |is: fn(StateName) -> bool| torrents.iter().any(|t| within(t, scope) && is(t.state));
+    if any(StateName::runs_or_waits) {
         Some(true)
     } else {
-        any(&[Paused]).then_some(false)
+        any(|s| s == StateName::Paused).then_some(false)
     }
 }
 
@@ -902,6 +899,12 @@ fn torrent_row(t: &Torrent, scope: Option<Kind>, p: &Palette) -> Div {
                 .child(speed),
         );
     }
+    // Nothing comes yet: what it does, and how far that is.
+    if t.state == StateName::Reserving {
+        let share = percent(f64::from(t.check_fraction.unwrap_or(0.)));
+        let said = |text: String| div().flex_shrink_0().text_color(p.text_2).child(text);
+        return line.child(name).child(said(present::state_word(t).to_owned())).child(said(share));
+    }
     let (strip, value) = match t.kind {
         Kind::Intake => {
             let fraction = t.progress_bytes as f64 / t.selected_bytes.max(1) as f64;
@@ -1042,5 +1045,14 @@ mod tests {
         );
         assert_eq!(eta_line(&torrents, Some(Kind::Air)), None);
         assert_eq!(eta_line(&torrents[1..], None), None, "no lone dash");
+    }
+
+    /// A download whose room is being reserved is one of those at work (issue #176).
+    #[test]
+    fn one_that_gets_its_room_is_shown_and_can_be_paused() {
+        let list = [torrent("takes", Kind::Intake, StateName::Reserving), torrent("paused", Kind::Intake, StateName::Paused)];
+        assert_eq!(pause_all(&list, None), Some(true));
+        assert_eq!(pause_all(&list[..1], None), Some(true));
+        assert_eq!(names(&busiest(&list, None)), ["takes"]);
     }
 }
