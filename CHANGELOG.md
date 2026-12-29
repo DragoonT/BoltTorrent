@@ -25,6 +25,8 @@ items into the signed update file. -->
 - **Delete unticked** on the Files tab does what its question says when some of the files are gone from the disk already. Those that are there are
   deleted, the others are only marked as deleted, and the files you keep stay complete. Until now nothing was deleted then. If none of them is there,
   BoltTorrent says so and offers to mark them. Files of which only the parts in the hidden folder are kept are no longer counted
+- The percentage of a check counts only what is really read. A torrent with one file of many on the disk stood at 1.6% while that file was at 36%,
+  and then jumped to the end. The same goes for the check of chosen files, of a folder you point at, and for the list of what the disk does
 
 ## 2.9.3 — 2026-12-29
 

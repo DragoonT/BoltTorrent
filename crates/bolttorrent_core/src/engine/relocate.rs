@@ -40,7 +40,7 @@ pub(super) struct Verifying {
 impl Verifying {
     /// How far the check is, 0.0..=1.0.
     pub(super) fn fraction(&self) -> f32 {
-        let total = self.check.total_length().max(1);
+        let total = self.check.bytes_to_check().max(1);
         (self.check.checked_bytes() as f64 / total as f64).min(1.0) as f32
     }
 }

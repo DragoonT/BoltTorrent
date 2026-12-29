@@ -49,6 +49,9 @@ pub(super) struct Work {
     now: Option<u32>,
     /// Files were asked for since they were opened.
     new_files: bool,
+    /// Pieces with a byte on no disk when the files were opened: they are gone past without a read, and are no part
+    /// of `total` (issue #192).
+    not_there: BTreeSet<u32>,
     /// Bytes to read in all, and read.
     pub(super) total: u64,
     done: u64,
@@ -77,6 +80,7 @@ impl Work {
             read: BTreeMap::new(),
             now: None,
             new_files: false,
+            not_there: BTreeSet::new(),
             total: 0,
             done: 0,
             began: None,
@@ -152,6 +156,30 @@ impl Work {
     pub(super) fn opened(&mut self, reader: &super::Reader) {
         self.began.get_or_insert_with(Instant::now);
         self.on_disk.extend(reader.lengths.iter().map(|(i, len)| (*i, *len)));
+        self.leave_out_missing();
+    }
+
+    fn leave_out_missing(&mut self) {
+        let is_short = |index: usize, piece: u32| {
+            let Some(there) = self.on_disk.get(&index) else { return false };
+            let Some(f) = self.layout.files.get(index) else { return false };
+            let end = u64::from(piece) * u64::from(self.layout.piece_length) + self.piece_len(piece);
+            there.unwrap_or(0) < end.min(f.offset_in_torrent + f.len) - f.offset_in_torrent
+        };
+        let found: Vec<u32> = (self.todo.iter().copied())
+            .filter(|p| !self.not_there.contains(p) && self.layout.files_of_piece(*p).any(|i| is_short(i, *p)))
+            .collect();
+        for piece in found {
+            self.total = self.total.saturating_sub(self.piece_len(piece));
+            self.not_there.insert(piece);
+        }
+    }
+
+    /// The piece is dealt with: so much more is read, unless it was no part of the amount.
+    fn is_past(&mut self, piece: u32) {
+        if !self.not_there.contains(&piece) {
+            self.done += self.piece_len(piece);
+        }
     }
 
     pub(super) fn todo(&self) -> Vec<u32> {
@@ -172,7 +200,7 @@ impl Work {
     pub(super) fn put_off(&mut self, piece: u32) {
         if self.todo.remove(&piece) {
             self.later.push(piece);
-            self.done += self.piece_len(piece);
+            self.is_past(piece);
         }
     }
 
@@ -196,7 +224,7 @@ impl Work {
         };
         self.lost |= lost;
         self.gained |= gained;
-        self.done += self.piece_len(piece);
+        self.is_past(piece);
         self.moved = Some(Instant::now());
         self.todo.remove(&piece);
         self.note(piece, Told { read, lost })
@@ -349,5 +377,43 @@ impl Work {
             again,
             cut: 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use librqbit::{CreateTorrentOptions, NameRules, create_torrent, spawn_utils::BlockingSpawner};
+
+    /// Issue #192: what is on no disk is not read, so it is no part of the amount.
+    #[tokio::test]
+    async fn only_what_is_there_counts() {
+        const PIECE: u64 = 16384;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("t");
+        std::fs::create_dir_all(&root).unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(root.join(name), vec![7; 2 * PIECE as usize]).unwrap();
+        }
+        let options = CreateTorrentOptions { piece_length: Some(PIECE as u32), ..Default::default() };
+        let made = create_torrent(&root, options, &BlockingSpawner::new(1)).await.unwrap();
+        let bytes = made.as_bytes().unwrap();
+        let meta = Metainfo::parse_with(&bytes, NameRules::Utf8).unwrap();
+        let mut work = Work::new(TorrentLayout::of(bytes, NameRules::Utf8).unwrap(), &meta);
+        work.add(&[0, 1, 2].into());
+        assert_eq!(work.total, 6 * PIECE);
+        // b is gone, c is cut short in its second piece.
+        work.on_disk.extend([(0, Some(2 * PIECE)), (1, None), (2, Some(PIECE + 5))]);
+        work.leave_out_missing();
+        work.leave_out_missing();
+        assert_eq!(work.total, 3 * PIECE);
+        let mut seen = Vec::new();
+        while let Some(piece) = work.next() {
+            let read = if [2, 3, 5].contains(&piece) { PieceRead::NotThere(vec![1]) } else { PieceRead::Whole };
+            work.settle(piece, read, false, false);
+            seen.push(work.done / PIECE);
+        }
+        assert_eq!(seen, [1, 2, 2, 2, 3, 3]);
+        assert!((work.fraction() - 1.0).abs() < f32::EPSILON);
     }
 }

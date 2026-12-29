@@ -1146,6 +1146,8 @@ impl ManagedTorrent {
                 ManagedTorrentState::Initializing(i) => {
                     resp.state = S::Initializing { paused: g.paused };
                     resp.progress_bytes = i.get_checked_bytes();
+                    // What is on no disk is not read (issue #192).
+                    resp.total_bytes = i.progress.to_read(resp.total_bytes);
                     resp.check = Some(i.check_stats());
                     resp.reserving = self.shared.reserving.told();
                 }

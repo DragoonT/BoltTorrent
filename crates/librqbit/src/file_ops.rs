@@ -101,6 +101,11 @@ impl<'a> FileOps<'a> {
         let known = |piece: ValidPieceIndex| {
             known_missing.is_some_and(|m| m.get(piece.get() as usize).is_some_and(|b| *b))
         };
+        if let Some(missing) = known_missing {
+            let lengths = self.meta.lengths();
+            let pieces = missing.iter_ones().filter_map(|p| lengths.validate_piece_index(p.try_into().ok()?));
+            progress.goes_past(pieces.map(|p| u64::from(lengths.piece_length(p))).sum());
+        }
         if !self.meta.has_v1_hashes() {
             return self.initial_check_v2(progress, pause_requested, known);
         }
@@ -193,7 +198,7 @@ impl<'a> FileOps<'a> {
                     some_files_broken = true;
                 }
             }
-            progress.advance(u64::from(piece_info.len));
+            progress.advance(u64::from(piece_info.len), !skipped);
 
             if some_files_broken {
                 trace!(
@@ -339,11 +344,11 @@ impl<'a> FileOps<'a> {
             }
             let index = piece_info.piece_index;
             if known_missing(index) {
-                progress.advance(u64::from(piece_info.len));
+                progress.advance(u64::from(piece_info.len), false);
                 continue;
             }
             let checked = self.check_piece_v2(index);
-            progress.advance(u64::from(piece_info.len));
+            progress.advance(u64::from(piece_info.len), true);
             match checked {
                 Ok(Some(true)) => {
                     have_pieces.set(index.get() as usize, true);
@@ -774,6 +779,38 @@ mod tests {
         }
     }
 
+    /// Issue #192: the same of a torrent without v1 hashes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_v2_check_counts_only_what_it_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("t");
+        std::fs::create_dir_all(&root).unwrap();
+        let (a, b) = (vec![3; 40_000], vec![7; 50_000]);
+        std::fs::write(root.join("a.bin"), &a).unwrap();
+        std::fs::write(root.join("b.bin"), &b).unwrap();
+        let options = crate::CreateTorrentOptions {
+            piece_length: Some(16384),
+            format: crate::TorrentFormat::V2,
+            ..Default::default()
+        };
+        let created =
+            crate::create_torrent(&root, options, &crate::spawn_utils::BlockingSpawner::new(1)).await.unwrap();
+        let meta = TorrentMetadata::of(created.as_bytes().unwrap());
+        let on_disk: Vec<Option<u64>> =
+            meta.file_infos.iter().map(|f| (f.relative_filename.to_str() != Some("b.bin")).then_some(f.len)).collect();
+        let missing = crate::torrent_state::on_disk::missing_pieces(meta.lengths(), &meta.file_infos, &on_disk);
+        let files = MemFiles { files: RwLock::new(vec![a, Vec::new(), Vec::new()]), ..Default::default() };
+        let progress = crate::torrent_state::check_progress::CheckProgress::new(meta.file_infos.len());
+        let have = FileOps::new(&meta, &files)
+            .initial_check(&progress, &std::sync::atomic::AtomicBool::new(false), Some(&missing))
+            .unwrap();
+        assert_eq!(have.count_ones(), 3, "a is whole");
+        let total = meta.lengths().total_length();
+        assert_eq!(progress.bytes(), progress.to_read(total));
+        assert!(progress.bytes() < total - 40_000, "{} of {total}", progress.bytes());
+        assert_eq!(progress.files(&meta.file_infos).stats.position, total);
+    }
+
     /// Issue #9: the full check says, file by file, what it read and what it found whole, and
     /// which file could not be read; a piece counts once it is read.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -851,8 +888,9 @@ mod tests {
             [true, true, false, false, false]
         );
         assert_eq!(files.read.load(Ordering::Relaxed), 2 * 16384, "pieces 0 and 1 only");
-        // It went past every byte all the same: the count ends at the whole torrent.
-        assert_eq!(progress.bytes(), 70_000);
+        // Issue #192: and only these are its amount; its place goes on to the end.
+        assert_eq!((progress.bytes(), progress.to_read(70_000)), (2 * 16384, 2 * 16384));
+        assert_eq!(progress.files(file_infos).stats.position, 70_000);
         assert_eq!(progress.files(file_infos).good, vec![2 * 16384, 0, 0]);
     }
 }
