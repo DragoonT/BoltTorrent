@@ -75,8 +75,6 @@ pub fn text_w_in(window: &mut Window, text: &str, size: f32, weight: FontWeight)
 pub struct Tok {
     /// `--card`: inputs and outlined buttons.
     pub card: Hsla,
-    /// `--card2`: the framed highlight of the sidebar and the pane tabs.
-    pub card2: Hsla,
     /// `--sel`: a selected row.
     pub sel: Hsla,
     /// `--hov`: a row under the mouse.
@@ -92,14 +90,38 @@ pub fn tok(p: &Palette) -> Tok {
     // The theme preset holds them (`theme::Tokens::card` …), so every Classic preset has its own.
     Tok {
         card: p.card,
-        card2: p.card2,
         sel: p.sel,
         hov: p.hov,
-        btn: p.text,
-        btn_tx: p.bg,
+        btn: p.main,
+        btn_tx: p.main_ink,
         track: p.piece_miss,
     }
 }
+
+/// A part of the window as a sheet on the ground behind it (`ClassicLayout::sheets`). Its children lie
+/// one under another; [`sheet_corners`] goes last.
+pub fn sheet(p: &Palette) -> Div {
+    div()
+        .relative()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded(theme::r(SHEET_R))
+        .bg(p.bg)
+}
+
+/// The hairline round a sheet: over it, so that it takes no room.
+pub fn sheet_edge(p: &Palette) -> Div {
+    div().cover().rounded(theme::r(SHEET_R)).border_1().border_color(p.line)
+}
+
+/// The same with the corners: what is shaded or scrolls under one would show it square.
+pub fn sheet_corners(p: &Palette) -> Div {
+    let corners = crate::views::dialogs::round_corners(theme::r(SHEET_R), 0., None, p.ground);
+    div().cover().child(corners).child(sheet_edge(p))
+}
+
+const SHEET_R: f32 = 12.;
 
 pub use crate::views::tip::tip;
 
@@ -392,6 +414,12 @@ pub fn progress(frac: f32, text: String, fill: Hsla, width: f32, window: &Window
                 .text_color(if nothing { p.text_3 } else { p.text })
                 .child(text),
         )
+}
+
+/// The figure of a progress cell where a bar would say nothing: all of it is here, or nobody knows
+/// how much is. It stands where the figures of the bars end.
+pub fn share_alone(text: String, width: f32, p: &Palette) -> Div {
+    div().w(px(width)).pr(px(BAR_END)).flex().justify_end().whitespace_nowrap().text_color(p.text_3).child(text)
 }
 
 /// How thick a progress bar is.

@@ -54,7 +54,7 @@ fn check_badge(p: &Palette) -> Div {
 }
 
 /// A look drawn in a few blocks of the theme on screen: Tablo's tiles over the list, Classic's
-/// menu, tool bar, side bar and rows.
+/// menu, tool bar, side bar, and the sheets of its table and its details.
 fn look_pic(l: Look, p: &Palette) -> Div {
     let at =
         |x: f32, y: f32, w: f32, h: f32| div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h));
@@ -87,20 +87,28 @@ fn look_pic(l: Look, p: &Palette) -> Div {
         }
         Look::Classic => {
             let soft = theme::mix(p.k, p.bg, if p.dark { 0.16 } else { 0.12 });
-            let rowb = |y: f32| at(30., y, 74., 6.).rounded(px(3.)).bg(p.raise_3);
-            pic.child(at(0., 0., 110., 9.).bg(p.raise_2))
-                .child(at(4., 12., 40., 6.).rounded(px(3.)).bg(p.text))
-                .child(at(0., 21., 26., 47.).bg(p.raise_2))
+            let rowb = |y: f32| at(33., y, 68., 4.).rounded(px(2.)).bg(p.raise_3);
+            let sheet = |y: f32, h: f32| at(28., y, 78., h).rounded(px(4.)).bg(p.bg).border_1().border_color(p.line);
+            pic.bg(p.ground)
+                .child(at(4., 4., 7., 4.).rounded(px(2.)).bg(p.text_3))
+                .child(at(14., 4., 30., 4.).rounded(px(2.)).bg(p.raise_3))
+                .child(at(4., 12., 26., 6.).rounded(px(3.)).bg(p.main))
+                .child(at(4., 24., 19., 5.).rounded(px(2.)).bg(p.raise_3))
+                .child(at(4., 33., 14., 3.).rounded(px(2.)).bg(p.raise_3))
+                .child(at(4., 40., 16., 3.).rounded(px(2.)).bg(p.raise_3))
+                .child(sheet(21., 26.))
+                .child(sheet(50., 15.))
+                .child(at(33., 55., 16., 5.).rounded(px(2.)).bg(p.text))
+                .child(at(54., 55., 46., 5.).rounded(px(2.)).bg(p.raise_3))
                 .child(
-                    at(30., 25., 74., 6.)
-                        .rounded(px(3.))
+                    at(31., 25., 72., 5.)
+                        .rounded(px(2.))
                         .overflow_hidden()
                         .bg(soft)
                         .child(at(0., 0., 2., 6.).bg(p.k)),
                 )
-                .child(rowb(35.))
-                .child(rowb(45.))
-                .child(rowb(55.))
+                .child(rowb(33.))
+                .child(rowb(40.))
         }
     }
 }
@@ -309,18 +317,26 @@ impl SettingsView {
                 .text_color(p.text_2)
                 .child(title)
                 .when(dark == p.dark, |d| d.child(now_pill(p)));
-            // Four to a row; a short row keeps the tiles as wide as a full one.
-            let mut grid = div().flex().gap(px(10.));
-            let mut n = 0;
-            for pr in theme::presets(look, dark) {
-                let on = theme::chosen(a, look, dark).key == pr.key;
-                grid = grid.child(self.preset_tile(pr, on, a, live, p, cx));
-                n += 1;
+            // Four to a row, or all five, which large text has no room for; a short row keeps the tiles
+            // as wide as a full one.
+            let all: Vec<&'static Preset> = theme::presets(look, dark).collect();
+            let per = match all.len() {
+                ..=4 => 4,
+                _ if ui::text_scale() > 1.05 => 3,
+                n => n,
+            };
+            out = out.child(head);
+            for (i, line) in all.chunks(per).enumerate() {
+                let mut grid = div().flex().gap(px(10.)).when(i > 0, |d| d.mt(px(10.)));
+                for &pr in line {
+                    let on = theme::chosen(a, look, dark).key == pr.key;
+                    grid = grid.child(self.preset_tile(pr, on, a, live, p, cx));
+                }
+                for _ in line.len()..per {
+                    grid = grid.child(div().rest());
+                }
+                out = out.child(grid);
             }
-            for _ in n..4 {
-                grid = grid.child(div().rest());
-            }
-            out = out.child(head).child(grid);
         }
         out
     }
@@ -490,8 +506,10 @@ impl SettingsView {
     ) -> Div {
         let saved = a.accent(look);
         let own = theme::chosen(a, look, p.dark).tokens;
+        // Classic's own accent is two colours, or one (`Tokens::accent`).
+        let two = look == Look::Classic && own.accent.is_none();
         let own_color: Hsla = gpui_kit::rgba(match look {
-            Look::Classic => own.blue,
+            Look::Classic => own.accent.map_or(own.blue, |a| a.0),
             Look::Tablo => own.green,
         })
         .into();
@@ -522,7 +540,7 @@ impl SettingsView {
                     div()
                         .flex()
                         .child(div().size(px(16.)).rounded_full().bg(own_color))
-                        .when(look == Look::Classic && air, |d| {
+                        .when(two && air, |d| {
                             d.child(
                                 div()
                                     .ml(px(-6.))

@@ -219,6 +219,18 @@ impl Appearance {
         *slot = key.to_owned();
     }
 
+    /// Classic in the colours it had until December 2026, blue for downloads and green for seeds, or in those
+    /// of now. A theme somebody chose is neither, and stays.
+    pub fn with_classic_before(mut self, before: bool) -> Self {
+        for (dark, now, then) in [(true, "classic-dark", "classic-blue"), (false, "classic-light", "classic-blue-light")] {
+            let (from, to) = if before { (now, then) } else { (then, now) };
+            if self.preset_key(Look::Classic, dark) == from {
+                self.set_preset(Look::Classic, dark, to);
+            }
+        }
+        self
+    }
+
     /// The look's accent as 0xRRGGBB, when it has its own and it reads.
     pub fn accent(&self, look: Look) -> Option<u32> {
         self.accent_text(look).and_then(parse_hex)

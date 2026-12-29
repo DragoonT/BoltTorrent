@@ -393,9 +393,13 @@ Besides the peers and trackers of your torrents:
 - Two looks, asked at the first start and changed at any time in **Settings → Appearance**. **Tablo** has big figures, a
   speed chart and a details panel. **Classic** has menus, a toolbar, a sidebar with filters and a dense table, as
   qBittorrent users expect
-- Light and dark, 14 themes, your own accent colour, fonts, text size from 90 to 125 %, density, corners and the Mica
+- Light and dark, 16 themes, your own accent colour, fonts, text size from 90 to 125 %, density, corners and the Mica
   backdrop of Windows 11
 - Panels, columns, tiles, tabs and Classic's toolbar buttons can be rearranged or hidden
+- The General tab of Classic's details has two ways, switched by the two signs at the end of the tabs: a summary (the
+  percentage in large figures, a graph of the speed, the peers and the ratio; with nothing selected, all torrents
+  together), or all the figures one under another
+- **View → Classic as before** draws Classic in one piece, in the order and the colours it had until 2.9.3
 - A speed graph at the foot of Classic's sidebar, over 3 minutes, 30 minutes or 24 hours: download above the middle line,
   upload below it, each with a scale of its own, your speed limits as dashed lines
 - English, Russian, French, Portuguese (Brazil), Hungarian, Italian, Polish and Simplified Chinese, and

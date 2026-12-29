@@ -163,6 +163,18 @@ pub enum PaneDock {
     Hidden,
 }
 
+/// What «Общее» of the details pane shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum General {
+    /// The share in big figures, the speed as a graph, the facts beside it; with nothing picked, all
+    /// torrents together.
+    #[default]
+    Summary,
+    /// As it was until December 2026: the pieces over the whole width, every figure under them.
+    Figures,
+}
+
 /// The parts of Classic's status bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -226,10 +238,18 @@ pub const PANE_W_MIN: f32 = 400.;
 
 pub const PANE_W_MAX: f32 = 760.;
 
+/// Between two sheets of the window, and between them and its edge.
+pub const SHEET_GAP: f32 = 8.;
+
 /// «Классика».
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Value")]
 pub struct ClassicLayout {
+    /// The table and the panes are sheets on a darker ground, and the rows say only what there is to
+    /// say: no dashes, no bar for what is whole, colour for speeds and states alone. Off: the window is
+    /// in one piece, as it was until December 2026.
+    pub sheets: bool,
+    pub general: General,
     /// Every column once, in the table's order.
     pub columns: Vec<Column>,
     /// Columns the user hid (never the name).
@@ -280,6 +300,8 @@ pub struct ClassicLayout {
 impl Default for ClassicLayout {
     fn default() -> Self {
         Self {
+            sheets: true,
+            general: General::Summary,
             columns: Column::ALL.to_vec(),
             hidden: Column::EXTRA.to_vec(),
             widths: BTreeMap::new(),
@@ -316,6 +338,8 @@ impl From<Value> for ClassicLayout {
     fn from(v: Value) -> Self {
         let m = object(v);
         let mut l = Self::default();
+        pick(&m, "sheets", &mut l.sheets);
+        pick(&m, "general", &mut l.general);
         pick_list(&m, "columns", &mut l.columns);
         pick_list(&m, "hidden", &mut l.hidden);
         hide_new(&m, &Column::EXTRA, &mut l.hidden);
@@ -373,6 +397,17 @@ impl ClassicLayout {
         self.pane_w = self.pane_w.clamp(PANE_W_MIN, PANE_W_MAX);
         dedup(&mut self.status_hidden);
         self
+    }
+
+    /// Between the parts of the window: nothing where it is in one piece.
+    pub fn gap(&self) -> f32 {
+        if self.sheets { SHEET_GAP } else { 0. }
+    }
+
+    /// Classic as it was until December 2026, or as it is now (`AppModel::turn_classic_before`).
+    pub fn set_before(&mut self, before: bool) {
+        self.sheets = !before;
+        self.general = if before { General::Figures } else { General::Summary };
     }
 
     /// The least a column of the pane's tables is dragged to.

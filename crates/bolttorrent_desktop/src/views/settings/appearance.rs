@@ -236,9 +236,9 @@ impl SettingsView {
     ) -> Div {
         // The header, the words and the buttons under the drawing.
         let room = h - 64. - ui::GROUP_GAP - 200. * ui::text_scale();
-        let (a, look, kind) = {
+        let (a, look, kind, sheets) = {
             let m = self.model.read(cx);
-            (m.prefs.appearance.clone(), m.look(), m.mode)
+            (m.prefs.appearance.clone(), m.look(), m.mode, m.prefs.layout.classic.sheets)
         };
         let (l, pr, accent) = self.shown(&a, look, p.dark);
         let q = Palette::of(&pr.tokens, pr.dark, kind, false, l, accent);
@@ -250,7 +250,7 @@ impl SettingsView {
             .size_full()
             .pt(px(ui::GROUP_GAP))
             .col()
-            .child(preview::window(l, &q, w, room))
+            .child(preview::window(l, &q, w, room, sheets))
             .child(
                 div()
                     .mt(px(14.))

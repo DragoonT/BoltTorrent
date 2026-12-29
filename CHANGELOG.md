@@ -13,6 +13,13 @@ items into the signed update file. -->
 
 - `.torrent` files that some sites write a little wrong open now, those from aidoru-online.me among them. BoltTorrent called them damaged because of
   something it does not need, such as a list of trackers in the wrong form. It passes over that now and takes the main tracker
+- **Classic has a new look.** The table and the details lie on a darker ground as sheets of their own, in lemon and blue. A row says only what there is
+  to say: no dashes, a longer bar for what still downloads and none for what is complete, speeds in colour. Every column, button and section is where it was
+- The **General** tab of Classic's details opens on a summary: the percentage in large figures, a graph of the speed, the peers and the ratio beside it.
+  With nothing selected it shows all your torrents together. Two signs at the end of the tabs switch between the summary and all the figures in their old
+  order
+- Prefer it as it was? **View → Classic as before** brings back the old window, its order and its colours in one press, and the same press returns the new
+  one. The blue and green colours are also a theme of their own in **Settings → Appearance**
 
 ## 2.9.3 — 2026-12-29
 

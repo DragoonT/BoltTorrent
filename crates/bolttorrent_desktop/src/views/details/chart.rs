@@ -340,6 +340,14 @@ impl DetailsView {
         chart_of(&past, span, (color.opacity(0.55), color), tall, p)
     }
 
+    /// The chart on the shortest span with something in it, whatever the others show; none where
+    /// nothing went lately.
+    pub(super) fn lately(&self, t: &Torrent, color: Hsla, tall: f32, p: &Palette) -> Option<AnyElement> {
+        let past = self.past(t);
+        let span = past.opens_on();
+        past.has(span).then(|| chart_of(&past, span, (color.opacity(0.55), color), tall, p))
+    }
+
     fn span_switch(
         &self,
         now: ChartSpan,

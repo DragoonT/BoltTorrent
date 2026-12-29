@@ -536,6 +536,8 @@ fn the_facts_stand_beside_their_labels(cx: &mut TestAppContext) {
         let hash = w.download("Arch");
         w.click_at(row(&hash).leak());
         w.frames(3);
+        w.update_model(|m, cx| m.edit_layout(|l| l.classic.general = crate::layout::General::Figures, cx));
+        w.frames(2);
         let facts = ["pane-left", "pane-done", "pane-speed", "pane-sent", "pane-ratio-now"];
         let lefts: Vec<_> = facts.iter().map(|f| bounds(&mut w, f).left()).collect();
         assert!(lefts.windows(2).all(|x| x[0] == x[1]), "{lefts:?}");

@@ -21,7 +21,7 @@ use crate::{
     api::{AppSettings, Kind},
     i18n::{L, Lf},
     layout::{
-        ClassicLayout, Column, InspectorDock, Layout, PaneDock, Panel, Section, StatusItem,
+        ClassicLayout, Column, General, InspectorDock, Layout, PaneDock, Panel, Section, StatusItem,
         TabloLayout, Tile,
     },
     model::AppModel,
@@ -186,6 +186,24 @@ impl SettingsView {
         let before = self.model.read(cx).prefs.layout.clone();
         self.model.update(cx, |m, cx| m.edit_tabs(edit, cx));
         self.layout_saved(before, cx);
+    }
+
+    /// «Классика как раньше», on or off; «Отменить» puts the layout and the colours back.
+    fn turn_before(&mut self, cx: &mut Context<Self>) {
+        let (l, a) = {
+            let m = self.model.read(cx);
+            (m.prefs.layout.clone(), m.prefs.appearance.clone())
+        };
+        self.model.update(cx, |m, cx| m.turn_classic_before(cx));
+        self.saved(
+            move |this, cx| {
+                this.model.update(cx, |m, cx| {
+                    put_layout(m, l, cx);
+                    m.set_appearance(a, cx);
+                })
+            },
+            cx,
+        );
     }
 
     /// The layout was `before`: if it changed, the toast offers to put it back.
@@ -711,6 +729,36 @@ impl SettingsView {
                 }),
             );
 
+        let before = ui::switch_row("lay-before", !c.sheets, crate::views::classic::title::before_label(), p, window, cx)
+            .hint(L(
+                "The window in one piece, the General tab in its old order, the old colours.",
+                "Окно сплошное, вкладка «Общее» в прежнем порядке, прежние цвета",
+            ))
+            .keywords("old look islands sheets старый вид прежний острова листы вернуть")
+            .changed(
+                !c.sheets,
+                cx.listener(|this, _, _, cx| this.turn_before(cx)),
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.turn_before(cx)));
+        let ways = [
+            (General::Summary, L("Summary", "Сводка")),
+            (General::Figures, L("All figures", "Все цифры")),
+        ];
+        let way = ui::choice("lay-general", &ways, c.general, p, |v| {
+            Box::new(cx.listener(move |this, _, _, cx| this.edit_arrangement(cx, |l| l.classic.general = v)))
+        });
+        let d_general = d.general;
+        let general = ui::Row::new("lay-general-row", L("The General tab of the details", "Вкладка «Общее» в подробностях"))
+            .hint(L(
+                "Summary: the main things large and a graph of the speed. All figures: the pieces and every line, as before. The two signs at the end of the tabs switch it too.",
+                "Сводка: главное крупно и график скорости. Все цифры: куски и все строки, как раньше. То же переключают два значка в конце ряда вкладок",
+            ))
+            .control(way)
+            .changed(
+                c.general != d_general,
+                cx.listener(move |this, _, _, cx| this.edit_arrangement(cx, |l| l.classic.general = d_general)),
+            );
+
         let side_line = Lf!(
             "{side_w:.0} px. Drag its right edge to change it; a double click there makes it 214 again.",
             "{side_w:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт\u{a0}214",
@@ -920,7 +968,7 @@ impl SettingsView {
             );
 
         ui::Group::new(L("Classic", "Классика"))
-            .rows([pane, side, sections_row, columns_row, labels])
+            .rows([before, pane, general, side, sections_row, columns_row, labels])
             // A Mac has its menus at the top of the screen.
             .rows((!cfg!(target_os = "macos")).then_some(menu))
             .rows([status])

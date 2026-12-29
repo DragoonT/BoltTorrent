@@ -112,6 +112,8 @@ actions!(
         /// View → Look
         LookTablo,
         LookClassic,
+        /// View → Classic as before: the window in one piece, everything in its old place and colours
+        ClassicBefore,
         /// View → Both networks: the merged list shows Intake and Air (the sidebar's «Все»)
         ShowBothNets,
         /// File → Quit
@@ -397,6 +399,11 @@ pub struct ClassicView {
     table_h: f32,
     /// The place of a unit after a size and after a speed (`amount`), this frame.
     units: (f32, f32),
+    /// The window is made of sheets (`ClassicLayout::sheets`), this frame.
+    sheets: bool,
+    /// Something in the list was not whole since the window opened: the bars have their room, and
+    /// keep it when the last download is done.
+    bars: bool,
     /// The menu bar is shown by Alt while the layout hides it.
     menu_peek: bool,
     /// Alt on its way down and up; the bar while the keys walk along it.
@@ -524,6 +531,8 @@ impl ClassicView {
             table_w: 0.,
             table_h: 0.,
             units: (0., 0.),
+            sheets: true,
+            bars: false,
             menu_peek: false,
             alt: Default::default(),
             walk: None,
@@ -570,9 +579,13 @@ impl ClassicView {
         }
     }
 
-    /// The width of the side bar as drawn (0 when it is hidden), with its border.
+    /// The width of the side bar as drawn (0 when it is hidden), with its border if it has one.
     fn side_room(l: &ClassicLayout) -> f32 {
-        if l.side { Self::side_w(l) + 1. } else { 0. }
+        match (l.side, l.sheets) {
+            (false, _) => 0.,
+            (true, true) => Self::side_w(l),
+            (true, false) => Self::side_w(l) + 1.,
+        }
     }
 
     fn drag_side(&mut self, ev: &DragMoveEvent<SideDrag>, cx: &mut Context<Self>) {
@@ -968,6 +981,7 @@ impl Render for ClassicView {
             self.section_drop = None;
         }
         let l = self.layout(cx);
+        self.sheets = l.sheets;
         // A menu bar put away takes its open menu with it.
         if self.bar.is_some() && !self.menus_shown(cx) {
             self.bar = None;
@@ -976,7 +990,7 @@ impl Render for ClassicView {
         self.tall = Self::tall_enough(vp.height.as_f32());
         self.speed_spare = Self::speed_spare(vp.height.as_f32());
         let main_h = vp.height.as_f32() - title_h() - tool_h() - status_h();
-        let main_w = vp.width.as_f32() - Self::side_room(&l);
+        let main_w = pane::main_width(&l, vp.width.as_f32());
         let folded = self.model.read(cx).panes.pane_folded;
         // The details in a window of their own leave the table the whole main area.
         let detached = popout::is_open(cx, Panel::Details);
@@ -997,29 +1011,42 @@ impl Render for ClassicView {
             self.side_as = Some(l.side);
         }
         self.table_w = match pane_dock {
-            PaneDock::Right if !folded => {
-                main_w - 1. - l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN))
-            }
+            PaneDock::Right if !folded => main_w - l.gap().max(1.) - pane::beside(&l, main_w),
             _ => main_w,
         };
 
         self.table_h = match pane_dock {
-            PaneDock::Bottom if folded => main_h - STRIP_H,
+            PaneDock::Bottom if folded => main_h - l.gap() - STRIP_H,
             PaneDock::Bottom => main_h - l.pane_h.min(Self::pane_max(main_h)),
             _ => main_h,
         };
 
+        // The ground round the sheets; the sidebar has an edge of its own.
+        let (gap, lead) = (l.gap(), if l.side { 0. } else { l.gap() });
         let main = if f.stats_open {
+            let page = StatsView::page(&self.stats);
+            let page = match l.sheets {
+                true => ui::sheet(&p).flex_1().min_h_0().child(page).child(ui::sheet_corners(&p)).into_any_element(),
+                false => page.into_any_element(),
+            };
             div()
                 .relative()
                 .rest()
                 .min_h_0()
                 .col()
-                .child(StatsView::page(&self.stats))
+                .pl(px(lead))
+                .pr(px(gap))
+                .child(page)
                 .into_any_element()
         } else {
             let table = self.render_table(&f, window, cx);
-            let pane = (pane_dock != PaneDock::Hidden)
+            let table = match l.sheets {
+                true => ui::sheet(&p).rest().min_h_0().child(table).child(ui::sheet_corners(&p)).into_any_element(),
+                false => table,
+            };
+            // A pane folded beside the table is not there at all, nor is the gap before it.
+            let gone = l.sheets && folded && pane_dock == PaneDock::Right;
+            let pane = (pane_dock != PaneDock::Hidden && !gone)
                 .then(|| self.render_pane(&f, &l, (main_w, main_h), window, cx));
             div()
                 .id("cl-main")
@@ -1027,6 +1054,9 @@ impl Render for ClassicView {
                 .min_h_0()
                 .flex()
                 .when(pane_dock != PaneDock::Right, |d| d.flex_col())
+                .gap(px(gap))
+                .pl(px(lead))
+                .pr(px(gap))
                 .on_drag_move(
                     cx.listener(|this, ev: &DragMoveEvent<PaneDrag>, _, cx| this.drag_pane(ev, cx)),
                 )
@@ -1058,7 +1088,7 @@ impl Render for ClassicView {
                 .child(content)
         });
         let side_grip = l.side.then(|| {
-            drag::grip("cl-side-grip", true, p.blue.opacity(0.6))
+            drag::grip("cl-side-grip", true, p.select.opacity(0.6))
                 .left(px(side_w - 4.))
                 .on_drag(SideDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
                 .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
@@ -1172,6 +1202,9 @@ impl Render for ClassicView {
             .on_action(cx.listener(|this, _: &LookClassic, _, cx| {
                 this.model.update(cx, |m, cx| m.set_look(Look::Classic, cx));
             }))
+            .on_action(cx.listener(|this, _: &ClassicBefore, _, cx| {
+                this.model.update(cx, |m, cx| m.turn_classic_before(cx));
+            }))
             .on_action(cx.listener(|this, _: &Quit, _, cx| {
                 crate::views::session_ctl::quit(&this.model, cx)
             }))
@@ -1262,9 +1295,14 @@ mod tests {
         assert_eq!(pane_width(&l, 960.), layout::PANE_W_MIN);
         // Under the table: the window less the sidebar and its border.
         l.pane = PaneDock::Bottom;
-        assert_eq!(pane_width(&l, 1200.), 1200. - ClassicView::side_room(&l));
+        // and, on sheets, the ground at the window's right edge.
+        assert_eq!(pane_width(&l, 1200.), 1200. - ClassicView::side_room(&l) - l.gap());
         l.side = false;
+        assert_eq!(pane_width(&l, 1200.), 1200. - 2. * l.gap());
+        l.sheets = false;
         assert_eq!(pane_width(&l, 1200.), 1200.);
+        l.side = true;
+        assert_eq!(pane_width(&l, 1200.), 1200. - ClassicView::side_w(&l) - 1.);
     }
 
     #[test]

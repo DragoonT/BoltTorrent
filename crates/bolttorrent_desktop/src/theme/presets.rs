@@ -36,12 +36,19 @@ pub struct Tokens {
     pub shadow: (u32, f32, f32),
     /// `--shadow-sm`.
     pub shadow_sm: (u32, f32, f32),
-    /// Classic's own: `--card` (inputs, outlined buttons), `--card2` (the framed highlight of
-    /// the sidebar and the pane tabs), `--sel` (a selected row), `--hov` (a row under the mouse).
+    /// Classic's own: `--card` (inputs, outlined buttons), `--sel` (a selected row), `--hov` (a row
+    /// under the mouse).
     pub card: u32,
+    /// A framed highlight: the Web UI's page alone has it (`tools/webui/make_parts.py` reads it here).
+    #[allow(dead_code)]
     pub card2: u32,
     pub sel: u32,
     pub hov: u32,
+    /// Classic's: what the sheets of the window lie on (`ClassicLayout::sheets`).
+    pub ground: u32,
+    /// Classic's one accent with its ink: the main button, the mark of a picked row, the colour of
+    /// both networks. None: downloads are blue, seeds green, and the main button is of the text's colour.
+    pub accent: Option<(u32, u32)>,
 }
 
 /// «Табло», dark: near-black panels, white
@@ -76,6 +83,8 @@ pub const DARK: Tokens = Tokens {
     card2: 0x1f1f23ff,
     sel: 0x22241aff,
     hov: 0x141416ff,
+    ground: 0x0a0a0bff,
+    accent: None,
 };
 
 /// «Бумага»: the light Tablo. Black dots, a black pill with lime text.
@@ -108,11 +117,48 @@ pub const LIGHT: Tokens = Tokens {
     card2: 0xfbfaf7ff,
     sel: 0xe6e8d2ff,
     hov: 0xf2f1ecff,
+    ground: 0xeeede8ff,
+    accent: None,
 };
 
-/// «Классика», dark: neutral
-/// near-black, blue for downloading (Intake), green for seeding (Air).
+/// «Лимонная», dark Classic: grey sheets on a near-black ground, the lemon of the sign for what is
+/// given away and for the main button, blue for what comes.
 pub const CLASSIC_DARK: Tokens = Tokens {
+    bg: 0x17171aff,
+    bg_2: 0x111113ff,
+    raise: 0xffffff08,
+    raise_2: 0xffffff0f,
+    raise_3: 0xffffff1a,
+    line: 0xffffff12,
+    line_2: 0xffffff20,
+    text: 0xf2f2f3ff,
+    text_2: 0xa9a9b1ff,
+    text_3: 0x8b8b93ff,
+    faint: 0x6e6e77ff,
+    green: 0xe4f21aff,
+    green_ink: 0x151600ff,
+    blue: 0x5a97ffff,
+    blue_ink: 0x0a0a0bff,
+    red: 0xff7a72ff,
+    amber: 0xffbd4aff,
+    gray: 0x8f8f97ff,
+    surface: 0x1b1b1eff,
+    menu: 0x1f1f23ff,
+    piece_miss: 0x2c2c31ff,
+    smoke: 0x0000008c,
+    shadow: (0x000000a6, 30.0, 80.0),
+    shadow_sm: (0x00000073, 8.0, 20.0),
+    card: 0x1d1d21ff,
+    card2: 0x26262bff,
+    sel: 0x2b2b30ff,
+    hov: 0x1f1f23ff,
+    ground: 0x0b0b0dff,
+    accent: Some((0xe4f21aff, 0x151600ff)),
+};
+
+/// «Сине-зелёная», Classic's colours until December 2026, dark: neutral near-black, blue for downloading
+/// (Intake), green for seeding (Air).
+pub const CLASSIC_BLUE: Tokens = Tokens {
     bg: 0x111113ff,
     bg_2: 0x161618ff,
     raise: 0xffffff07,
@@ -142,10 +188,47 @@ pub const CLASSIC_DARK: Tokens = Tokens {
     card2: 0x222226ff,
     sel: 0x1f2633ff,
     hov: 0x1a1a1dff,
+    ground: 0x08080aff,
+    accent: None,
 };
 
-/// «Классика», light: white, light grey side panels.
+/// The light twin of «Лимонная»: white sheets on grey, the main button black with lemon words, as in
+/// Tablo's «Бумага».
 pub const CLASSIC_LIGHT: Tokens = Tokens {
+    bg: 0xffffffff,
+    bg_2: 0xf6f6f7ff,
+    raise: 0xf7f7f8ff,
+    raise_2: 0x18181b0d,
+    raise_3: 0x18181b18,
+    line: 0x18181b14,
+    line_2: 0x18181b24,
+    text: 0x18181bff,
+    text_2: 0x4f4f58ff,
+    text_3: 0x68686fff,
+    faint: 0x8e8e97ff,
+    green: 0x626d00ff,
+    green_ink: 0xffffffff,
+    blue: 0x2563ebff,
+    blue_ink: 0xffffffff,
+    red: 0xc22219ff,
+    amber: 0x9c5a00ff,
+    gray: 0xa1a1aaff,
+    surface: 0xffffffff,
+    menu: 0xffffffff,
+    piece_miss: 0xe4e4e8ff,
+    smoke: 0x18181b38,
+    shadow: (0x18181b24, 24.0, 64.0),
+    shadow_sm: (0x18181b14, 6.0, 16.0),
+    card: 0xf4f4f5ff,
+    card2: 0xffffffff,
+    sel: 0xeaeaeeff,
+    hov: 0xf5f5f7ff,
+    ground: 0xebebeeff,
+    accent: Some((0x18181bff, 0xe4f21aff)),
+};
+
+/// The light twin of «Сине-зелёная»: white, light grey side panels.
+pub const CLASSIC_BLUE_LIGHT: Tokens = Tokens {
     bg: 0xffffffff,
     bg_2: 0xf6f6f7ff,
     raise: 0xf7f7f8ff,
@@ -174,6 +257,8 @@ pub const CLASSIC_LIGHT: Tokens = Tokens {
     card2: 0xffffffff,
     sel: 0xe8f0ffff,
     hov: 0xf6f6f7ff,
+    ground: 0xf2f2f5ff,
+    accent: None,
 };
 
 /// «Графит»: a softer charcoal Tablo with a mint accent.
@@ -206,6 +291,8 @@ const GRAPHITE: Tokens = Tokens {
     card2: 0x2c2d32ff,
     sel: 0x24342fff,
     hov: 0x212226ff,
+    ground: 0x1b1c1fff,
+    accent: None,
 };
 
 /// «Полночь»: a deep blue-black Tablo with an ice-blue accent.
@@ -238,6 +325,8 @@ const MIDNIGHT: Tokens = Tokens {
     card2: 0x182033ff,
     sel: 0x13283aff,
     hov: 0x0f1522ff,
+    ground: 0x090d17ff,
+    accent: None,
 };
 
 /// Tablo «Высокий контраст»: black, white text, firm hairlines and a yellow accent.
@@ -270,6 +359,8 @@ const TABLO_CONTRAST: Tokens = Tokens {
     card2: 0x1a1a1aff,
     sel: 0x2e2c00ff,
     hov: 0x141414ff,
+    ground: 0x000000ff,
+    accent: None,
 };
 
 /// «Песок»: a warm sand Tablo with a sea-teal accent.
@@ -302,6 +393,8 @@ const SAND: Tokens = Tokens {
     card2: 0xfaf6efff,
     sel: 0xd8e2d8ff,
     hov: 0xf2ebdfff,
+    ground: 0xece3d4ff,
+    accent: None,
 };
 
 /// «Мел»: a cool chalk-white Tablo with an indigo accent.
@@ -334,6 +427,8 @@ const CHALK: Tokens = Tokens {
     card2: 0xffffffff,
     sel: 0xe3e5f7ff,
     hov: 0xf3f4f7ff,
+    ground: 0xeef0f3ff,
+    accent: None,
 };
 
 /// «Фьорд»: a cool slate Classic, northern blues, a soft green for seeding.
@@ -366,6 +461,8 @@ const FJORD: Tokens = Tokens {
     card2: 0x3b4252ff,
     sel: 0x3b4b5fff,
     hov: 0x323845ff,
+    ground: 0x232833ff,
+    accent: None,
 };
 
 /// «Иней»: the light twin of «Фьорд», frosty greys and steel blue.
@@ -398,6 +495,8 @@ const FROST: Tokens = Tokens {
     card2: 0xffffffff,
     sel: 0xdce6f2ff,
     hov: 0xedf0f4ff,
+    ground: 0xe7ebf1ff,
+    accent: None,
 };
 
 /// «Пергамент»: a warm cream Classic with muted, ink-like colours.
@@ -430,6 +529,8 @@ const PARCHMENT: Tokens = Tokens {
     card2: 0xfffaedff,
     sel: 0xe9e1c8ff,
     hov: 0xf7f0dcff,
+    ground: 0xf3ebd7ff,
+    accent: None,
 };
 
 /// «OLED-чёрная»: Classic on true black, for screens that switch black pixels off.
@@ -463,6 +564,8 @@ const OLED: Tokens = Tokens {
     card2: 0x161618ff,
     sel: 0x0f1a2eff,
     hov: 0x0a0a0bff,
+    ground: 0x000000ff,
+    accent: None,
 };
 
 /// Classic «Высокий контраст»: black, white text, firm hairlines, bright green and cyan.
@@ -495,6 +598,8 @@ const CLASSIC_CONTRAST: Tokens = Tokens {
     card2: 0x1a1a1aff,
     sel: 0x003550ff,
     hov: 0x141414ff,
+    ground: 0x000000ff,
+    accent: None,
 };
 
 /// A finished theme of one look, dark or light: what Settings → «Оформление» offers.
@@ -515,7 +620,7 @@ impl Preset {
 }
 
 /// Every preset, the defaults first in each look and mode.
-pub const PRESETS: [Preset; 14] = [
+pub const PRESETS: [Preset; 16] = [
     Preset {
         key: "night",
         look: Look::Tablo,
@@ -569,8 +674,15 @@ pub const PRESETS: [Preset; 14] = [
         key: "classic-dark",
         look: Look::Classic,
         dark: true,
-        name: ("Dark", "Тёмная"),
+        name: ("Lemon", "Лимонная"),
         tokens: CLASSIC_DARK,
+    },
+    Preset {
+        key: "classic-blue",
+        look: Look::Classic,
+        dark: true,
+        name: ("Blue and green", "Сине-зелёная"),
+        tokens: CLASSIC_BLUE,
     },
     Preset {
         key: "fjord",
@@ -597,8 +709,15 @@ pub const PRESETS: [Preset; 14] = [
         key: "classic-light",
         look: Look::Classic,
         dark: false,
-        name: ("Light", "Светлая"),
+        name: ("Lemon", "Лимонная"),
         tokens: CLASSIC_LIGHT,
+    },
+    Preset {
+        key: "classic-blue-light",
+        look: Look::Classic,
+        dark: false,
+        name: ("Blue and green", "Сине-зелёная"),
+        tokens: CLASSIC_BLUE_LIGHT,
     },
     Preset {
         key: "frost",

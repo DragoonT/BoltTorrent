@@ -49,12 +49,26 @@ fn the_tab_colour_follows_the_tab() {
 }
 
 #[test]
-fn classic_paints_each_tab_like_its_torrents() {
+fn classic_has_one_accent_or_a_colour_for_each_tab() {
     let air = Palette::new(true, Kind::Air, false, Look::Classic);
     let intake = Palette::new(true, Kind::Intake, false, Look::Classic);
-    assert_eq!(air.k, air.green);
-    assert_eq!(intake.k, intake.blue);
+    assert_eq!((air.k, intake.k), (air.main, air.main), "one lemon for both");
     assert_ne!(air.bg, Palette::new(true, Kind::Air, false, Look::Tablo).bg);
+    // The colours it had before: each network its own, the main button of the text's colour.
+    let mut a = Appearance::default();
+    a.set_preset(Look::Classic, true, "classic-blue");
+    let of = |kind| Palette::themed(true, kind, false, Look::Classic, &a);
+    let (air, intake) = (of(Kind::Air), of(Kind::Intake));
+    assert_eq!((air.k, intake.k, air.select), (air.green, intake.blue, air.blue));
+    assert_eq!((air.main, air.main_ink), (air.text, air.bg));
+    // An accent of the user's is the main button's where the theme's own was.
+    a.set_accent(Look::Classic, Some(0xec4899));
+    let p = Palette::themed(true, Kind::Air, false, Look::Classic, &a);
+    assert_eq!(p.main, p.text);
+    assert_ne!(p.k, intake.k);
+    a.set_preset(Look::Classic, true, "classic-dark");
+    let p = Palette::themed(true, Kind::Air, false, Look::Classic, &a);
+    assert_eq!(p.main, p.k);
 }
 
 #[test]
@@ -71,17 +85,14 @@ fn the_default_appearance_is_the_old_look() {
         assert_eq!(p.k, Palette::new(dark, Kind::Intake, false, look).k);
         assert_eq!(chosen(&a, look, dark).tokens.bg, t.bg);
     }
-    // Classic's own tokens were these before they moved into the palette.
-    let p = Palette::new(true, Kind::Air, false, Look::Classic);
+    // The look Classic had until December 2026 is one press away, as it was.
+    let a = Appearance::default().with_classic_before(true);
+    let p = Palette::themed(true, Kind::Air, false, Look::Classic, &a);
     assert_eq!(p.card, Hsla::from(gpui_kit::rgb(0x1b1b1e)));
     assert_eq!(p.sel, Hsla::from(gpui_kit::rgb(0x1f2633)));
-    let p = Palette::new(false, Kind::Air, false, Look::Classic);
-    assert_eq!(p.card2, Hsla::from(gpui_kit::rgb(0xffffff)));
+    let p = Palette::themed(false, Kind::Air, false, Look::Classic, &a);
     assert_eq!(p.hov, Hsla::from(gpui_kit::rgb(0xf6f6f7)));
-    assert_eq!(
-        p.select, p.blue,
-        "Classic marks a selected row in blue on both tabs"
-    );
+    assert_eq!(p.select, p.blue, "it marked a selected row in blue on both tabs");
 }
 
 #[test]
@@ -150,6 +161,7 @@ fn text_reads_on_every_ground() {
             ("surface", t.surface),
             ("menu", t.menu),
             ("card", t.card),
+            ("ground", t.ground),
         ];
         for (name, c) in [
             ("text", t.text),
@@ -242,13 +254,14 @@ fn words_read_on_a_blue_fill() {
         assert!(r >= 4.5, "{k}: ink on blue {r:.2}");
         let pal = Palette::of(t, p.dark, Kind::Intake, false, p.look, None);
         if p.look == Look::Classic {
-            assert_eq!(pal.k, pal.blue, "{k}: Intake's buttons are blue");
+            assert_eq!(pal.k, if t.accent.is_some() { pal.main } else { pal.blue }, "{k}: Intake's buttons");
+            assert!(contrast(pal.main, pal.main_ink) >= 7., "{k}: the main button");
             assert!(contrast(pal.k, pal.k_ink) >= 4.5, "{k}: a blue button");
             let figure = contrast(gpui_kit::white(), blue).max(contrast(near_black, blue));
             assert!(figure >= 4.5, "{k}: a bar's figure on blue {figure:.2}");
         }
     }
-    for key in ["classic-dark", "oled"] {
+    for key in ["classic-blue", "oled"] {
         let p = PRESETS.iter().find(|p| p.key == key).expect("a preset");
         let white = contrast(gpui_kit::white(), hsla(p.tokens.blue));
         assert!(white >= 5.1, "{key}: white on blue {white:.2}");

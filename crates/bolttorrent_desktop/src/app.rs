@@ -903,9 +903,10 @@ impl Render for AppView {
         let model = self.model.clone();
         // "Show speed in title bar" (Behaviour).
         crate::views::session_ctl::sync_title(window, &model, cx);
-        let (ready, look, stats_open, remote) = {
+        let (ready, look, stats_open, remote, sheets) = {
             let m = self.model.read(cx);
-            (m.snap.is_some(), m.look(), m.stats_open, m.dialogs.remote_open)
+            let sheets = m.prefs.layout.classic.sheets && m.look() == Look::Classic;
+            (m.snap.is_some(), m.look(), m.stats_open, m.dialogs.remote_open, sheets)
         };
         // The lock hides what a menu says as well.
         let menu = if self.model.read(cx).win.locked {
@@ -1062,7 +1063,7 @@ impl Render for AppView {
             .overflow_hidden()
             .flex()
             .flex_col()
-            .bg(p.window_bg())
+            .bg(if sheets && !remote { p.behind() } else { p.window_bg() })
             .window_corners(window)
             .text_color(p.text)
             .text_font()

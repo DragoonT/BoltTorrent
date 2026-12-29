@@ -109,7 +109,8 @@ fn a_narrow_pane_gives_the_address_what_is_left(cx: &mut TestAppContext) {
     assert!(!w.drawn("pane-th-Client"));
     // After the last column only the ban button stands, with a gap before it and the pane's padding.
     let last = at(&mut w, "pane-th-Down");
-    assert!((px(1430. - 16. - 24. - 10.) - last.right()).abs() < px(3.), "{last:?}");
+    let gap = w.read(|m| m.prefs.layout.classic.gap());
+    assert!((px(1430. - gap - 16. - 24. - 10.) - last.right()).abs() < px(3.), "{last:?}");
 }
 
 /// The digits of a speed stand at the right: a column cut to 36 px made 37 KB/s of 337.

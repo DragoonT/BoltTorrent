@@ -1873,17 +1873,19 @@ fn the_words_of_the_details_explain_themselves(cx: &mut TestAppContext) {
         m.panes.pane_tab = crate::model::PaneTab::General;
         cx.notify();
     });
-    for q in [
-        "pane-avail-help",
-        "pane-ratio-help",
-        "pane-seeds-help",
-        "pane-peers-help",
-        "pane-pieces-help",
+    let four = ["pane-avail-help", "pane-ratio-help", "pane-seeds-help", "pane-peers-help"];
+    for (general, words) in [
+        (crate::layout::General::Summary, four.to_vec()),
+        (crate::layout::General::Figures, [&four[..], &["pane-pieces-help"]].concat()),
     ] {
-        w.click_at(q);
-        assert!(w.drawn("set-help-card"), "{q} opens its card");
-        w.keys("escape");
-        assert!(!w.drawn("set-help-card"), "{q} closes it");
+        w.update_model(|m, cx| m.edit_layout(|l| l.classic.general = general, cx));
+        w.settle();
+        for q in words {
+            w.click_at(q);
+            assert!(w.drawn("set-help-card"), "{q} opens its card");
+            w.keys("escape");
+            assert!(!w.drawn("set-help-card"), "{q} closes it");
+        }
     }
 }
 

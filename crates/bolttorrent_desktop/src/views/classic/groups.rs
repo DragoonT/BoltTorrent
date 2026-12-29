@@ -235,7 +235,7 @@ impl ClassicView {
             .px(px(10.))
             .border_b_1()
             .border_color(p.line)
-            .bg(p.bg_2)
+            .bg(if self.sheets { p.raise } else { p.bg_2 })
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .whitespace_nowrap()

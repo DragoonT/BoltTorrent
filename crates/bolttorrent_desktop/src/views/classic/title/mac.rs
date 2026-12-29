@@ -26,7 +26,7 @@ use objc2_app_kit::{
 use objc2_foundation::NSString;
 
 use super::super::{
-    About, AirSettings, CheckFirst, DownloadRest, InvertSelection, LookClassic, LookTablo,
+    About, AirSettings, CheckFirst, ClassicBefore, DownloadRest, InvertSelection, LookClassic, LookTablo,
     MarkComplete, PauseSelected, QueueDownSelected, QueueUpSelected, Quit, RemoveSelected,
     ResetFilters, SearchDht, SelectAll, ShowBothNets, StartSelected, ClassicView,
     SwapPaneDock, TogglePane, ToggleSide, about, arrange::Arrange, queue_room,
@@ -127,7 +127,7 @@ macro_rules! for_the_main_window {
             SwapPaneDock, ResetFilters, RenameTorrent, DownloadRest, MarkComplete, CheckFirst,
             SearchDht,
             AirSettings,
-            ToggleHero, ShowStats, ShowEvents, OpenLog, CycleTheme, LookTablo, LookClassic,
+            ToggleHero, ShowStats, ShowEvents, OpenLog, CycleTheme, LookTablo, LookClassic, ClassicBefore,
             OpenPalette, ToggleQuiet, LockWindow, ShowHealth, AfterDoneNothing, AfterDoneSleep,
             AfterDoneShutdown, AfterDoneQuit, OpenSpeedSettings, OpenQueueSettings, OpenSettings,
             ShowKeys,
@@ -219,6 +219,7 @@ pub fn wire<V: 'static>(
         ToggleSide => |_: &M, _: &T, _: &mut Context<V>| (),
         SwapPaneDock => |_: &M, _: &T, _: &mut Context<V>| (),
         ResetFilters => |_: &M, _: &T, _: &mut Context<V>| (),
+        ClassicBefore => |_: &M, _: &T, _: &mut Context<V>| (),
         Arrange => |_: &M, _: &T, _: &mut Context<V>| (),
         DownloadRest => |m: &M, _: &T, cx: &mut Context<V>| run(m, RowAct::DownloadRest, None, cx),
         MarkComplete => |m: &M, _: &T, cx: &mut Context<V>| run(m, RowAct::MarkComplete, None, cx),

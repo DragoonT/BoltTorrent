@@ -122,8 +122,8 @@ fn seg_on(q: &Palette) -> Hsla {
 }
 
 /// The window drawn in `q` as `look` shows it, `w` px wide and no higher than `room` px: as many
-/// rows as fit, three at least.
-pub(super) fn window(look: Look, q: &Palette, w: f32, room: f32) -> Div {
+/// rows as fit, three at least. `sheets`: Classic's parts lie on a ground (`ClassicLayout::sheets`).
+pub(super) fn window(look: Look, q: &Palette, w: f32, room: f32, sheets: bool) -> Div {
     let wide = w >= 316. * super::ui::text_scale();
     // What stands over the rows: Tablo's title bar, tiles and filters, Classic's menu, tools and
     // header.
@@ -138,7 +138,7 @@ pub(super) fn window(look: Look, q: &Palette, w: f32, room: f32) -> Div {
         .col()
         .overflow_hidden()
         .rounded(theme::r(10.))
-        .bg(q.bg)
+        .bg(if sheets && look == Look::Classic { q.ground } else { q.bg })
         .border_1()
         .border_color(q.line_2)
         .shadow(vec![gpui_kit::BoxShadow {
@@ -160,8 +160,8 @@ pub(super) fn window(look: Look, q: &Palette, w: f32, room: f32) -> Div {
             .child(tablo_list(q, n, wide)),
         Look::Classic => root
             .child(classic_menu(q))
-            .child(classic_tools(q))
-            .child(classic_split(q, n, wide)),
+            .child(classic_tools(q, sheets))
+            .child(classic_split(q, n, wide, sheets)),
     }
 }
 
@@ -444,7 +444,7 @@ fn classic_menu(q: &Palette) -> Div {
     menu.child(names)
 }
 
-fn classic_tools(q: &Palette) -> Div {
+fn classic_tools(q: &Palette, sheets: bool) -> Div {
     let tool = |icon: &str, text: &str| {
         div()
             .flex_shrink_0()
@@ -458,8 +458,7 @@ fn classic_tools(q: &Palette) -> Div {
         .h(px(30.))
         .px(px(9.))
         .row(10.)
-        .border_b_1()
-        .border_color(q.line)
+        .when(!sheets, |d| d.border_b_1().border_color(q.line))
         .child(
             div()
                 .flex_shrink_0()
@@ -467,10 +466,10 @@ fn classic_tools(q: &Palette) -> Div {
                 .px(px(8.))
                 .row(4.)
                 .rounded(theme::r(5.))
-                .bg(q.text)
+                .bg(q.main)
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(q.bg)
-                .child(theme::svg_icon("plus", 11., q.bg))
+                .text_color(q.main_ink)
+                .child(theme::svg_icon("plus", 11., q.main_ink))
                 .child(L("Add torrent", "Добавить торрент")),
         )
         // Larger text needs its room for the filter.
@@ -491,7 +490,8 @@ fn classic_tools(q: &Palette) -> Div {
         )
 }
 
-fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
+fn classic_split(q: &Palette, n: usize, wide: bool, sheets: bool) -> Div {
+    let quiet = |c: Hsla| if sheets { q.text_3 } else { c };
     let item = |icon: &str, color: Hsla, name: &str, n: &str, on: bool| {
         div()
             .flex_shrink_0()
@@ -511,9 +511,7 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
         .p(px(4.))
         .col()
         .gap(px(1.))
-        .bg(q.bg_2)
-        .border_r_1()
-        .border_color(q.line)
+        .when(!sheets, |d| d.bg(q.bg_2).border_r_1().border_color(q.line))
         .child(
             div()
                 .px(px(6.))
@@ -522,19 +520,19 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
                 .text(8.5, 11.)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(q.text_3)
-                .child(L("STATUS", "СТАТУС")),
+                .child(if sheets { L("Status", "Статус") } else { L("STATUS", "СТАТУС") }),
         )
         .child(item("layers", q.text, L("All", "Все"), "7", true))
-        .child(item(DOWN, q.blue, L("Downloading", "Качаются"), "3", false))
-        .child(item(UP, q.green, L("Seeding", "Раздаются"), "2", false))
-        .child(item("circle-check", q.green, L("Completed", "Завершены"), "2", false));
+        .child(item(DOWN, quiet(q.blue), L("Downloading", "Качаются"), "3", false))
+        .child(item(UP, quiet(q.green), L("Seeding", "Раздаются"), "2", false))
+        .child(item("circle-check", quiet(q.green), L("Completed", "Завершены"), "2", false));
 
     // The columns: the name takes what is left.
     let cols = |d: Div, a: AnyElement, b: AnyElement| {
-        d.px(px(7.))
+        d.px(px(if sheets { 5. } else { 7. }))
             .row(6.)
             .child(div().rest().truncate().child(a))
-            .child(div().flex_shrink_0().w(px(78.)).child(b))
+            .child(div().flex_shrink_0().w(px(if sheets { 70. } else { 78. })).child(b))
     };
     let text = |t: &'static str| div().child(t).into_any_element();
     let head = cols(
@@ -560,7 +558,10 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
         let pct = (share * 100.).round() as u32;
         let bar = div()
             .row(6.)
-            .child(meter(share, 4., fill, q.piece_miss).flex_1())
+            .child(match sheets && r.seeds {
+                true => div().flex_1(),
+                false => div().flex_1().child(meter(share, 4., fill, q.piece_miss).w_full()),
+            })
             .child(
                 div()
                     .flex_shrink_0()
@@ -585,6 +586,10 @@ fn classic_split(q: &Palette, n: usize, wide: bool) -> Div {
             text(r.name),
             bar.into_any_element(),
         ));
+    }
+    if sheets {
+        table = table.bg(q.bg).rounded(theme::r(8.)).overflow_hidden().border_1().border_color(q.line);
+        return div().flex().pr(px(4.)).pb(px(4.)).child(side).child(table);
     }
     div().flex().child(side).child(table)
 }

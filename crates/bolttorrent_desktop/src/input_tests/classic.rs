@@ -6,16 +6,17 @@ use gpui_kit::point;
 use super::*;
 use crate::{
     api::StateName,
-    layout::{GroupBy, RowOpen},
+    layout::{ClassicLayout, General, GroupBy, PaneDock, RowOpen},
     model::PaneTab,
 };
 
-fn at(w: &mut Win, selector: &str) -> Point<Pixels> {
+fn place(w: &mut Win, selector: &str) -> gpui_kit::Bounds<Pixels> {
     let s: &'static str = selector.to_owned().leak();
-    w.cx
-        .debug_bounds(s)
-        .unwrap_or_else(|| panic!("{selector} is not drawn"))
-        .center()
+    w.cx.debug_bounds(s).unwrap_or_else(|| panic!("{selector} is not drawn"))
+}
+
+fn at(w: &mut Win, selector: &str) -> Point<Pixels> {
+    place(w, selector).center()
 }
 
 fn row(hash: &str) -> String {
@@ -251,4 +252,98 @@ fn a_start_keeps_the_free_space_in_the_status_bar(cx: &mut TestAppContext) {
         }
     }
     crate::i18n::set_lang(Lang::En);
+}
+
+/// The table with its rows has the same height in both ways to draw the window: the ground over the pane
+/// is taken of the pane.
+#[gpui_kit::test]
+fn sheets_take_no_row_from_the_table(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    w.frames(2);
+    let now = place(&mut w, "cl-table");
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.sheets = false, cx));
+    w.frames(2);
+    let before = place(&mut w, "cl-table");
+    assert!((now.size.height - before.size.height).abs() <= px(1.), "{now:?} {before:?}");
+    // On sheets there is ground at the window's right edge, and at the left one without the sidebar.
+    let vw = w.cx.update(|window, _| window.viewport_size().width);
+    assert_eq!(before.right(), vw);
+    w.update_model(|m, cx| m.edit_layout(|l| (l.classic.sheets, l.classic.side) = (true, false), cx));
+    w.frames(2);
+    let alone = place(&mut w, "cl-table");
+    let gap = px(ClassicLayout::default().gap());
+    assert_eq!((alone.left(), alone.right()), (gap, vw - gap));
+    // Beside the table the pane keeps the same distance.
+    w.update_model(|m, cx| m.edit_layout(|l| l.classic.pane = PaneDock::Right, cx));
+    w.frames(2);
+    let (table, strip) = (place(&mut w, "cl-table"), place(&mut w, "cl-strip"));
+    assert_eq!(strip.left() - table.right(), gap);
+    assert_eq!(strip.right(), vw - gap);
+}
+
+/// The two ways of «Общее»: their switch stands at the end of the tabs, and either says the torrent's figures.
+#[gpui_kit::test]
+fn the_general_tab_goes_back_to_its_old_order(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    w.update_model(|m, cx| {
+        m.set_pane_tab(PaneTab::General, cx);
+        m.select(None, cx);
+    });
+    w.frames(2);
+    assert!(w.drawn("pane-all") && !w.drawn("pane-sum"), "nothing picked: all torrents together");
+    click_first_row(&mut w, Look::Classic);
+    w.frames(2);
+    assert!(w.drawn("pane-sum") && !w.drawn("pane-all"));
+    let every = ["pane-swarm-seeds", "pane-swarm-peers", "pane-conns", "pane-tracker", "pane-next", "pane-sent", "pane-ratio-now",
+        "pane-added", "pane-folder", "pane-pieces-all", "pane-hash", "pane-category", "pane-tags"];
+    for id in every {
+        assert!(w.drawn(id), "the summary has {id}");
+    }
+    w.click_at("cl-general-figures");
+    w.frames(2);
+    assert_eq!(w.read(|m| m.prefs.layout.classic.general), General::Figures);
+    assert!(!w.drawn("pane-sum"));
+    for id in every.into_iter().chain(["pane-left", "pane-done", "pane-speed"]) {
+        assert!(w.drawn(id), "the figures have {id}");
+    }
+    // The switch is this tab's alone.
+    w.update_model(|m, cx| m.set_pane_tab(PaneTab::Peers, cx));
+    w.frames(2);
+    assert!(!w.drawn("cl-general-summary"));
+    w.update_model(|m, cx| m.set_pane_tab(PaneTab::General, cx));
+    w.frames(2);
+    w.click_at("cl-general-summary");
+    w.frames(2);
+    assert!(w.drawn("pane-sum"));
+}
+
+/// «Классика как раньше» puts everything back at once, and a second time returns the new look; a
+/// theme somebody chose stays as it is.
+#[gpui_kit::test]
+fn classic_as_before_is_one_press_there_and_one_back(cx: &mut TestAppContext) {
+    let mut w = open(cx, Look::Classic);
+    let now = |w: &mut Win| {
+        w.read(|m| {
+            let l = &m.prefs.layout.classic;
+            (l.sheets, l.general, m.prefs.appearance.classic_dark.clone(), m.prefs.appearance.classic_light.clone())
+        })
+    };
+    let new = (true, General::Summary, "classic-dark".to_owned(), "classic-light".to_owned());
+    assert_eq!(now(&mut w), new);
+    let turn = |w: &mut Win| {
+        w.cx.dispatch_action(crate::views::classic::ClassicBefore);
+        w.frames(2);
+    };
+    turn(&mut w);
+    let old = (false, General::Figures, "classic-blue".to_owned(), "classic-blue-light".to_owned());
+    assert_eq!(now(&mut w), old);
+    turn(&mut w);
+    assert_eq!(now(&mut w), new);
+    w.update_model(|m, cx| {
+        let mut a = m.prefs.appearance.clone();
+        a.set_preset(Look::Classic, true, "fjord");
+        m.set_appearance(a, cx);
+    });
+    turn(&mut w);
+    assert_eq!(now(&mut w).2, "fjord");
 }

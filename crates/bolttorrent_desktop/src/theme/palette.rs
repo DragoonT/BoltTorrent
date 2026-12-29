@@ -61,18 +61,23 @@ pub struct Palette {
     pub menu: Hsla,
     pub piece_miss: Hsla,
     pub smoke: Hsla,
-    /// Classic's `--card`, `--card2`, `--sel`, `--hov` (`views::classic::ui::tok`).
+    /// Classic's `--card`, `--sel`, `--hov` (`views::classic::ui::tok`).
     pub card: Hsla,
-    pub card2: Hsla,
     pub sel: Hsla,
     pub hov: Hsla,
-    /// The mark of a selected row: Classic's blue, Tablo's lime, or the user's accent.
+    /// What Classic's sheets lie on.
+    pub ground: Hsla,
+    /// Classic's main button and the words on it.
+    pub main: Hsla,
+    pub main_ink: Hsla,
+    /// The mark of a selected row: Classic's blue or its one accent, Tablo's lime, or the user's accent.
     pub select: Hsla,
     /// `--k`: the open tab's colour (green Air, blue Intake) and the ink on it.
     pub k: Hsla,
     pub k_ink: Hsla,
-    /// The user's accent and its ink, for every tab; none: the preset's own.
-    custom: Option<(Hsla, Hsla)>,
+    /// The one accent of every tab with its ink: the user's, or the preset's (`Tokens::accent`). None: each
+    /// tab has a colour of its own.
+    one: Option<(Hsla, Hsla)>,
     pub(super) shadow: (u32, f32, f32),
     pub(super) shadow_sm: (u32, f32, f32),
 }
@@ -128,22 +133,28 @@ impl Palette {
             piece_miss: hsla(t.piece_miss),
             smoke: hsla(t.smoke),
             card: hsla(t.card),
-            card2: hsla(t.card2),
             sel: hsla(t.sel),
             hov: hsla(t.hov),
-            select: hsla(match look {
-                Look::Classic => t.blue,
-                Look::Tablo => t.green,
+            ground: hsla(t.ground),
+            main: hsla(t.accent.map_or(t.text, |a| a.0)),
+            main_ink: hsla(t.accent.map_or(t.bg, |a| a.1)),
+            select: hsla(match (look, t.accent) {
+                (Look::Classic, Some(a)) => a.0,
+                (Look::Classic, None) => t.blue,
+                (Look::Tablo, _) => t.green,
             }),
             k: Hsla::default(),
             k_ink: Hsla::default(),
-            custom: None,
+            one: t.accent.map(|a| (hsla(a.0), hsla(a.1))),
             shadow: t.shadow,
             shadow_sm: t.shadow_sm,
         };
         if let Some(rgb) = accent {
             let pair = accent_pair(rgb_hsla(rgb), t, dark, look);
-            p.custom = Some(pair);
+            if p.one.is_some() {
+                (p.main, p.main_ink) = pair;
+            }
+            p.one = Some(pair);
             p.select = pair.0;
             match look {
                 // Tablo's lime is its one accent, also where the views say `green`.
@@ -158,10 +169,10 @@ impl Palette {
     }
 
     /// A tab's colour and its ink. Tablo gives both tabs the one lime (black on paper);
-    /// Classic paints Air green and Intake blue, like the state of a torrent. The user's own
-    /// accent is the colour of both tabs.
+    /// Classic has one of its own for both, or paints Air green and Intake blue, like the state of a
+    /// torrent (`Tokens::accent`). The user's own accent is the colour of both tabs.
     pub fn accent(&self, kind: Kind) -> (Hsla, Hsla) {
-        if let Some(pair) = self.custom {
+        if let Some(pair) = self.one {
             return pair;
         }
         match (self.look, kind) {
@@ -232,6 +243,11 @@ impl Palette {
         }
     }
 
+    /// What Classic's sheets lie on: it shows between them, under the sidebar and the bars.
+    pub fn behind(&self) -> Hsla {
+        if self.mica { self.ground.opacity(MICA_BG_ALPHA) } else { self.ground }
+    }
+
     pub fn shadow(&self) -> Vec<BoxShadow> {
         let tight = if self.dark { 0x00000055 } else { 0x0f17201a };
         vec![shadow_of((tight, 2., 8.)), shadow_of(self.shadow)]
@@ -299,9 +315,10 @@ fn readable(c: Hsla, bg: Hsla, min: f32, to: Hsla) -> Hsla {
         .unwrap_or(to)
 }
 
-/// The grounds words are written on (window, tile or panel, dialog, menu, Classic card).
-pub(super) fn grounds(t: &Tokens) -> [Hsla; 5] {
-    [t.bg, t.bg_2, t.surface, t.menu, t.card].map(hsla)
+/// The grounds words are written on (window, tile or panel, dialog, menu, Classic card, what is behind
+/// Classic's sheets).
+pub(super) fn grounds(t: &Tokens) -> [Hsla; 6] {
+    [t.bg, t.bg_2, t.surface, t.menu, t.card, t.ground].map(hsla)
 }
 
 /// A colour of the tokens used for words: itself where it reads at 4.5:1 on every ground,

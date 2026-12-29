@@ -4,7 +4,7 @@ use super::*;
 use crate::theme::Words as _;
 
 /// One decimal and a percent sign: "9.4%" / "9,4 %".
-fn pct(f: f64) -> String {
+pub(super) fn pct(f: f64) -> String {
     let p = f.clamp(0., 1.) * 100.;
     let s = if p >= 99.95 {
         "100".to_owned()
@@ -102,7 +102,8 @@ pub(super) fn pieces_share(t: &Torrent) -> f64 {
 
 /// Issue #9, under General's bars: the file the check reads now and how far into it, or why the
 /// check reads nothing (it waits its turn, or was paused midway), as Tablo's status line says it.
-fn check_line(t: &Torrent, place: Option<&crate::present::Place>, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
+/// `whole`: on as many lines as it takes, where there is a narrow place for it.
+pub(super) fn check_line(t: &Torrent, place: Option<&crate::present::Place>, whole: bool, p: &Palette) -> Option<gpui_kit::Stateful<Div>> {
     let (icon, ink, line) = match crate::present::check_now(t).filter(|_| t.asked.is_none()) {
         Some((word, what)) => ("scan-search", p.amber, format!("{word}{colon}{what}", colon = crate::i18n::colon())),
         None => {
@@ -136,7 +137,7 @@ fn check_line(t: &Torrent, place: Option<&crate::present::Place>, p: &Palette) -
             .min_w_0()
             .text_color(p.text_2)
             .child(theme::svg_icon(icon, 16., ink).flex_shrink_0())
-            .child(div().min_w_0().truncate().child(line.clone()))
+            .child(div().min_w_0().when(!whole, |d| d.truncate()).child(line.clone()))
             .tooltip(ui::tip(line)),
     )
 }
@@ -151,7 +152,54 @@ fn stop_aside(t: &Torrent) -> Option<(&'static str, String)> {
 }
 
 /// The fact whose words are as many as its place has room for.
-const RATIO: &str = "pane-ratio-now";
+pub(super) const RATIO: &str = "pane-ratio-now";
+
+/// The two bars of a torrent, how many copies the swarm has and how much of the torrent is here.
+pub(super) struct Bars {
+    pub pieces: AnyElement,
+    pub avail: AnyElement,
+    pub copies: f64,
+    pub share: f64,
+}
+
+/// The ratio and what it goes to, as much of it as `room` px hold.
+pub(super) fn ratio_words(t: &Torrent, room: f32, window: &Window) -> String {
+    match t.ratio_limit {
+        // A limit of 0: it stops as soon as it is here.
+        Some(r) if r <= 0. => Lf!(
+            "{ratio} · don't seed",
+            "{ratio} · не раздавать",
+            ratio = two(copies(t)),
+        ),
+        Some(r) => Lf!(
+            "{ratio} → goal {ratio2}",
+            "{ratio} → цель {ratio2}",
+            ratio = two(copies(t)),
+            ratio2 = two(r as f64),
+        ),
+        // Without a limit the road goes on: the rank, and what is left to the next milestone.
+        None if t.finished || t.kind == Kind::Air => {
+            let at = crate::miles::Place::of(copies(t));
+            let rank = at.rank().map(|r| format!(" · {}", r.name())).unwrap_or_default();
+            let said = |rank: &str, left: &str| format!("{}{rank}{left}", two(copies(t)));
+            let left = at.next.map(|m| {
+                let left = bytes(crate::miles::left_to(m, t.selected_bytes, t.uploaded_bytes));
+                let m = crate::miles::mile(m);
+                Lf!(" · {left} to {m}", " · до {m} ещё {left}")
+            });
+            let left = left.unwrap_or_default();
+            // The rank gives way first (the tooltip has it), then the way to the milestone.
+            let fits = |s: &String| {
+                figures_width(window, s, theme::fs(12.5), FontWeight::NORMAL) <= room
+            };
+            [said(&rank, &left), said("", &left)]
+                .into_iter()
+                .find(fits)
+                .unwrap_or_else(|| two(copies(t)))
+        }
+        None => two(copies(t)),
+    }
+}
 
 impl DetailsView {
     /// How many columns of facts fit: three in the bottom dock, fewer in a narrow right dock
@@ -185,14 +233,8 @@ impl DetailsView {
         }
     }
 
-    pub(super) fn render_general(
-        &mut self,
-        t: &Torrent,
-        p: &Palette,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let now = super::super::unix_now();
+    /// How much of its pieces is here, and which of them the others have.
+    pub(super) fn bars(&self, t: &Torrent, p: &Palette, cx: &Context<Self>) -> Bars {
         let track = p.piece_miss;
         let fill_c = match t.state {
             StateName::Seeding | StateName::Done => p.green,
@@ -215,12 +257,24 @@ impl DetailsView {
             super::super::peer_extra::shade(super::super::peer_extra::availability_cells(&counts, CELLS))
         };
         let reach = if counts.is_empty() { reachable(t) } else { 0. };
-        let green = p.green.opacity(0.75);
+        // What the others have, behind what is here: quiet where the lemon stands for what is given.
+        let theirs = match self.model.read(cx).prefs.layout.classic.sheets {
+            true => p.text_2.opacity(0.7),
+            false => p.green.opacity(0.75),
+        };
 
-        let pieces_bar = cell_bar(cells, fill_c, track, 0.).into_any_element();
-        let avail_bar = cell_bar(have, green, track, reach * 0.9).into_any_element();
+        Bars {
+            pieces: cell_bar(cells, fill_c, track, 0.).into_any_element(),
+            avail: cell_bar(have, theirs, track, reach * 0.9).into_any_element(),
+            copies: avail,
+            share,
+        }
+    }
 
-        // The facts, in groups (`facts`).
+    /// The figures of a torrent: of its download, of its peers, of its place on the disk. The words of
+    /// the ratio are as many as there is room for ([`ratio_words`]).
+    pub(super) fn figures(&self, t: &Torrent, p: &Palette, cx: &Context<Self>) -> [Vec<Fact>; 3] {
+        let now = super::super::unix_now();
         let of = |a: String, b: String| Lf!("{a} of {b}", "{a} из {b}");
         let left = match t.eta_secs.filter(|_| t.down_bps > 0) {
             Some(s) => self.model.read(cx).time_left().text(s),
@@ -245,45 +299,6 @@ impl DetailsView {
             "{peers_connected} (из {limit})",
             peers_connected = t.peers_connected,
         );
-        let ncols = self.fact_cols(window, cx);
-        let pane_w = self.pane_width(window, cx);
-        // As much as fits beside the labels, which are as wide as the language makes them.
-        let ratio = |label_w: f32, window: &Window| match t.ratio_limit {
-            // A limit of 0: it stops as soon as it is here.
-            Some(r) if r <= 0. => Lf!(
-                "{ratio} · don't seed",
-                "{ratio} · не раздавать",
-                ratio = two(copies(t)),
-            ),
-            Some(r) => Lf!(
-                "{ratio} → goal {ratio2}",
-                "{ratio} → цель {ratio2}",
-                ratio = two(copies(t)),
-                ratio2 = two(r as f64),
-            ),
-            // Without a limit the road goes on: the rank, and what is left to the next milestone.
-            None if t.finished || t.kind == Kind::Air => {
-                let at = crate::miles::Place::of(copies(t));
-                let rank = at.rank().map(|r| format!(" · {}", r.name())).unwrap_or_default();
-                let said = |rank: &str, left: &str| format!("{}{rank}{left}", two(copies(t)));
-                let left = at.next.map(|m| {
-                    let left = bytes(crate::miles::left_to(m, t.selected_bytes, t.uploaded_bytes));
-                    let m = crate::miles::mile(m);
-                    Lf!(" · {left} to {m}", " · до {m} ещё {left}")
-                });
-                let left = left.unwrap_or_default();
-                // The rank gives way first (the tooltip has it), then the way to the milestone.
-                let room = facts::value_w(pane_w, ncols, label_w) - 4.;
-                let fits = |s: &String| {
-                    figures_width(window, s, theme::fs(12.5), FontWeight::NORMAL) <= room
-                };
-                [said(&rank, &left), said("", &left)]
-                    .into_iter()
-                    .find(fits)
-                    .unwrap_or_else(|| two(copies(t)))
-            }
-            None => two(copies(t)),
-        };
         let (cs, ss) = crate::views::classic::seeds(t);
         let cs = cs.map_or_else(|| "—".to_owned(), |n| n.to_string());
         let (cl, sl) = crate::views::classic::leeches(t);
@@ -412,11 +427,75 @@ impl DetailsView {
                     this.flash(|this, v| this.hash_copied = v, cx);
                 }),
         ];
+        [download, peers, place]
+    }
+
+    /// `body` with what goes before the figures: what is wrong with the torrent, files found for it, a word that
+    /// something was copied.
+    pub(super) fn notices(&self, t: &Torrent, mut body: Div, p: &Palette, cx: &mut Context<Self>) -> Div {
+        if let Some(e) = &t.error {
+            // The engine's words in the user's language; the original stays in the tooltip.
+            // The ways out are on the plate's right: the folder, a new check. Under the words where
+            // both have no room side by side.
+            let (said, raw) = (crate::present::engine_text(e), e.clone());
+            let mend = self.mend_buttons(t, true, p, cx);
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded(theme::r(7.))
+                    .bg(p.red.opacity(0.1))
+                    .border_1()
+                    .border_color(p.red.opacity(0.3))
+                    .child(
+                        div()
+                            .id("pane-error")
+                            .tooltip(ui::tip(raw))
+                            .flex_1()
+                            .min_w(theme::fs(300.))
+                            .row(8.)
+                            .text_color(p.red)
+                            .child(theme::svg_icon("triangle-alert", 16., p.red))
+                            .child(div().min_w_0().child(said)),
+                    )
+                    .child(div().flex_shrink_0().child(mend)),
+            );
+        }
+        if let Some(plate) = self.found_plate(t, true, p, cx) {
+            body = body.child(plate);
+        }
+        if self.hash_copied {
+            body = body.child(
+                div()
+                    .text_size(theme::fs(11.5))
+                    .text_color(p.green)
+                    .child(L("The hash is copied.", "Хеш скопирован.")),
+            );
+        }
+        body
+    }
+
+    pub(super) fn render_general(
+        &mut self,
+        t: &Torrent,
+        p: &Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Bars { pieces: pieces_bar, avail: avail_bar, copies: avail, share } = self.bars(t, p, cx);
+
+        let ncols = self.fact_cols(window, cx);
+        let pane_w = self.pane_width(window, cx);
+        let [download, peers, place] = self.figures(t, p, cx);
         let mut groups = vec![download, peers, place];
         groups.extend(self.about(t));
         let label_w = facts::label_w(&groups, window);
         if let Some(f) = groups[0].iter_mut().find(|f| f.id == RATIO) {
-            f.value = ratio(label_w, window);
+            f.value = ratio_words(t, facts::value_w(pane_w, ncols, label_w) - 4., window);
         }
         let grid = facts::grid(groups, ncols, label_w, pane_w, p, window, cx);
 
@@ -461,49 +540,7 @@ impl DetailsView {
             .pb(px(14.))
             .col()
             .gap(px(10.));
-        if let Some(e) = &t.error {
-            // The engine's words in the user's language; the original stays in the tooltip.
-            // The ways out are on the plate's right: the folder, a new check. Under the words where
-            // both have no room side by side.
-            let (said, raw) = (crate::present::engine_text(e), e.clone());
-            let mend = self.mend_buttons(t, true, p, cx);
-            body = body.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(10.))
-                    .py(px(6.))
-                    .rounded(theme::r(7.))
-                    .bg(p.red.opacity(0.1))
-                    .border_1()
-                    .border_color(p.red.opacity(0.3))
-                    .child(
-                        div()
-                            .id("pane-error")
-                            .tooltip(ui::tip(raw))
-                            .flex_1()
-                            .min_w(theme::fs(300.))
-                            .row(8.)
-                            .text_color(p.red)
-                            .child(theme::svg_icon("triangle-alert", 16., p.red))
-                            .child(div().min_w_0().child(said)),
-                    )
-                    .child(div().flex_shrink_0().child(mend)),
-            );
-        }
-        if let Some(plate) = self.found_plate(t, true, p, cx) {
-            body = body.child(plate);
-        }
-        if self.hash_copied {
-            body = body.child(
-                div()
-                    .text_size(theme::fs(11.5))
-                    .text_color(p.green)
-                    .child(L("The hash is copied.", "Хеш скопирован.")),
-            );
-        }
+        body = self.notices(t, body, p, cx);
         // A share that waits for a check is not known: a dash, not the one it had or 0 %.
         let done = if crate::present::share_unknown(t) {
             "—".to_owned()
@@ -521,7 +558,7 @@ impl DetailsView {
                     avail_bar,
                     two(avail),
                 ))
-                .children(check_line(t, self.model.read(cx).disk.places.get(&t.info_hash), p)),
+                .children(check_line(t, self.model.read(cx).disk.places.get(&t.info_hash), false, p)),
         )
         .child(grid)
         .child(self.render_about(t, p, window, cx))
@@ -530,7 +567,7 @@ impl DetailsView {
     }
 
     /// Under the numbers: the torrent's own labels, and what the .torrent file says.
-    fn about(&self, t: &Torrent) -> [Vec<Fact>; 3] {
+    pub(super) fn about(&self, t: &Torrent) -> [Vec<Fact>; 3] {
         let dash = |s: Option<String>| s.unwrap_or_else(|| "—".to_owned());
         let tags = (!t.tags.is_empty()).then(|| t.tags.join(", "));
         let labels = vec![
@@ -568,7 +605,7 @@ impl DetailsView {
 
     /// Below the facts: the comment, and the controls Tablo has on its Overview (the ratio limit,
     /// the magnet link, the edit dialog).
-    fn render_about(
+    pub(super) fn render_about(
         &self,
         t: &Torrent,
         p: &Palette,

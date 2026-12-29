@@ -1,6 +1,7 @@
 //! What the details read from the engine, how often, and what is forgotten when another torrent is shown.
 
 use super::*;
+use crate::{layout::General, model::PaneTab};
 use crate::views::after::After as _;
 
 /// Waits while the details are not on screen (`DetailsView::on_screen`): the loads of the open
@@ -54,13 +55,17 @@ async fn ask_traffic(
 }
 
 impl DetailsView {
-    /// Whether the chart of the torrent's own traffic shows: in Tablo, and in Classic's speed tab
-    /// while that is about one torrent.
+    /// Whether the chart of the torrent's own traffic shows: in Tablo, in Classic's summary, and in its
+    /// speed tab while that is about one torrent.
     pub(super) fn wants_traffic(&self, cx: &gpui_kit::App) -> bool {
         let m = self.model.read(cx);
         self.panel
             || !self.docked
-            || m.panes.pane_tab == crate::model::PaneTab::Speed && !m.prefs.charts.pane_all
+            || match m.panes.pane_tab {
+                PaneTab::Speed => !m.prefs.charts.pane_all,
+                PaneTab::General => m.prefs.layout.classic.general == General::Summary,
+                _ => false,
+            }
     }
 
     /// What did not come leaves what is there.

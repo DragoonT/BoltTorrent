@@ -7,11 +7,27 @@ use crate::theme::Words as _;
 /// user's width as far as the table keeps its least; under it, the window less the sidebar.
 /// The pane's content lays itself out by it (`DetailsView::pane_width`).
 pub(crate) fn pane_width(l: &ClassicLayout, vw: f32) -> f32 {
-    let main_w = vw - ClassicView::side_room(l);
+    let main_w = main_width(l, vw);
     match l.pane {
-        PaneDock::Right => l.pane_w.min(ClassicLayout::pane_w_max(main_w, TABLE_MIN)),
+        PaneDock::Right => beside(l, main_w),
         _ => main_w,
     }
+}
+
+/// How wide the table and the pane are together in a window `vw` wide: without the sidebar and the
+/// ground round the sheets.
+pub(super) fn main_width(l: &ClassicLayout, vw: f32) -> f32 {
+    vw - ClassicView::side_room(l) - edges(l)
+}
+
+/// The ground at both ends of the main area; the sidebar has an edge of its own.
+fn edges(l: &ClassicLayout) -> f32 {
+    l.gap() * if l.side { 1. } else { 2. }
+}
+
+/// How wide the pane beside the table is in a main area `main_w` wide.
+pub(super) fn beside(l: &ClassicLayout, main_w: f32) -> f32 {
+    l.pane_w.min(ClassicLayout::pane_w_max(main_w - l.gap(), TABLE_MIN))
 }
 
 impl ClassicView {
@@ -28,15 +44,18 @@ impl ClassicView {
         let at = ev.event.position;
         match l.pane {
             PaneDock::Bottom => {
-                let want = (b.bottom() - at.y).as_f32();
+                // The ground over the pane is a part of its height: the table has as many rows as in a
+                // window of one piece.
+                let want = (b.bottom() - at.y).as_f32() + l.gap() / 2.;
                 let h = want.clamp(layout::PANE_MIN, Self::pane_max(b.size.height.as_f32()));
                 if (l.pane_h - h).abs() > 0.5 {
                     self.edit_layout(cx, |l| l.pane_h = h);
                 }
             }
             PaneDock::Right => {
-                let want = (b.right() - at.x).as_f32();
-                let max = ClassicLayout::pane_w_max(b.size.width.as_f32(), TABLE_MIN);
+                let want = (b.right() - at.x).as_f32() - l.gap();
+                let main_w = b.size.width.as_f32() - edges(&l);
+                let max = ClassicLayout::pane_w_max(main_w - l.gap(), TABLE_MIN);
                 let w = want.clamp(layout::PANE_W_MIN, max);
                 if (l.pane_w - w).abs() > 0.5 {
                     self.edit_layout(cx, |l| l.pane_w = w);
@@ -122,16 +141,20 @@ impl ClassicView {
             .overflow_hidden()
             .when(!folded, |d| d.child(content));
         if right {
-            let max = ClassicLayout::pane_w_max(main_w, TABLE_MIN);
-            let w = if folded { 0. } else { l.pane_w.min(max) };
-            let grip = drag::grip("cl-pane-grip-v", true, p.blue.opacity(0.6))
-                .left(px(-4.))
+            let w = if folded { 0. } else { beside(l, main_w) };
+            let grip = drag::grip("cl-pane-grip-v", true, p.select.opacity(0.6))
+                .left(px(-4. - l.gap() / 2.))
                 .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
                 .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
                     if ev.click_count() == 2 {
                         this.edit_layout(cx, |l| l.pane_w = layout::PANE_W);
                     }
                 }));
+            if l.sheets {
+                let sheet = ui::sheet(&p).size_full().child(strip).child(body).child(ui::sheet_corners(&p));
+                let pane = div().relative().flex_shrink_0().w(px(w)).h_full();
+                return pane.child(sheet).child(grip).into_any_element();
+            }
             return div()
                 .relative()
                 .flex_shrink_0()
@@ -150,16 +173,21 @@ impl ClassicView {
         let h = if folded {
             STRIP_H
         } else {
-            l.pane_h.min(Self::pane_max(main_h))
+            l.pane_h.min(Self::pane_max(main_h)) - l.gap()
         };
-        let grip = drag::grip("cl-pane-grip", false, p.blue.opacity(0.6))
-            .top(px(-4.))
+        let grip = drag::grip("cl-pane-grip", false, p.select.opacity(0.6))
+            .top(px(-4. - l.gap() / 2.))
             .on_drag(PaneDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
             .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
                 if ev.click_count() == 2 {
                     this.edit_layout(cx, |l| l.pane_h = layout::PANE_H);
                 }
             }));
+        if l.sheets {
+            let sheet = ui::sheet(&p).size_full().child(strip).child(body).child(ui::sheet_corners(&p));
+            let pane = div().relative().flex_shrink_0().h(px(h));
+            return pane.child(sheet).child(grip).into_any_element();
+        }
         div()
             .relative()
             .flex_shrink_0()

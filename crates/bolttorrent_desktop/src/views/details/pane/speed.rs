@@ -19,9 +19,8 @@ pub(super) fn have_share(h: &crate::api::Haves) -> f32 {
 }
 
 impl DetailsView {
-    /// Both networks' speeds over the last five minutes, or as long as was picked, as
-    /// qBittorrent's Speed tab, each direction in a half of its own (`speed_halves`).
-    pub(super) fn render_speed(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// Both networks' speeds over the time picked for this tab, each direction in a half of its own.
+    pub(super) fn speed_graph(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> Div {
         let m = self.model.read(cx);
         let span = m.prefs.charts.pane;
         let steps = if span.is_none() { SPAN } else { usize::MAX };
@@ -39,13 +38,13 @@ impl DetailsView {
             room: f32::INFINITY,
             span: span.unwrap_or_default(),
         };
-        let graph = speed_halves::draw(
+        speed_halves::draw(
             halves,
             now,
             self.speed_at,
             dress,
             None,
-            p.window_bg(),
+            p.bg,
             p,
             window,
             |this: &mut Self, at, cx| {
@@ -55,7 +54,14 @@ impl DetailsView {
                 }
             },
             cx,
-        );
+        )
+    }
+
+    /// Both networks' speeds over the last five minutes, or as long as was picked, as
+    /// qBittorrent's Speed tab, each direction in a half of its own (`speed_halves`).
+    pub(super) fn render_speed(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let span = self.model.read(cx).prefs.charts.pane;
+        let graph = self.speed_graph(p, window, cx);
         div()
             .px(px(16.))
             .pt(px(10.))

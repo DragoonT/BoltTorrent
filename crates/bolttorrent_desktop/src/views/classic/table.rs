@@ -643,14 +643,18 @@ fn icon_room() -> f32 {
     type_px() + 8.
 }
 
-/// A 20 px square tinted softly with what the content is: its icon in the same colour. The
-/// category has a column of its own.
-fn type_icon(t: &Torrent, p: &Palette) -> Div {
+/// What the content is, before the name: a quiet icon on `sheets`, else a 20 px square tinted softly
+/// with its icon in the same colour. The category has a column of its own.
+fn type_icon(t: &Torrent, sheets: bool, p: &Palette) -> Div {
     let (c, icon) = if t.state == StateName::Error {
         (p.red, "triangle-alert")
     } else {
         content_color(t.content, p)
     };
+    if sheets {
+        let c = if t.state == StateName::Error { p.red } else { p.text_3 };
+        return div().flex_shrink_0().size(px(type_px())).flex().items_center().justify_center().child(theme::svg_icon(icon, 16., c));
+    }
     div()
         .flex_shrink_0()
         .size(px(type_px()))
@@ -677,14 +681,14 @@ fn tag_chip(tag: &str, p: &Palette) -> Div {
         .child(tag.to_owned())
 }
 
-/// Whether `name` is cut short in a cell `room` px wide, in the table's text.
-fn name_cut(name: &str, room: f32, window: &mut Window) -> bool {
+/// Whether `name` is cut short in a cell `room` px wide, in the table's text of `weight`.
+fn name_cut(name: &str, room: f32, weight: FontWeight, window: &mut Window) -> bool {
     let size = theme::fs(12.5).as_f32();
     // Most names are short: no shaping for those (no glyph is narrower than a quarter em).
     if name.chars().count() as f32 * size * 0.25 < room {
         return false;
     }
-    ui::figures_w(window, name, size) > room
+    crate::views::tablo::figures_width(window, name, px(size), weight) > room
 }
 
 /// `.t-chip.t-air`: a torrent going out through TorrentVPN right now.
@@ -702,6 +706,21 @@ fn air_chip(p: &Palette) -> Div {
         .text_color(p.green)
         .child(L("Air", "Эфир"))
 }
+
+/// The same on sheets: a quiet sign, for a green word in every other row was the loudest thing there.
+fn air_sign(id: SharedString, p: &Palette) -> gpui_kit::Stateful<Div> {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .child(theme::svg_icon("radio-tower", 16., p.text_3))
+        .tooltip(ui::tip(L("Air: seeds through the VPN", "Эфир: раздаётся через VPN")))
+}
+
+/// How wide the bars get where the name has room to spare, and what it keeps.
+const BAR_ROOM: f32 = 240.;
+/// How wide the column is with nothing to download: its name and «100 %».
+const NO_BARS: f32 = 68.;
+const NAME_ROOMY: f32 = 360.;
 
 /// A line of the row menu or of one of its lists, run on the torrent `hash`: its icon (or the
 /// tick of what is on) in the 16 px slot every line has, its shortcut faint on the right, as
@@ -1306,7 +1325,7 @@ impl ClassicView {
             let grip = drag::grip(
                 SharedString::from(format!("cl-th-edge-{i}")),
                 true,
-                p.blue.opacity(0.6),
+                p.select.opacity(0.6),
             )
             .left(px(d.x - 3.5))
             .on_mouse_down(
@@ -1344,7 +1363,7 @@ impl ClassicView {
                     } else {
                         x - GAP / 2.
                     };
-                    head = head.child(drag::marker(true, p.blue).left(px(at - 1.)));
+                    head = head.child(drag::marker(true, p.select).left(px(at - 1.)));
                     break;
                 }
                 x += w + GAP;
@@ -1390,8 +1409,19 @@ impl ClassicView {
         // New data shows as it comes: a bar gliding after every update kept the table moving.
         let shown = share_shown(t).unwrap_or(0.) as f32;
         let err = t.state == StateName::Error;
+        let sheets = self.sheets;
         let muted = |s: String| div().text_color(p.text_3).child(s);
+        // What there is nothing to say of: an empty place on sheets, a dash in a window of one piece.
+        let nothing = || if sheets { div() } else { muted("—".into()) };
         let running = matches!(t.state, StateName::Downloading | StateName::Seeding);
+        // On sheets the name leads, and the rest of the row stands behind it.
+        let (ink, name_weight) = if sheets { (p.text_2, FontWeight::MEDIUM) } else { (p.text, FontWeight::NORMAL) };
+        let waits = matches!(t.state, StateName::Paused | StateName::Queued | StateName::Loading);
+        // A picked row is a rounded plate on a sheet, and reaches from edge to edge otherwise.
+        let plate = |d: Div| match sheets {
+            true => d.top_0().bottom(px(1.)).left(px(6.)).right(px(6.)).rounded(theme::r(size::part(8., 5.))),
+            false => d.top_0().left_0().size_full(),
+        };
 
         let mut row = div()
             .id(id("row"))
@@ -1405,33 +1435,23 @@ impl ClassicView {
             .items_center()
             .gap(px(GAP))
             .px(px(PAD))
+            .text_color(ink)
             .border_b_1()
-            .border_color(p.line)
+            .border_color(if sheets { gpui_kit::transparent_black() } else { p.line })
+            .when(sheets && !highlighted, |d| {
+                d.child(div().absolute().bottom(px(-1.)).left(px(PAD)).right(px(PAD)).h(px(1.)).bg(p.line))
+            })
             .when(odd, |d| d.bg(p.text.opacity(if p.dark { 0.022 } else { 0.026 })))
             .when(self.hand.held.has(&h), |d| d.opacity(0.4))
+            .child(plate(div().absolute()).bg(tk.hov.opacity(hov * (1. - sel))))
+            .child(plate(div().absolute()).bg(tk.sel.opacity(sel)))
             .child(
                 div()
                     .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .bg(tk.hov.opacity(hov * (1. - sel))),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .bg(tk.sel.opacity(sel)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .w(px(2.))
+                    .map(|d| match sheets {
+                        true => d.top(px(size::part(8., 4.))).bottom(px(size::part(9., 5.))).left(px(6.)).w(px(3.)).rounded(px(2.)),
+                        false => d.top_0().bottom_0().left_0().w(px(2.)),
+                    })
                     .bg(p.select.opacity(bar)),
             );
         for &(c, w) in cols {
@@ -1461,41 +1481,51 @@ impl ClassicView {
                         && t.state == StateName::Seeding
                         && (t.up_bps > 0 || t.peers_connected > 0);
                     // A name cut short shows in full under the pointer.
-                    let room = w - icon_room() - if live_air { 56. } else { 0. };
-                    let cut = name_cut(&t.name, room, window);
+                    let sign = if sheets { 24. } else { 56. };
+                    let room = w - icon_room() - if live_air { sign } else { 0. };
+                    let cut = name_cut(&t.name, room, name_weight, window);
                     div()
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(type_icon(t, p))
+                        .child(type_icon(t, sheets, p))
                         .child(
                             div()
                                 .id(id("name"))
                                 .min_w_0()
                                 .truncate()
+                                .font_weight(name_weight)
                                 .text_color(if err {
                                     p.red
                                 } else if tint {
                                     mix(lk.color, p.text, 0.7)
+                                } else if sheets && waits && !t.finished {
+                                    p.text_2
                                 } else {
                                     p.text
                                 })
                                 .child(t.name.clone())
                                 .when(cut, |d| d.tooltip(ui::tip(t.name.clone()))),
                         )
-                        .when(live_air, |d| d.child(air_chip(p)))
+                        .when(live_air && !sheets, |d| d.child(air_chip(p)))
+                        .when(live_air && sheets, |d| d.child(air_sign(id("air"), p)))
                         .when(
                             self.hovered.as_deref() == Some(h.as_str()) && !cx.has_active_drag(),
                             |d| d.child(self.row_tools(t, p, cx)),
                         )
                         .into_any_element()
                 }
-                Col::Size => self.amount((c, &h), size_text(t), w, p, window),
+                Col::Size => self.amount((c, &h), size_text(t), None, w, p, window),
                 Col::Progress => {
                     let ink = ui::bar_ink(lk.color, lk.dim, shown);
-                    ui::progress(shown, progress_text(t), ink, w, window, p)
+                    let whole = shown >= 1. || share_shown(t).is_none();
+                    let cell = match sheets && whole {
+                        true => ui::share_alone(if err { String::new() } else { progress_text(t) }, w, p),
+                        false => ui::progress(shown, progress_text(t), ink, w, window, p),
+                    };
+                    cell
                         .debug_selector(|| format!("cl-progress-{h}"))
                         .into_any_element()
                 }
@@ -1504,7 +1534,11 @@ impl ClassicView {
                     .items_center()
                     .gap(px(6.))
                     .min_w_0()
-                    .text_color(if err { p.red } else { p.text })
+                    .text_color(match t.state {
+                        _ if err => p.red,
+                        StateName::Downloading => p.text,
+                        _ => ink,
+                    })
                     .child(match crate::mark::mark(t) {
                         // What troubles it, in amber, in the state's place; the words stay.
                         Some(m) => {
@@ -1522,8 +1556,12 @@ impl ClassicView {
                                 }))
                                 .into_any_element()
                         }
-                        None => theme::svg_icon_as(lk.icon, 16., lk.color, ui::solid(t))
-                            .into_any_element(),
+                        None => {
+                            // A seed that gives to nobody now, and one that is done, are quiet.
+                            let quiet = t.up_bps == 0 && matches!(t.state, StateName::Seeding | StateName::Done);
+                            let c = if sheets && quiet { p.text_3 } else { lk.color };
+                            theme::svg_icon_as(lk.icon, 16., c, ui::solid(t)).into_any_element()
+                        }
                     })
                     .child({
                         // A word cut short ("Waiting for check" in a narrow column) shows in
@@ -1534,7 +1572,7 @@ impl ClassicView {
                         let text = ui::state_text(t, &lk, place.as_ref());
                         let room = w - 16. - 6.;
                         let cut = if text == lk.word {
-                            name_cut(&text, room, window)
+                            name_cut(&text, room, FontWeight::NORMAL, window)
                         } else {
                             ui::figures_w(window, &text, theme::fs(12.5).as_f32()) > room
                         };
@@ -1562,20 +1600,29 @@ impl ClassicView {
                         (Some(n), s)
                     };
                     // A file from a link (issue #46) has none.
-                    if t.direct.is_none() && (running || v.0.is_some_and(|n| n > 0)) {
-                        div().child(pair(v)).into_any_element()
-                    } else {
-                        muted("—".into()).into_any_element()
+                    match (v, sheets) {
+                        _ if t.direct.is_some() || !(running || v.0.is_some_and(|n| n > 0)) => nothing().into_any_element(),
+                        // Whom it is connected to, and behind it how many there are.
+                        ((n, Some(all)), true) => div()
+                            .flex()
+                            .gap(px(4.))
+                            .children(n.map(|n| n.to_string()))
+                            .child(muted(format!("({all})")))
+                            .into_any_element(),
+                        _ => div().child(pair(v)).into_any_element(),
                     }
                 }
                 Col::Down | Col::Up => {
                     let bps = if c == Col::Down { t.down_bps } else { t.up_bps };
-                    self.amount((c, &h), speed(if running { bps } else { 0 }), w, p, window)
+                    let live = if c == Col::Down { p.blue_text } else { p.green };
+                    let live = sheets.then_some(live);
+                    self.amount((c, &h), speed(if running { bps } else { 0 }), live, w, p, window)
                 }
                 Col::Eta => match eta(t) {
                     Some(s) => {
                         div().min_w_0().truncate().child(eta_in(s, time_left, w, window)).into_any_element()
                     }
+                    None if no_eta(t) == "—" || sheets => nothing().into_any_element(),
                     None => muted(no_eta(t).into()).into_any_element(),
                 },
                 Col::Ratio => div()
@@ -1596,7 +1643,7 @@ impl ClassicView {
                         )
                         .child(div().min_w_0().truncate().child(name.clone()))
                         .into_any_element(),
-                    None => muted("—".into()).into_any_element(),
+                    None => nothing().into_any_element(),
                 },
                 Col::Tags if !t.tags.is_empty() => div()
                     .flex()
@@ -1604,7 +1651,7 @@ impl ClassicView {
                     .children(t.tags.iter().map(|x| tag_chip(x, p)))
                     .into_any_element(),
                 Col::Left | Col::Downloaded | Col::Uploaded => {
-                    self.amount((c, &h), cell_text_of(&self.numbers, c, t, "", time_left).0, w, p, window)
+                    self.amount((c, &h), cell_text_of(&self.numbers, c, t, "", time_left).0, None, w, p, window)
                 }
                 Col::Tags
                 | Col::Tracker
@@ -1614,22 +1661,19 @@ impl ClassicView {
                 | Col::Seeding
                 | Col::Limits => {
                     let text = cell_text_of(&self.numbers, c, t, "", time_left).0;
-                    let nothing = text == "—";
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(if nothing { p.text_3 } else { p.text })
-                        .child(text)
-                        .into_any_element()
+                    match text == "—" {
+                        true => nothing().into_any_element(),
+                        false => div().min_w_0().truncate().child(text).into_any_element(),
+                    }
                 }
                 Col::TrackerStatus => tracker_cell(t, p).into_any_element(),
                 Col::Day => match day_chart(t, size::part(16., 13.), p) {
                     Some(chart) => chart.w_full().into_any_element(),
-                    None => muted("—".into()).into_any_element(),
+                    None => nothing().into_any_element(),
                 },
                 Col::Availability => match t.availability {
                     Some(v) => div().child(two(f64::from(v))).into_any_element(),
-                    None => muted("—".into()).into_any_element(),
+                    None => nothing().into_any_element(),
                 },
             };
             let cell = cell.child(body);
@@ -1679,34 +1723,41 @@ impl ClassicView {
     }
 
     /// A size or a speed: its unit in a place of one width, so that the figures of a column end in
-    /// one line («1,3» over «922»), whatever stands after them. One without a unit is a dash.
+    /// one line («1,3» over «922»), whatever stands after them. One without a unit is nothing. `live`:
+    /// the colour of a speed on sheets, where it is the loudest figure of its row.
+    #[allow(clippy::too_many_arguments)]
     fn amount(
         &self,
         (c, hash): (Col, &str),
         text: String,
+        live: Option<gpui_kit::Hsla>,
         w: f32,
         p: &Palette,
         window: &mut Window,
     ) -> AnyElement {
         let Some((figure, unit)) = text.split_once('\u{a0}') else {
+            let text = if self.sheets { String::new() } else { text };
             return div().text_color(p.text_3).child(text).into_any_element();
         };
+        let weight = if live.is_some() { FontWeight::SEMIBOLD } else { FontWeight::NORMAL };
         let slot = if unit.contains('/') { self.units.1 } else { self.units.0 };
         let size = theme::fs(12.5);
-        let figure_w = crate::views::tablo::figures_width(window, figure, size, FontWeight::NORMAL);
+        let figure_w = crate::views::tablo::figures_width(window, figure, size, weight);
         if figure_w + slot > w {
             // A column made narrower than its figures: cut at the end, never at the front.
-            return div().min_w_0().truncate().child(text).into_any_element();
+            return div().min_w_0().truncate().when_some(live, |d, c| d.text_color(c)).child(text).into_any_element();
         }
         div()
             .flex()
-            .child(figure.to_owned())
+            .when_some(live, |d, c| d.text_color(c))
+            .child(div().font_weight(weight).child(figure.to_owned()))
             .child(
                 div()
                     .debug_selector(|| format!("cl-unit-{c:?}-{hash}"))
                     .flex_shrink_0()
                     .w(px(slot))
                     .pl(px(UNIT_GAP))
+                    .when(self.sheets && live.is_none(), |d| d.text_color(p.text_3))
                     .child(unit.to_owned()),
             )
             .into_any_element()
@@ -2016,7 +2067,18 @@ impl ClassicView {
             }
             None => 0.,
         };
-        let fit = l.fit_words(full_w / s, self.status_need);
+        let mut fit = l.fit_words(full_w / s, self.status_need);
+        // The bars take of what the name has to spare; with nothing to download there are none.
+        self.bars |= f.all.iter().any(|t| share_shown(t).is_some_and(|x| x < 1.));
+        if self.sheets && !l.widths.contains_key(&Col::Progress) {
+            let name = fit.iter().find(|x| x.0 == Col::Name).map_or(0., |x| x.1);
+            if let Some((_, w)) = fit.iter_mut().find(|x| x.0 == Col::Progress) {
+                *w = match self.bars {
+                    true => *w + (name - NAME_ROOMY).clamp(0., (BAR_ROOM - *w).max(0.)),
+                    false => w.min(NO_BARS),
+                };
+            }
+        }
         let others: f32 = fit
             .iter()
             .filter(|x| x.0 != Col::Name)
@@ -2123,7 +2185,7 @@ impl ClassicView {
                             }),
                         ),
                 ))
-                .children(self.landing(p.blue))
+                .children(self.landing(p.select))
                 .when(!l.wide, |d| {
                     d.children(crate::views::dialogs::scroll_thumb(&self.scroll, p.line_2))
                 })

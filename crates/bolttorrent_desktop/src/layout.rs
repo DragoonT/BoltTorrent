@@ -32,7 +32,7 @@ use crate::{
 pub use columns::{Column, resized, COL_GAP, COL_PAD, NAME_MIN};
 use columns::{Divider, COL_MAX, NAME_FAIR, NAME_WIDE};
 pub use classic::{
-    ClassicLayout, GroupBy, PaneDock, RowOpen, Section, StatusItem, Tool, PANE_H, PANE_MIN, PANE_W,
+    ClassicLayout, General, GroupBy, PaneDock, RowOpen, Section, StatusItem, Tool, PANE_H, PANE_MIN, PANE_W,
     PANE_W_MIN, SIDE_MAX, SIDE_MIN, SIDE_W, SPEED_H, SPEED_MAX, SPEED_MIN,
 };
 pub use tablo::{

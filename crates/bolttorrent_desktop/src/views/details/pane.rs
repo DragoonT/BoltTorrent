@@ -6,12 +6,14 @@
 //!
 //! ClassicView draws the tab strip; the open tab is `DetailsPanes::pane_tab`.
 //!
-//! In `pane/`: `general`, `peer_table`, `speed`: the pages that are drawn otherwise than in the panel.
+//! In `pane/`: `general` and `summary` (the two ways of «Общее», `layout::General`), `peer_table`, `speed`: the pages that are drawn
+//! otherwise than in the panel.
 
 pub(super) mod edges;
 mod general;
 mod peer_table;
 mod speed;
+mod summary;
 
 use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::{
@@ -25,6 +27,7 @@ use crate::{
     api::{ChartSpan, Kind, PeerDetail, StateName, Torrent},
     format::{ago, bytes, decimal, duration, local, percent_sign, speed},
     i18n::{L, Lf},
+    layout::General,
     model::{DetailsTab, PaneTab},
     model_chart::{ChartAt, span_short},
     present::copies,
@@ -145,6 +148,16 @@ impl DetailsView {
                 let w = self.pane_width(window, cx);
                 return crate::views::classic::empty_pane::render(&self.model, kind, w, &p);
             }
+            if tab == PaneTab::General && self.model.read(cx).prefs.layout.classic.general == General::Summary {
+                let all = self.render_all(&p, window, cx);
+                return div()
+                    .id("pane")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .text_size(theme::fs(12.5))
+                    .child(all)
+                    .into_any_element();
+            }
             return div()
                 .size_full()
                 .middle()
@@ -202,7 +215,10 @@ impl DetailsView {
                     let plate = self.why_plate(&t, &w, wide, &p, cx);
                     div().px(px(16.)).pt(px(12.)).child(plate)
                 });
-                let general = self.render_general(&t, &p, window, cx);
+                let general = match self.model.read(cx).prefs.layout.classic.general {
+                    General::Summary => self.render_summary(&t, &p, window, cx),
+                    General::Figures => self.render_general(&t, &p, window, cx),
+                };
                 div().children(plate).child(general).into_any_element()
             }
             PaneTab::Trackers => self.render_trackers(&t, window, &p, cx),

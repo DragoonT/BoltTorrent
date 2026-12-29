@@ -165,9 +165,9 @@ pub fn render<V: 'static>(
         .child(
             div()
                 .px(px(16.))
-                .py(px(14.))
+                .py(px(11.))
                 .col()
-                .gap(px(12.))
+                .gap(px(11.))
                 .child(
                     div()
                         .flex()

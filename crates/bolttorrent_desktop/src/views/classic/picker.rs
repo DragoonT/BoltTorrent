@@ -273,213 +273,124 @@ fn mini_tablo(dark: bool) -> Div {
         )
 }
 
-/// Classic in miniature: menus, toolbar, filters, the table with its bars, the pane below.
+/// Classic in miniature: menus, toolbar, filters, and on their ground the sheets of the table and the details.
 fn mini_classic(dark: bool) -> Div {
     let p = Palette::new(dark, Kind::Intake, false, Look::Classic);
     let tk = tok(&p);
-    let item = |c: Hsla, w: f32, on: bool| {
+    let item = |w: f32, on: bool| {
         div()
             .h(px(11.))
             .px(px(4.))
             .row(4.)
             .rounded(theme::r(3.))
-            .when(on, |d| d.bg(tk.card2).border_1().border_color(p.line_2))
-            .child(div().size(px(4.)).rounded_full().bg(c))
+            .when(on, |d| d.bg(p.raise_3))
+            .child(div().size(px(4.)).rounded_full().bg(if on { p.text } else { p.text_3 }))
             .child(line(w, 2.5, p.text_2.opacity(0.8)))
     };
-    let row = |frac: f32, c: Hsla, name: f32, sel: bool| {
+    let sheet = || div().rounded(theme::r(5.)).bg(p.bg).border_1().border_color(p.line).overflow_hidden().col();
+    // A bar for what still downloads, a speed in the colour of its way.
+    let row = |bar: Option<(f32, Hsla)>, name: f32, sel: bool| {
+        let live = bar.map_or(p.green, |b| b.1);
         div()
             .relative()
-            .h(px(14.))
+            .h(px(13.))
             .px(px(6.))
             .row(5.)
-            .border_b_1()
-            .border_color(p.line)
-            .when(sel, |d| d.bg(tk.sel))
             .when(sel, |d| {
-                d.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top_0()
-                        .bottom_0()
-                        .w(px(1.5))
-                        .bg(p.blue),
-                )
+                d.bg(tk.sel).child(div().absolute().left(px(1.)).top(px(3.)).bottom(px(3.)).w(px(1.5)).bg(p.select))
             })
-            .child(div().size(px(6.)).rounded(theme::r(1.5)).bg(c.opacity(0.8)))
-            .child(line(name, 2.5, p.text.opacity(0.8)))
+            .child(div().size(px(5.)).rounded(theme::r(1.5)).bg(p.text_3))
+            .child(line(name, 2.5, p.text.opacity(0.85)))
             .child(div().flex_1())
-            .child(line(14., 2.5, p.text_3))
-            .child(
+            .child(line(12., 2.5, p.text_3))
+            .child(div().w(px(46.)).children(bar.map(|(frac, c)| {
                 div()
-                    .w(px(40.))
-                    .h(px(6.))
-                    .rounded(theme::r(2.))
+                    .h(px(3.5))
+                    .rounded_full()
                     .bg(tk.track)
-                    .child(div().h_full().w(relative(frac)).rounded(theme::r(2.)).bg(c)),
-            )
-            .child(line(18., 2.5, p.text_3))
-            .child(line(14., 2.5, p.text_3))
+                    .child(div().h_full().w(relative(frac)).rounded_full().bg(c))
+            })))
+            .child(line(16., 2.5, live))
+            .child(line(11., 2.5, p.text_3))
     };
+    let menu = div()
+        .h(px(14.))
+        .px(px(7.))
+        .row(5.)
+        .child(div().size(px(7.)).rounded(theme::r(2.)).bg(p.main))
+        .children([12., 14., 9., 20.].map(|w| line(w, 2.5, p.text_2)));
+    let tools = div()
+        .h(px(18.))
+        .px(px(7.))
+        .row(4.)
+        .child(div().w(px(36.)).h(px(10.)).rounded(theme::r(3.)).bg(p.main))
+        .child(div().w(px(22.)).h(px(10.)).rounded(theme::r(3.)).bg(tk.card).border_1().border_color(p.line_2))
+        .children([14., 14., 14.].map(|w| line(w, 2.5, p.text_2)))
+        .child(div().flex_1())
+        .child(div().w(px(60.)).h(px(10.)).rounded(theme::r(3.)).bg(tk.card).border_1().border_color(p.line));
+    let side = div()
+        .w(px(62.))
+        .p(px(4.))
+        .col()
+        .gap(px(1.5))
+        .child(line(18., 2., p.text_3).my(px(2.)))
+        .children([(18., true), (26., false), (24., false), (22., false), (20., false)].map(|(w, on)| item(w, on)))
+        .child(line(16., 2., p.text_3).my(px(2.)))
+        .children([24., 30.].map(|w| item(w, false)));
+    let head = div()
+        .h(px(11.))
+        .px(px(6.))
+        .row(6.)
+        .border_b_1()
+        .border_color(p.line)
+        .child(line(30., 2., p.text_3))
+        .child(div().flex_1())
+        .child(line(26., 2., p.text_3));
+    let table = sheet()
+        .flex_1()
+        .child(head)
+        .child(row(Some((0.64, p.blue)), 70., true))
+        .child(row(Some((0.22, p.blue)), 54., false))
+        .child(row(Some((0.42, p.amber)), 62., false))
+        .child(row(None, 58., false))
+        .child(row(None, 66., false))
+        .child(row(None, 48., false));
+    // The details: the share in a big figure over the pieces, a graph, the facts.
+    let sum = div()
+        .w(px(56.))
+        .col()
+        .gap(px(4.))
+        .child(line(34., 2.5, p.text_2))
+        .child(div().w(px(24.)).h(px(9.)).rounded(theme::r(2.)).bg(p.text))
+        .child(div().h(px(4.)).rounded(theme::r(1.5)).bg(tk.track).child(div().h_full().w(relative(0.64)).rounded(theme::r(1.5)).bg(p.blue)));
+    let bars = [4., 7., 6., 10., 13., 12., 16., 19., 18., 22.].map(|h| div().flex_1().h(px(h)).rounded(px(1.)).bg(p.blue.opacity(0.75)));
+    let facts = div().w(px(60.)).col().gap(px(5.)).children([52., 44., 56., 38.].map(|w| line(w, 2., p.text_3)));
+    let pane = sheet().h(px(46.)).p(px(7.)).child(
+        div().flex().gap(px(10.)).child(sum).child(div().flex_1().h(px(28.)).flex().items_end().gap(px(2.)).children(bars)).child(facts),
+    );
+    let status = div()
+        .h(px(10.))
+        .px(px(7.))
+        .row(5.)
+        .child(div().size(px(3.)).rounded_full().bg(p.green))
+        .child(line(30., 2., p.text_3))
+        .child(line(24., 2., p.text_3));
     div()
         .size_full()
-        .bg(p.bg)
+        .bg(p.ground)
         .col()
-        .child(
-            div()
-                .h(px(13.))
-                .px(px(6.))
-                .row(5.)
-                .bg(p.bg_2)
-                .child(div().size(px(7.)).rounded(theme::r(2.)).bg(p.text))
-                .child(line(12., 2.5, p.text_2))
-                .child(line(14., 2.5, p.text_2))
-                .child(line(9., 2.5, p.text_2))
-                .child(line(20., 2.5, p.text_2)),
-        )
-        .child(
-            div()
-                .h(px(18.))
-                .px(px(6.))
-                .row(4.)
-                .bg(p.bg_2)
-                .border_b_1()
-                .border_color(p.line)
-                .child(div().w(px(34.)).h(px(10.)).rounded(theme::r(3.)).bg(tk.btn))
-                .child(
-                    div()
-                        .w(px(22.))
-                        .h(px(10.))
-                        .rounded(theme::r(3.))
-                        .bg(tk.card)
-                        .border_1()
-                        .border_color(p.line_2),
-                )
-                .child(div().w(px(1.)).h(px(8.)).bg(p.line_2))
-                .child(line(14., 2.5, p.text_2))
-                .child(line(14., 2.5, p.text_2))
-                .child(line(14., 2.5, p.text_2))
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .w(px(60.))
-                        .h(px(10.))
-                        .rounded(theme::r(3.))
-                        .bg(tk.card)
-                        .border_1()
-                        .border_color(p.line),
-                ),
-        )
+        .child(menu)
+        .child(tools)
         .child(
             div()
                 .flex_1()
+                .min_h_0()
                 .flex()
-                .child(
-                    div()
-                        .w(px(62.))
-                        .bg(p.bg_2)
-                        .border_r_1()
-                        .border_color(p.line)
-                        .p(px(4.))
-                        .col()
-                        .gap(px(1.5))
-                        .child(line(18., 2., p.text_3).my(px(2.)))
-                        .child(item(p.text, 18., true))
-                        .child(item(p.blue, 26., false))
-                        .child(item(p.green, 24., false))
-                        .child(item(p.gray, 22., false))
-                        .child(item(p.red, 20., false))
-                        .child(line(16., 2., p.text_3).my(px(2.)))
-                        .child(item(p.blue, 24., false))
-                        .child(item(p.green, 30., false)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .col()
-                        .child(
-                            div()
-                                .h(px(11.))
-                                .px(px(6.))
-                                .row(6.)
-                                .border_b_1()
-                                .border_color(p.line)
-                                .child(line(30., 2., p.text_3))
-                                .child(div().flex_1())
-                                .child(line(26., 2., p.text_3)),
-                        )
-                        .child(row(0.1, p.blue, 70., true))
-                        .child(row(0.64, p.blue, 54., false))
-                        .child(row(0.22, p.blue, 62., false))
-                        .child(row(0.0, p.gray, 58., false))
-                        .child(row(1.0, p.green, 66., false))
-                        .child(row(1.0, p.green, 48., false))
-                        .child(row(0.42, p.amber, 56., false))
-                        .child(div().flex_1())
-                        .child(
-                            div()
-                                .h(px(52.))
-                                .border_t_1()
-                                .border_color(p.line_2)
-                                .p(px(5.))
-                                .col()
-                                .gap(px(4.))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .gap(px(3.))
-                                        .child(
-                                            div()
-                                                .w(px(20.))
-                                                .h(px(7.))
-                                                .rounded(theme::r(2.))
-                                                .bg(tk.card2)
-                                                .border_1()
-                                                .border_color(p.line_2),
-                                        )
-                                        .child(line(16., 2.5, p.text_3).mt(px(2.)))
-                                        .child(line(12., 2.5, p.text_3).mt(px(2.)))
-                                        .child(line(16., 2.5, p.text_3).mt(px(2.))),
-                                )
-                                .child(
-                                    div().h(px(5.)).rounded(theme::r(1.5)).bg(tk.track).child(
-                                        div()
-                                            .h_full()
-                                            .w(relative(0.35))
-                                            .rounded(theme::r(1.5))
-                                            .bg(p.blue),
-                                    ),
-                                )
-                                .child(
-                                    div()
-                                        .h(px(5.))
-                                        .rounded(theme::r(1.5))
-                                        .bg(p.green.opacity(0.6)),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .gap(px(8.))
-                                        .child(line(40., 2., p.text_3))
-                                        .child(line(40., 2., p.text_3))
-                                        .child(line(40., 2., p.text_3)),
-                                ),
-                        ),
-                ),
+                .pr(px(4.))
+                .child(side)
+                .child(div().flex_1().col().gap(px(4.)).child(table).child(pane)),
         )
-        .child(
-            div()
-                .h(px(9.))
-                .px(px(6.))
-                .row(5.)
-                .bg(p.bg_2)
-                .border_t_1()
-                .border_color(p.line)
-                .child(div().size(px(3.)).rounded_full().bg(p.green))
-                .child(line(30., 2., p.text_3))
-                .child(line(24., 2., p.text_3)),
-        )
+        .child(status)
 }
 
 impl Render for LookPicker {

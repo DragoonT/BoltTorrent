@@ -52,6 +52,9 @@ const CARD_SPAN: usize = 180;
 const CARD_POINTS: usize = 200;
 /// Its margins are those of the filters over it.
 const CARD_PAD: f32 = 18.;
+/// As a sheet of its own: the ground at both its sides, and its padding.
+const SHEET_PAD: f32 = 8.;
+const CARD_PAD_IN: f32 = 11.;
 
 /// The upper edge of the speed graph being dragged.
 #[derive(Clone, Copy)]
@@ -198,7 +201,7 @@ fn status_mark(s: Status, p: &Palette) -> Mark {
 }
 
 impl ClassicView {
-    /// `.t-lab`: a section's small upper-case name, with something on its right. A click
+    /// `.t-lab`: a section's small name, with something on its right. A click
     /// folds the section, a drag moves it, a right click opens its menu.
     fn label(
         &self,
@@ -216,7 +219,7 @@ impl ClassicView {
             .pt(px(size::part(12., 9.)))
             .pb(px(size::part(5., 3.)))
             .px(px(10.))
-            .text_size(theme::fs(10.5))
+            .text_size(theme::fs(if self.sheets { 11.5 } else { 10.5 }))
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text_3)
             .cursor_pointer()
@@ -235,7 +238,10 @@ impl ClassicView {
                 div()
                     .rest()
                     .truncate()
-                    .child(section_name(s).to_uppercase()),
+                    .child(match self.sheets {
+                        true => section_name(s).to_owned(),
+                        false => section_name(s).to_uppercase(),
+                    }),
             )
             .children(right)
             // Not over the menu that a right click opened here.
@@ -418,7 +424,15 @@ impl ClassicView {
             let fg = if it.on { p.text } else { p.text_2 };
             let mark = match it.mark {
                 // The chosen filter's icon is filled; dots and tags sit in the icons' 16 px.
-                Mark::Icon(name, c) => theme::svg_icon_as(name, 16., c, it.on).into_any_element(),
+                Mark::Icon(name, c) => {
+                    // On sheets only trouble has a colour: the others would be a rainbow beside the table.
+                    let c = match (self.sheets, it.on) {
+                        (true, true) => p.text,
+                        (true, false) if c != p.red && c != p.amber => p.text_3,
+                        _ => c,
+                    };
+                    theme::svg_icon_as(name, 16., c, it.on).into_any_element()
+                }
                 Mark::Quiet(name) => theme::svg_icon_inherit(name, 16.).into_any_element(),
                 Mark::Dot(c) => div()
                     .flex_shrink_0()
@@ -503,7 +517,7 @@ impl ClassicView {
         let naming = self.naming.as_ref().map(|n| &n.what);
 
         let Some(n) = self.tally(f.scope, &p, cx) else {
-            return div().w(px(width)).h_full().bg(p.bg_2).into_any_element();
+            return div().w(px(width)).h_full().when(!self.sheets, |d| d.bg(p.bg_2)).into_any_element();
         };
 
         // Status.
@@ -565,7 +579,12 @@ impl ClassicView {
         for k in order {
             let name = m.kind_name(k);
             nets.push(Item::new(
-                Mark::Dot(if k == Kind::Intake { p.blue } else { p.green }),
+                match (self.sheets, k) {
+                    (true, Kind::Intake) => Mark::Icon("globe", p.text_3),
+                    (true, Kind::Air) => Mark::Icon("radio-tower", p.text_3),
+                    (false, Kind::Intake) => Mark::Dot(p.blue),
+                    (false, Kind::Air) => Mark::Dot(p.green),
+                },
                 match k {
                     // No adapter was ever chosen: none to name.
                     Kind::Air if !m.needs_adapter() => format!("{name} · {vpn}"),
@@ -945,7 +964,7 @@ impl ClassicView {
                 None
             };
             let marker = match self.section_drop {
-                Some((t, after)) if t == s => Some(drag::marker(false, p.blue).map(|m| {
+                Some((t, after)) if t == s => Some(drag::marker(false, p.select).map(|m| {
                     if after {
                         m.bottom(px(-1.))
                     } else {
@@ -977,9 +996,7 @@ impl ClassicView {
             .w(px(width))
             .h_full()
             .col()
-            .bg(p.bg_2)
-            .border_r_1()
-            .border_color(p.line)
+            .when(!self.sheets, |d| d.bg(p.bg_2).border_r_1().border_color(p.line))
             .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<SpeedDrag>, _, cx| {
                 this.drag_speed(ev, cx)
             }))
@@ -1042,7 +1059,7 @@ impl ClassicView {
             names: false,
             text: (11.5, 10.5),
             stroke: 1.25,
-            room: width - 1. - 2. * CARD_PAD,
+            room: if self.sheets { width - 2. * (SHEET_PAD + CARD_PAD_IN) } else { width - 1. - 2. * CARD_PAD },
             span: span.unwrap_or_default(),
         };
         let height = self.speed_h(&m.prefs.layout.classic) * ui::text_scale();
@@ -1053,7 +1070,11 @@ impl ClassicView {
             self.speed_at,
             dress,
             Some(card_tip(span)),
-            if self.speed_at.is_some() { p.raise_2 } else { p.bg_2 },
+            match (self.speed_at.is_some(), self.sheets) {
+                (true, _) => p.raise_2,
+                (false, true) => p.bg,
+                (false, false) => p.bg_2,
+            },
             p,
             window,
             |this: &mut Self, at, cx| {
@@ -1064,7 +1085,7 @@ impl ClassicView {
             },
             cx,
         );
-        let grip = drag::grip("cl-speed-grip", false, p.blue.opacity(0.6))
+        let grip = drag::grip("cl-speed-grip", false, p.select.opacity(0.6))
             .top(px(-4.))
             .on_drag(SpeedDrag, |_, _, _, cx| cx.new(|_| gpui_kit::EmptyView))
             .on_click(cx.listener(|this, ev: &gpui_kit::ClickEvent, _, cx| {
@@ -1079,15 +1100,16 @@ impl ClassicView {
             .relative()
             .flex_shrink_0()
             .h(px(height))
-            .border_t_1()
-            .border_color(p.line)
             .flex()
-            .px(px(CARD_PAD))
-            .pt(px(6.))
-            .pb(px(5.))
+            .map(|d| match self.sheets {
+                // As far from its hairline as the filters over it are from the window's edge.
+                true => d.mx(px(SHEET_PAD)).rounded(theme::r(12.)).bg(p.bg).px(px(CARD_PAD_IN)).py(px(8.)),
+                false => d.border_t_1().border_color(p.line).px(px(CARD_PAD)).pt(px(6.)).pb(px(5.)),
+            })
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .child(graph.rest())
+            .when(self.sheets, |d| d.child(ui::sheet_edge(p)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.model.update(cx, |m, cx| m.open_session_stats(true, cx))
             }))

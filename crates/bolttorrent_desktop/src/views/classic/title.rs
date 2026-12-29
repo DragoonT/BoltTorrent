@@ -56,7 +56,7 @@ use crate::{
 pub mod mac;
 
 use super::{
-    About, AirSettings, CheckFirst, ClassicView, DownloadRest, InvertSelection, LookClassic,
+    About, AirSettings, CheckFirst, ClassicBefore, ClassicView, DownloadRest, InvertSelection, LookClassic,
     LookTablo, MarkComplete, PauseSelected, QueueDownSelected, QueueUpSelected, Quit,
     RemoveSelected, ResetFilters, SearchDht, SelectAll, ShowBothNets, StartSelected,
     SwapPaneDock, TogglePane, ToggleSide,
@@ -243,6 +243,11 @@ fn arrange(node: Node) -> Line {
             lines: nodes.into_iter().map(arrange).collect(),
         },
     }
+}
+
+/// Turns [`ClassicBefore`], in the menu and in Settings.
+pub(crate) fn before_label() -> &'static str {
+    L("Classic as before", "Классика как раньше")
 }
 
 fn lines(which: Menu, n: &Now) -> Vec<Line> {
@@ -549,6 +554,9 @@ fn lines(which: Menu, n: &Now) -> Vec<Line> {
                     LookClassic,
                 ),
             ]);
+            if let Some(t) = &n.table {
+                v.push(check(before_label(), !t.l.sheets, ClassicBefore));
+            }
             v
         }
         Menu::Tools => {
@@ -994,7 +1002,7 @@ impl ClassicView {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .bg(p.bg_2)
+            .when(!self.sheets, |d| d.bg(p.bg_2))
             .child(
                 div()
                     .id("cl-drag")
