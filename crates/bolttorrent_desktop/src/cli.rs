@@ -29,7 +29,7 @@ pub fn help() -> String {
         // Nobody but the desktop itself takes pictures of a window there: tools/linux/desktop.sh.
         let pictures = |line: &&str| !line.trim_start().starts_with("--shot");
         let text: String = HELP.split_inclusive('\n').filter(pictures).collect();
-        text.replace("%APPDATA%\\bolttorrent\\config.toml", "~/.local/share/bolttorrent/config.toml")
+        text.replace("%APPDATA%\\bolttorrent\\config.toml", "~/.config/bolttorrent/config.toml")
             .replace(
                 "keep the window off screen, without focus or taskbar button",
                 "run without showing the window; no desktop is needed",

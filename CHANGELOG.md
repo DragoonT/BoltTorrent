@@ -22,6 +22,8 @@ items into the signed update file. -->
 - Prefer it as it was? **View → Classic as before** brings back the old window, its order and its colours in one press, and the same press returns the new
   one. The blue and green colours are also a theme of their own in **Settings → Appearance**
 - The page you open in a browser follows: its Classic has the same sheets, colours and summary, and is as before where your window is
+- Linux: a new installation keeps `config.toml` in `~/.config/bolttorrent` (or `$XDG_CONFIG_HOME`), apart from your list. One you have already
+  stays where it is and works as before. Move it to the new folder if you like, or let Home Manager make it
 
 ## 2.9.3 — 2026-12-29
 

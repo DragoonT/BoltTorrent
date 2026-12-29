@@ -124,6 +124,18 @@ fn the_folder_is_the_one_that_was_named() {
     assert!(!at("none.toml").exists());
 }
 
+/// Issue #187: on Linux the window's config.toml is not in its data folder.
+#[test]
+fn the_windows_list_is_served_with_the_windows_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let (list, other) = (dir.path().join("share"), dir.path().join("other"));
+    let usual = dir.path().join("config.toml");
+    let at = |of: &Path| beside_or_apart(of, &list, usual.clone());
+    assert_eq!(at(&list), list.join("config.toml"), "the window has never run");
+    std::fs::write(&usual, "vpn = \"wg0.conf\"").unwrap();
+    assert_eq!((at(&list), at(&other)), (usual.clone(), other.join("config.toml")));
+}
+
 #[test]
 fn a_password_file_gives_one_line() {
     let dir = tempfile::tempdir().unwrap();

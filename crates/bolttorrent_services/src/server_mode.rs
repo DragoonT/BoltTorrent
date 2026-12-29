@@ -125,10 +125,10 @@ fn config_of(args: &ServerArgs, make: bool) -> anyhow::Result<(PathBuf, Config)>
             );
             absolute(file)?
         }
-        None => given
-            .clone()
-            .unwrap_or_else(args::default_dir)
-            .join("config.toml"),
+        None => {
+            let dir = given.clone().unwrap_or_else(args::default_dir);
+            beside_or_apart(&dir, &Config::default_dir(), Config::default_file())
+        }
     };
     let own = path.parent().context("config.toml has no folder")?.to_path_buf();
     if !path.exists() {
@@ -137,11 +137,19 @@ fn config_of(args: &ServerArgs, make: bool) -> anyhow::Result<(PathBuf, Config)>
             .map_err(|e| e.context(cannot_write(&own)))?;
     }
     let mut cfg = Config::load_or_create(&path)?;
-    cfg.data_dir = Some(given.or(cfg.data_dir).unwrap_or(own));
+    // The window's own file means the window's list, though on Linux they lie apart (issue #187).
+    let list = if path == Config::default_file() { Config::default_dir() } else { own };
+    cfg.data_dir = Some(given.or(cfg.data_dir).unwrap_or(list));
     if let Some(file) = &args.vpn {
         cfg.vpn = Some(std::path::absolute(file)?);
     }
     Ok((path, cfg))
+}
+
+/// The config.toml of the data folder `dir`: in it. The window's folder (`windows`) goes with the window's file, wherever
+/// that is (`usual`): a new one beside the list would know nothing of the VPN that is written there.
+fn beside_or_apart(dir: &Path, windows: &Path, usual: PathBuf) -> PathBuf {
+    if dir == windows && usual.exists() { usual } else { dir.join("config.toml") }
 }
 
 /// Whose folder it is and who asks: with a folder of another user that is all there is to know.

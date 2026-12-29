@@ -293,7 +293,7 @@ fn run_live(mut args: cli::Args) -> anyhow::Result<i32> {
     let config_path = match args.config.take() {
         Some(path) => path,
         None => {
-            let path = Config::default_dir().join("config.toml");
+            let path = Config::default_file();
             if !path.exists() {
                 own_folder_takes_files(args.lang)?;
             }

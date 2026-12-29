@@ -247,15 +247,21 @@ impl Config {
         let base = if cfg!(target_os = "macos") {
             std::env::home_dir().map(|h| h.join("Library/Application Support/BoltTorrent"))
         } else if cfg!(target_os = "linux") {
-            std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .map(|p| p.join("bolttorrent"))
-                .or_else(|| std::env::home_dir().map(|h| h.join(".local/share/bolttorrent")))
+            xdg_dir("XDG_DATA_HOME", ".local/share")
         } else {
             std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("bolttorrent"))
         };
         base.unwrap_or_else(|| PathBuf::from("bolttorrent-data"))
+    }
+
+    /// The window's `config.toml` when nobody names another: in `default_dir`. On Linux (issue #187) in
+    /// `$XDG_CONFIG_HOME/bolttorrent` or `~/.config/bolttorrent`, apart from the list; one that lies beside the
+    /// list, as up to 2.9.3, is read there for as long as there is none in the new place. Nothing is moved.
+    pub fn default_file() -> PathBuf {
+        let apart = (cfg!(target_os = "linux") && Self::own_dir().is_none())
+            .then(|| xdg_dir("XDG_CONFIG_HOME", ".config"))
+            .flatten();
+        file_of(apart.as_deref(), &Self::default_dir())
     }
 
     pub fn data_dir(&self) -> PathBuf {
@@ -342,6 +348,24 @@ impl Config {
     }
 }
 
+/// Our folder in the one that `var` names, or in `usual` of the home folder. A relative one counts for nothing, as
+/// the specification says.
+fn xdg_dir(var: &str, usual: &str) -> Option<PathBuf> {
+    let named = std::env::var_os(var).map(PathBuf::from).filter(|p| p.is_absolute());
+    named.or_else(|| std::env::home_dir().map(|h| h.join(usual))).map(|p| p.join("bolttorrent"))
+}
+
+/// See `Config::default_file`. A link that leads nowhere is there, and so is what cannot be looked at: the start says
+/// what is wrong with it. Other settings in its place could be some without the VPN.
+fn file_of(apart: Option<&Path>, data: &Path) -> PathBuf {
+    let is_there = |p: &Path| !matches!(p.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    let beside = data.join("config.toml");
+    match apart.map(|dir| dir.join("config.toml")) {
+        Some(apart) if is_there(&apart) || !is_there(&beside) => apart,
+        _ => beside,
+    }
+}
+
 /// Makes the folder of the settings and the list. Homes on Linux are often open to the other users
 /// of the computer: what somebody downloads is for nobody else to read. One that is there stays as it is.
 pub fn create_own(dir: &Path) -> std::io::Result<()> {
@@ -420,6 +444,53 @@ mod tests {
         let dir = home.path().join("share/bolttorrent");
         Config::load_or_create(&dir.join("config.toml")).unwrap();
         assert_eq!((mode(&dir), mode(home.path())), (0o700, 0o755));
+    }
+
+    /// Issue #187.
+    #[test]
+    fn the_config_lies_apart_from_the_list_unless_it_is_beside_it_already() {
+        let home = tempfile::tempdir().unwrap();
+        let (apart, data) = (home.path().join("config"), home.path().join("share"));
+        let (new, old) = (apart.join("config.toml"), data.join("config.toml"));
+        let now = || file_of(Some(&apart), &data);
+        assert_eq!(now(), new, "a first start");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("seeds.json"), "{}").unwrap();
+        assert_eq!(now(), new, "a list without one");
+        std::fs::write(&old, "").unwrap();
+        assert_eq!(now(), old, "it stays where it was");
+        Config::load_or_create(&new).unwrap();
+        assert_eq!(now(), new, "one in the new place is the one that is meant");
+        std::fs::remove_file(&old).unwrap();
+        assert_eq!(now(), new);
+        assert_eq!(file_of(None, &data), old, "Windows and a Mac");
+    }
+
+    /// Home Manager keeps it as a link into its store.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_counts_even_when_it_leads_nowhere() {
+        let home = tempfile::tempdir().unwrap();
+        let (apart, data) = (home.path().join("config"), home.path().join("share"));
+        for dir in [&apart, &data] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(data.join("config.toml"), "").unwrap();
+        let (link, store) = (apart.join("config.toml"), home.path().join("store.toml"));
+        std::os::unix::fs::symlink(&store, &link).unwrap();
+        assert_eq!(file_of(Some(&apart), &data), link);
+        std::fs::write(&store, "interface = \"wg0\"\nvpn = \"wg0.conf\"").unwrap();
+        let cfg = Config::load_or_create(&link).unwrap();
+        assert_eq!((cfg.interface.as_str(), cfg.vpn), ("wg0", Some(apart.join("wg0.conf"))));
+        assert!(link.is_symlink(), "it is only read");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_window_looks_where_the_desktop_keeps_settings() {
+        let (file, dir) = (Config::default_file(), Config::default_dir());
+        assert!(file.ends_with("bolttorrent/config.toml") && dir.ends_with("bolttorrent"));
+        assert!(file.parent() == Some(&*dir) || file.starts_with(xdg_dir("XDG_CONFIG_HOME", ".config").unwrap()));
     }
 
     /// Whatever adapters this computer has, none of them is Air's then.

@@ -227,6 +227,10 @@ How it works inside: [Releasing BoltTorrent](RELEASING.md#how-the-app-updates-it
 | Linux | `~/.local/share/bolttorrent`, or `bolttorrent` in `$XDG_DATA_HOME` |
 | Linux, Flatpak | `~/.var/app/io.github.piwqust.BoltTorrent/data/bolttorrent` |
 
+On Linux `config.toml` lies apart from them, in `~/.config/bolttorrent`, or `bolttorrent` in `$XDG_CONFIG_HOME` (Flatpak:
+`~/.var/app/io.github.piwqust.BoltTorrent/config/bolttorrent`). One that is in the data folder, as it was up to version 2.9.3, is used
+there until you move it. BoltTorrent only reads the file, so it can be a link or come from Home Manager.
+
 They survive every update, and an uninstall too. **Settings → General → BoltTorrent's data folder → Open** shows the folder.
 In it are your list (`seeds.json`), a copy of each `.torrent`, your settings, RSS feeds and rules, statistics and awards. What
 you downloaded is not there: that is in the folders you chose.
@@ -250,7 +254,7 @@ have are not touched, and nothing is removed.
 ## The configuration file
 
 Almost everything is set in the window (**Ctrl+,**). The few things that need a restart are in `config.toml` in the
-[data folder](#where-your-list-and-settings-are). It is written at the first start, with comments:
+[data folder](#where-your-list-and-settings-are), on Linux in `~/.config/bolttorrent`. It is written at the first start, with comments:
 
 ```toml
 # vpn = "wg0.conf"         # all torrents through this WireGuard or AmneziaWG file (from version 2.8.2 on)
@@ -309,5 +313,5 @@ drive or an expected file has been replaced, startup stops and the journal stays
 `~/Library/Application Support/BoltTorrent` until you delete that folder.
 
 **Linux:** quit it first. Delete the AppImage; or `sudo apt remove bolttorrent`, `sudo dnf remove bolttorrent`; or run `./install.sh --remove`
-from the unpacked archive (with `--system` if you installed it so). The list and settings stay in `~/.local/share/bolttorrent` until you
-delete that folder. Flatpak: `flatpak uninstall io.github.piwqust.BoltTorrent`; with `--delete-data` the list and settings go too.
+from the unpacked archive (with `--system` if you installed it so). The list and settings stay in `~/.local/share/bolttorrent` and
+`~/.config/bolttorrent` until you delete these folders. Flatpak: `flatpak uninstall io.github.piwqust.BoltTorrent`; with `--delete-data` the list and settings go too.

@@ -1146,7 +1146,7 @@ fn launch_args(r: &Relaunch, config: &Path) -> Vec<String> {
         Relaunch::Hidden => vec!["--minimized".into()],
         Relaunch::Plain => Vec::new(),
     };
-    if config != bolttorrent_core::Config::default_dir().join("config.toml") {
+    if config != bolttorrent_core::Config::default_file() {
         let full = std::path::absolute(config).unwrap_or_else(|_| config.to_owned());
         args.push("--config".into());
         args.push(full.display().to_string());

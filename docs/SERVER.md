@@ -133,7 +133,8 @@ The last line opens the Web UI to your network. For a folder in `/home` add `Pro
 A new version: put the new file over the old one, then `sudo systemctl restart bolttorrent-server`.
 
 **With the window installed too.** `bolttorrent --server` is the same server inside the app. The window and the server have a list each. To
-serve the window's list, quit the window and start `bolttorrent-server --config ~/.local/share/bolttorrent/config.toml`. Two of them never open one list.
+serve the window's list, quit the window and start `bolttorrent-server --config ~/.config/bolttorrent/config.toml`
+(`~/.local/share/bolttorrent/config.toml` if yours is still there). Two of them never open one list.
 
 ## On Windows or a Mac
 

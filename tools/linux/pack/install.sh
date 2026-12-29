@@ -41,7 +41,8 @@ take() { rm -f "$2"; }
 if [ -n "$remove" ]; then
     each take
     rmdir "$prefix/lib/bolttorrent" "$share/doc/bolttorrent" 2>/dev/null || true
-    echo "BoltTorrent is removed. Your list and settings are still in ${XDG_DATA_HOME:-$HOME/.local/share}/bolttorrent."
+    echo "BoltTorrent is removed. Your list and settings are still in ${XDG_DATA_HOME:-$HOME/.local/share}/bolttorrent" \
+        "and ${XDG_CONFIG_HOME:-$HOME/.config}/bolttorrent."
 else
     each put
     # A menu does not always look into ~/.local/bin.

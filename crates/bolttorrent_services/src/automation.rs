@@ -157,7 +157,7 @@ fn is_gone(named: &std::path::Path, portable: bool) -> bool {
 /// Not a copy with settings of its own (`--config`), and not one that lies where cargo built it.
 #[cfg(windows)]
 fn is_the_usual_one(config_path: &str, exe: &std::path::Path) -> bool {
-    std::path::Path::new(config_path) == bolttorrent_core::Config::default_dir().join("config.toml")
+    std::path::Path::new(config_path) == bolttorrent_core::Config::default_file()
         && !exe.parent().is_some_and(|dir| dir.join(".cargo-lock").exists())
 }
 
@@ -267,7 +267,7 @@ mod tests {
     fn only_the_usual_copy_follows_the_start_with_windows() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("bolttorrent.exe");
-        let usual = bolttorrent_core::Config::default_dir().join("config.toml").display().to_string();
+        let usual = bolttorrent_core::Config::default_file().display().to_string();
         assert!(is_the_usual_one(&usual, &exe));
         let own = dir.path().join("config.toml").display().to_string();
         assert!(!is_the_usual_one(&own, &exe), "--config");

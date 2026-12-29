@@ -448,7 +448,7 @@ async fn the_new_version_knows_what_it_brought() {
 #[cfg(windows)]
 #[test]
 fn the_installer_is_told_how_to_start_bolttorrent_again() {
-    let usual = bolttorrent_core::Config::default_dir().join("config.toml");
+    let usual = bolttorrent_core::Config::default_file();
     let line = |r, config: &Path| command_line(&launch_args(&r, config));
     assert_eq!(line(Relaunch::Shown, &usual), "--shown");
     assert_eq!(line(Relaunch::Hidden, &usual), "--minimized");
