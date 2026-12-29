@@ -583,3 +583,19 @@ fn a_file_that_is_no_episode_gets_the_name_typed_for_it(cx: &mut TestAppContext)
     let rows = block_on(w.read(|m| m.backend()).files().rows(&hash)).unwrap();
     assert!(rows.iter().any(|f| f.path.last().unwrap() == "arch.iso"));
 }
+
+/// Opened for one folder that is called otherwise by now, it has nothing to show any more.
+#[gpui_kit::test]
+fn it_closes_when_its_folder_is_gone(cx: &mut TestAppContext) {
+    let mut w = season(cx, Look::Tablo);
+    let hash = w.download("Harbour");
+    let of = hash.clone();
+    w.update_model(|m, cx| m.ask_rename_files(of, vec!["Disc 1".into()], cx));
+    w.tick_until("the names are read", |w| w.drawn("rf-example"));
+    let files = w.read(|m| m.backend()).files();
+    block_on(files.rename_path(&hash, vec!["Disc 1".into()], "Side A".into())).unwrap();
+    w.press_there("rf-go");
+    w.settle();
+    assert!(!w.renaming_open());
+    assert_eq!(w.toast(), "The folder whose files you were renaming is gone");
+}

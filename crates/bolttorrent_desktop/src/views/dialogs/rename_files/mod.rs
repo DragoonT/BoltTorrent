@@ -283,6 +283,11 @@ impl RenameFilesView {
     }
 
     fn take(&mut self, r: Reading, said: Option<Said>, cx: &mut Context<Self>) {
+        if r.files.is_empty() {
+            let text = L("The folder whose files you were renaming is gone", "Папки, файлы которой вы переименовывали, больше нет");
+            self.model.update(cx, |m, cx| m.say(text, ToastTone::Info, cx));
+            return self.close(cx);
+        }
         let Some(job) = &mut self.job else { return };
         // What was told of single files was told of their old names.
         job.want.example = None;
