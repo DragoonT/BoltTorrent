@@ -3,7 +3,8 @@ use std::{any::TypeId, collections::HashMap, path::PathBuf, sync::Arc};
 use crate::{
     api::TorrentIdOrHash,
     bitv::{
-        BitV, DiskBackedBitV, PendingFlushes, part_filename, read_part, remove_if_there, write_whole,
+        BitV, DiskBackedBitV, PendingFlushes, behind_filename, part_filename, read_part, remove_if_there,
+        write_whole,
     },
     bitv_factory::BitVFactory,
     chunk_tracker::Unread,
@@ -269,6 +270,7 @@ impl JsonSessionPersistenceStore {
                 self.finish_flushes_of(info_hash).await;
                 let bitv = self.bitv_filename(&info_hash);
                 let _ = tokio::fs::remove_file(part_filename(&bitv)).await;
+                let _ = tokio::fs::remove_file(behind_filename(&bitv)).await;
                 self.forget_hashed(info_hash);
                 forget_claims(&borders_filename(&bitv)).await;
                 files.push(bitv);
@@ -344,7 +346,10 @@ impl BitVFactory for JsonSessionPersistenceStore {
         self.forget_hashed(h);
         let part = tokio::fs::remove_file(part_filename(&filename)).await;
         forget_claims(&borders_filename(&filename)).await;
-        match tokio::fs::remove_file(&filename).await {
+        let bitv = tokio::fs::remove_file(&filename).await;
+        // Without a map every piece is read.
+        let _ = tokio::fs::remove_file(behind_filename(&filename)).await;
+        match bitv {
             // The torrent had the other file.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && part.is_ok() => Ok(()),
             r => r.with_context(|| format!("error removing {filename:?}")),
@@ -466,6 +471,14 @@ impl BitVFactory for JsonSessionPersistenceStore {
     fn forget_hashed(&self, hash: Id20) {
         if let Err(e) = remove_if_there(&self.hashed_filename(&hash)) {
             warn!(?hash, "error removing the hashed pieces: {e:#}");
+        }
+    }
+
+    fn load_behind(&self, hash: Id20) -> Option<Vec<u8>> {
+        match std::fs::read(behind_filename(&self.bitv_filename(&hash))) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            // It is there, and that alone says that something is lacking.
+            read => Some(read.unwrap_or_default()),
         }
     }
 

@@ -183,7 +183,9 @@ impl TorrentStateLocked {
     }
 
     fn try_flush_bitv(&mut self, shared: &ManagedTorrentShared, flush_async: bool) {
-        if self.unflushed_bitv_bytes == 0 {
+        // Issue #190: a pause also ends what a flush that could wait has left open.
+        let is_open = || self.pieces.as_ref().is_some_and(|p| p.chunks().get_have_pieces().is_marked_behind());
+        if self.unflushed_bitv_bytes == 0 && (flush_async || !is_open()) {
             return;
         }
         trace!("trying to flush bitfield");

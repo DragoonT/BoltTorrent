@@ -20,7 +20,7 @@ use crate::{
     file_info::FileInfo,
     spare_buffers::SpareBuffers,
     storage::{FileStamp, TorrentStorage},
-    torrent_state::{TorrentFile, TorrentMetadata, check_progress::CheckProgress},
+    torrent_state::{TorrentFile, TorrentMetadata, check_progress::CheckProgress, on_disk::ReadErrors},
     type_aliases::{BF, FileInfos, PeerHandle},
 };
 
@@ -138,6 +138,7 @@ impl<'a> FileOps<'a> {
         let mut current_file = file_iterator.next().context("empty input file list")?;
 
         let mut read_buffer = HASH_BUFFERS.take();
+        let mut errors = ReadErrors::default();
 
         for piece_info in self.meta.lengths().iter_piece_infos() {
             if pause_requested.load(Ordering::Relaxed) {
@@ -188,6 +189,8 @@ impl<'a> FileOps<'a> {
                         "error reading from file {} ({:?}) at {}: {:#}",
                         current_file.index, current_file.fi.relative_filename, pos, &err
                     );
+                    let at = current_file.fi.offset_in_torrent + pos;
+                    errors.ensure_drive(self.files, self.file_infos, at..at + to_read_in_file as u64)?;
                     current_file.is_broken = true;
                     progress.mark_unreadable(current_file.index);
                     some_files_broken = true;
@@ -333,6 +336,7 @@ impl<'a> FileOps<'a> {
         let lengths = self.meta.lengths();
         let mut have_pieces =
             BF::from_boxed_slice(vec![0u8; lengths.piece_bitfield_bytes()].into());
+        let mut errors = ReadErrors::default();
         for piece_info in lengths.iter_piece_infos() {
             if pause_requested.load(Ordering::Relaxed) {
                 bail!("initial check paused");
@@ -352,6 +356,7 @@ impl<'a> FileOps<'a> {
                 Ok(_) => {}
                 Err(e) => {
                     trace!("piece {index} not readable: {e:#}");
+                    errors.ensure_drive_of(self.files, self.file_infos, lengths, index)?;
                     let start = lengths.piece_offset(index);
                     let end = start + u64::from(piece_info.len);
                     progress.unreadable_range(self.file_infos, start, end);

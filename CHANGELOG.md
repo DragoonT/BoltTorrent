@@ -24,6 +24,9 @@ items into the signed update file. -->
 - The page you open in a browser follows: its Classic has the same sheets, colours and summary, and is as before where your window is
 - Linux: a new installation keeps `config.toml` in `~/.config/bolttorrent` (or `$XDG_CONFIG_HOME`), apart from your list. One you have already
   stays where it is and works as before. Move it to the new folder if you like, or let Home Manager make it
+- Unplug a drive in the middle of a download or of a check, and BoltTorrent no longer takes the files on it for missing. Before, it could forget nearly
+  everything it had downloaded and start again from 0 %. It now stops with an error and keeps what it knew. After a crash, a power cut or an unplugged drive
+  it reads what it finds on the disk before it asks anybody for it, and downloads the rest meanwhile
 
 ## 2.9.3 — 2026-12-29
 

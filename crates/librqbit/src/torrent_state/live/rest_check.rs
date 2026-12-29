@@ -12,6 +12,7 @@ use std::sync::{
 
 use anyhow::Context;
 use librqbit_core::lengths::ValidPieceIndex;
+use parking_lot::Mutex;
 use peer_binary_protocol::Message;
 use tracing::{debug, debug_span, info, warn};
 
@@ -22,6 +23,7 @@ use crate::{
         DiskWork,
         check_progress::{CheckProgress, files_in},
         initializing::pieces_to_sample,
+        on_disk::ReadErrors,
         part_sums,
         stats::{CheckPhase, RestOfCheck},
     },
@@ -36,6 +38,7 @@ pub(super) struct RestCheck {
     aside: AtomicBool,
     /// Bytes to read, once it is known how many.
     total: AtomicU64,
+    errors: Mutex<ReadErrors>,
 }
 
 impl RestCheck {
@@ -45,6 +48,7 @@ impl RestCheck {
             running: AtomicBool::new(false),
             aside: AtomicBool::new(false),
             total: AtomicU64::new(0),
+            errors: Mutex::default(),
         }
     }
 }
@@ -262,6 +266,8 @@ impl TorrentStateLive {
             }
             Err(e) => {
                 self.files_there(piece)?;
+                let infos = &self.metadata.file_infos;
+                self.rest.errors.lock().ensure_drive_of(&*self.files, infos, &self.lengths, piece)?;
                 // As the full check: what cannot be read is downloaded again.
                 debug!(%piece, "could not be read: {e:#}");
                 Ok(false)

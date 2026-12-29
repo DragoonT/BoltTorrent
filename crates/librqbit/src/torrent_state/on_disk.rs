@@ -3,12 +3,18 @@
 //! whatever a saved bitfield says of it: it is not read. A download none of whose files are there
 //! reads nothing at all and needs no check slot.
 
-use bitvec::{order::Msb0, slice::BitSlice};
-use librqbit_core::lengths::Lengths;
+use std::{
+    ops::Range,
+    time::{Duration, Instant},
+};
 
+use bitvec::{order::Msb0, slice::BitSlice};
+use librqbit_core::lengths::{Lengths, ValidPieceIndex};
+
+use super::check_progress::files_in;
 use crate::{
     file_info::FileInfo,
-    storage::{FileStamp, TorrentStorage},
+    storage::{DoesNotSay, FileStamp, TorrentStorage},
     type_aliases::BF,
 };
 
@@ -90,6 +96,91 @@ pub(crate) fn mark_gone(
                 *bit = true;
             }
         }
+    }
+}
+
+/// Issue #190: those of `pieces` that something was written to in each of their files, as the drive tells without a
+/// read. None that lies in a file of which it cannot tell. A part nobody wrote to is passed over with one question.
+pub(crate) fn written_pieces(
+    mut pieces: BF,
+    lengths: &Lengths,
+    files: &[FileInfo],
+    storage: &dyn TorrentStorage,
+) -> BF {
+    for (index, f) in files.iter().enumerate().filter(|(_, f)| !f.attrs.padding && f.len > 0) {
+        if !f.piece_range_usize().any(|p| pieces[p]) {
+            continue;
+        }
+        if !storage.has_holes(index) {
+            pieces[f.piece_range_usize()].fill(false);
+            continue;
+        }
+        // Nothing was written before this byte since the place last asked about.
+        let mut written = 0;
+        for piece in f.piece_range.clone().filter_map(|p| lengths.validate_piece_index(p)) {
+            if !pieces[piece.get_usize()] {
+                continue;
+            }
+            let start = lengths.piece_offset(piece);
+            let end = (start + u64::from(lengths.piece_length(piece))).min(f.offset_in_torrent + f.len);
+            let (from, to) = (start.max(f.offset_in_torrent) - f.offset_in_torrent, end - f.offset_in_torrent);
+            if written <= from {
+                written = storage.next_written(index, from..f.len).unwrap_or(u64::MAX);
+            }
+            if written >= to {
+                pieces.set(piece.get_usize(), false);
+            }
+        }
+    }
+    pieces
+}
+
+/// How long a drive that was pulled out may still seem to be there, by the names of its files.
+const UNTIL_IT_IS_GONE: Duration = Duration::from_secs(1);
+/// After such a wait, read errors are not waited for again so soon.
+const BETWEEN_WAITS: Duration = Duration::from_secs(30);
+
+/// Issue #190: what a read that failed says of the disk. A place that cannot be read holds nothing, and is
+/// downloaded again. A drive that went away in the middle of a check fails every read after it too, and nothing on
+/// it is missing.
+#[derive(Default)]
+pub(crate) struct ReadErrors {
+    waited: Option<Instant>,
+}
+
+impl ReadErrors {
+    /// The bytes `at` of the torrent could not be read. An error: the drive of their files is away. Blocks.
+    pub(crate) fn ensure_drive(
+        &mut self,
+        storage: &dyn TorrentStorage,
+        files: &[FileInfo],
+        at: Range<u64>,
+    ) -> anyhow::Result<()> {
+        let is_there = |index| match storage.look_on_disk(index) {
+            Err(e) if e.is::<DoesNotSay>() => Ok(false),
+            there => there.map(|there| there.is_some()),
+        };
+        for (index, _) in files_in(files, at.start, at.end).filter(|(_, f)| !f.attrs.padding) {
+            if is_there(index)?
+                && self.waited.is_none_or(|waited| waited.elapsed() > BETWEEN_WAITS)
+            {
+                std::thread::sleep(UNTIL_IT_IS_GONE);
+                self.waited = Some(Instant::now());
+                is_there(index)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn ensure_drive_of(
+        &mut self,
+        storage: &dyn TorrentStorage,
+        files: &[FileInfo],
+        lengths: &Lengths,
+        piece: ValidPieceIndex,
+    ) -> anyhow::Result<()> {
+        let start = lengths.piece_offset(piece);
+        self.ensure_drive(storage, files, start..start + u64::from(lengths.piece_length(piece)))
     }
 }
 

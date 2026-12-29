@@ -16,7 +16,7 @@ use tracing::debug_span;
 use crate::{chunk_tracker::Unread, on_demand::OnDemand, spawn_utils::BlockingSpawner};
 
 mod saved;
-pub(crate) use saved::{part_filename, read_part, remove_if_there, write_whole};
+pub(crate) use saved::{behind_filename, part_filename, read_part, remove_if_there, write_whole};
 use saved::{Saved, SavedFile};
 
 /// Brings the data written so far from the system's cache to the disk itself
@@ -44,6 +44,14 @@ pub trait BitV: Send + Sync {
     }
     /// The piece was read: from now on it is what the bitfield says.
     fn settled(&mut self, _piece: usize) {}
+    /// BoltTorrent (issue #190): whether it is marked on the disk that the saved bitfield may lack pieces.
+    fn is_marked_behind(&self) -> bool {
+        false
+    }
+    /// Such a mark is there from an earlier run, and stays until `catch_up`.
+    fn stay_behind(&mut self) {}
+    /// What the mark of an earlier run says is in the bitfield now: it is saved, and the mark goes.
+    fn catch_up(&mut self) {}
 }
 
 pub type BoxBitV = Box<dyn BitV>;
@@ -58,6 +66,10 @@ pub(crate) struct PendingFlushes {
 }
 
 impl PendingFlushes {
+    fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
+    }
+
     fn start(self: &Arc<Self>) -> PendingFlush {
         self.count.fetch_add(1, Ordering::SeqCst);
         PendingFlush(self.clone())
@@ -104,6 +116,10 @@ struct DiskFlushRequest {
     _pending: PendingFlush,
 }
 
+const SLOW_FLUSH: Duration = Duration::from_secs(1);
+/// Issue #190: how often at most the pieces are noted that wait for a slow flush (`Flusher::note`).
+const BETWEEN_NOTES: Duration = Duration::from_secs(5);
+
 /// How long the data is not flushed after a flush that took so long. While Windows flushes a file nobody writes to it,
 /// so the download stands still: for a quarter of the time at most, as long as the disk is quick.
 ///
@@ -111,7 +127,7 @@ struct DiskFlushRequest {
 /// enough. Measured on one with 3 GiB at 50 MiB/s (issue #105): with a flush every 10 s it stood still for 22 of 78 s,
 /// with 30 s between them for 5 of 65. A power cut costs the pieces of that time: they are fetched again.
 fn rest_after(flush: Duration) -> Duration {
-    if flush < Duration::from_secs(1) { flush * 3 } else { Duration::from_secs(30) }
+    if flush < SLOW_FLUSH { flush * 3 } else { Duration::from_secs(30) }
 }
 
 pub struct DiskBackedBitV {
@@ -138,6 +154,7 @@ impl Drop for DiskBackedBitV {
 // Thus this separate "thread" of flushing was implemented.
 impl DiskBackedBitV {
     fn request(&self, can_wait: bool) -> DiskFlushRequest {
+        self.flusher.lacks.store(false, Ordering::SeqCst);
         DiskFlushRequest {
             saved: Saved::new(&self.bv, self.unread.as_ref()),
             data: self.data.clone(),
@@ -189,13 +206,17 @@ impl DiskBackedBitV {
         spawner: BlockingSpawner,
         pending: Arc<PendingFlushes>,
     ) -> Self {
-        let keeper = Keeper { filename, file, rested: Instant::now(), failing: false };
+        let keeper = Keeper { filename, file, rested: Instant::now(), failing: false, slow: true };
         let flusher = Arc::new(Flusher {
             next: Mutex::new(None),
             news: Notify::new(),
             at_work: OnDemand::default(),
             keeper: Mutex::new(Some(keeper)),
             dead: AtomicBool::new(false),
+            lacks: AtomicBool::new(false),
+            marked: AtomicBool::new(false),
+            to_mark: AtomicBool::new(false),
+            stays_behind: AtomicBool::new(false),
             spawner,
             pending,
             rt: tokio::runtime::Handle::current(),
@@ -220,6 +241,14 @@ struct Flusher {
     keeper: Mutex<Option<Keeper>>,
     /// The file could not be written: nothing is saved any more.
     dead: AtomicBool,
+    /// Issue #190: the bitfield changed since the last request.
+    lacks: AtomicBool,
+    /// `<hash>.behind` is there, or about to be.
+    marked: AtomicBool,
+    /// It is to be made: one of `pending`.
+    to_mark: AtomicBool,
+    /// `BitV::stay_behind`.
+    stays_behind: AtomicBool,
     spawner: BlockingSpawner,
     pending: Arc<PendingFlushes>,
     /// The last request comes from wherever the torrent is dropped.
@@ -233,6 +262,8 @@ struct Keeper {
     rested: Instant,
     /// The data could not be flushed the last time.
     failing: bool,
+    /// It took long the last time, or nobody knows yet.
+    slow: bool,
 }
 
 impl Flusher {
@@ -244,6 +275,11 @@ impl Flusher {
             request.can_wait &= next.as_ref().is_none_or(|n| n.can_wait);
             *next = Some(request);
         }
+        self.wake();
+        Ok(())
+    }
+
+    fn wake(self: &Arc<Self>) {
         if self.at_work.call() {
             let _in = self.rt.enter();
             let flusher = self.clone();
@@ -254,13 +290,73 @@ impl Flusher {
         } else {
             self.news.notify_one();
         }
-        Ok(())
     }
 
-    async fn work(&self) {
+    /// The bitfield is about to change. The first time since all of it was saved that is noted on the disk, by the
+    /// task that saves: whoever changes it holds the torrent.
+    fn falls_behind(self: &Arc<Self>) {
+        self.lacks.store(true, Ordering::SeqCst);
+        if self.marked.load(Ordering::SeqCst) || self.marked.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        std::mem::forget(self.pending.start());
+        self.to_mark.store(true, Ordering::SeqCst);
+        if self.dead.load(Ordering::SeqCst) {
+            self.take_mark();
+        } else {
+            self.wake();
+        }
+    }
+
+    /// Whether the mark is to be made; it is pending as long as this is there.
+    fn take_mark(&self) -> Option<PendingFlush> {
+        self.to_mark.swap(false, Ordering::SeqCst).then(|| PendingFlush(self.pending.clone()))
+    }
+
+    async fn mark(&self, bitv: &std::path::Path) {
+        let Some(_pending) = self.take_mark() else { return };
+        let path = behind_filename(bitv);
+        let made = || std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map(drop);
+        if let Err(e) = self.spawner.block_in_place_with_semaphore(made).await {
+            tracing::warn!(?path, "it is not noted that pieces are not saved yet: {e:#}");
+        }
+    }
+
+    /// The pieces are not saved yet, and that may last: they are written down as they are, for the next start to
+    /// read them if this run saves them no more.
+    async fn note(&self, bitv: &std::path::Path, saved: &Saved) {
+        // What an earlier run has noted is not to be written over before it is read.
+        if self.stays_behind.load(Ordering::SeqCst) || !self.marked.load(Ordering::SeqCst) {
+            return;
+        }
+        let path = behind_filename(bitv);
+        if let Err(e) = self.spawner.block_in_place_with_semaphore(|| std::fs::write(&path, saved.here())).await {
+            tracing::debug!(?path, "the pieces not saved yet are not noted: {e:#}");
+        }
+    }
+
+    /// All that is in the bitfield is saved.
+    async fn unmark(self: &Arc<Self>, bitv: &std::path::Path) {
+        let stays = self.stays_behind.load(Ordering::SeqCst) || self.lacks.load(Ordering::SeqCst);
+        if stays || !self.marked.load(Ordering::SeqCst) {
+            return;
+        }
+        let path = behind_filename(bitv);
+        if let Err(e) = self.spawner.block_in_place_with_semaphore(|| remove_if_there(&path)).await {
+            tracing::warn!("{e:#}");
+        }
+        self.marked.store(false, Ordering::SeqCst);
+        // A piece that came meanwhile took the mark for one that stays.
+        if self.lacks.load(Ordering::SeqCst) {
+            self.falls_behind();
+        }
+    }
+
+    async fn work(self: Arc<Self>) {
         let Some(mut keeper) = self.keeper.lock().take() else { return };
         loop {
             let next = self.next.lock().take();
+            self.mark(&keeper.filename).await;
             let Some(request) = next else {
                 *self.keeper.lock() = Some(keeper);
                 if self.at_work.rest() {
@@ -280,13 +376,22 @@ impl Flusher {
                 }
                 self.dead.store(true, Ordering::SeqCst);
                 self.next.lock().take();
+                self.take_mark();
                 return;
             }
         }
     }
 
-    async fn save(&self, keeper: &mut Keeper, mut req: DiskFlushRequest) -> anyhow::Result<()> {
-        while req.can_wait {
+    async fn save(self: &Arc<Self>, keeper: &mut Keeper, mut req: DiskFlushRequest) -> anyhow::Result<()> {
+        let mut noted: Option<Instant> = None;
+        loop {
+            if keeper.slow && noted.is_none_or(|noted| noted.elapsed() >= BETWEEN_NOTES) {
+                self.note(&keeper.filename, &req.saved).await;
+                noted = Some(Instant::now());
+            }
+            if !req.can_wait {
+                break;
+            }
             tokio::select! {
                 biased;
                 _ = self.news.notified() => {
@@ -314,13 +419,20 @@ impl Flusher {
                     let filename = &keeper.filename;
                     tracing::warn!(?filename, "the checked pieces are not saved: {e:#}");
                 }
+                self.note(&keeper.filename, &req.saved).await;
                 return Ok(());
             }
             keeper.failing = false;
+            keeper.slow = started.elapsed() >= SLOW_FLUSH;
             keeper.rested = Instant::now() + rest_after(started.elapsed());
         }
         let file = &mut keeper.file;
-        self.spawner.block_in_place_with_semaphore(|| file.write(&req.saved)).await
+        self.spawner.block_in_place_with_semaphore(|| file.write(&req.saved)).await?;
+        // While it downloads on, the next pieces would make the mark again.
+        if !req.can_wait || self.pending.is_closing() {
+            self.unmark(&keeper.filename).await;
+        }
+        Ok(())
     }
 }
 
@@ -354,6 +466,7 @@ impl BitV for DiskBackedBitV {
 
     fn as_slice_mut(&mut self) -> &mut BitSlice<u8, Msb0> {
         self.changed = true;
+        self.flusher.falls_behind();
         self.bv.as_mut_bitslice()
     }
 
@@ -382,6 +495,23 @@ impl BitV for DiskBackedBitV {
         if let Some(unread) = &mut self.unread {
             unread.settled(piece);
             self.changed = true;
+        }
+    }
+
+    fn is_marked_behind(&self) -> bool {
+        self.flusher.marked.load(Ordering::SeqCst)
+    }
+
+    fn stay_behind(&mut self) {
+        self.flusher.marked.store(true, Ordering::SeqCst);
+        self.flusher.stays_behind.store(true, Ordering::SeqCst);
+    }
+
+    fn catch_up(&mut self) {
+        self.flusher.marked.store(true, Ordering::SeqCst);
+        self.flusher.stays_behind.store(false, Ordering::SeqCst);
+        if let Err(e) = self.flush(false) {
+            tracing::warn!("error saving the bitfield: {e:#}");
         }
     }
 
@@ -417,6 +547,18 @@ impl BitV for Box<dyn BitV> {
 
     fn settled(&mut self, piece: usize) {
         (**self).settled(piece)
+    }
+
+    fn is_marked_behind(&self) -> bool {
+        (**self).is_marked_behind()
+    }
+
+    fn stay_behind(&mut self) {
+        (**self).stay_behind()
+    }
+
+    fn catch_up(&mut self) {
+        (**self).catch_up()
     }
 
     fn into_dyn(self) -> Box<dyn BitV> {
@@ -479,6 +621,72 @@ mod tests {
         pending.finish().await;
         assert_eq!(seen.lock().len(), 3);
         assert_eq!(std::fs::read(&file).unwrap(), [0xE0, 0]);
+    }
+
+    // Issue #190: from the first piece that is not saved to the last save the disk says so, and while the data cannot
+    // be flushed it has the pieces, which nobody vouches for.
+    #[tokio::test]
+    async fn a_bitfield_behind_the_files_is_marked() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("x.bitv");
+        let mark = behind_filename(&file);
+        std::fs::write(&file, [0u8; 2]).unwrap();
+        let until = async |what: &str, met: &dyn Fn() -> bool| {
+            for _ in 0..500 {
+                if met() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("{what}");
+        };
+        let open = async || {
+            let pending = Arc::new(PendingFlushes::default());
+            let bitv = DiskBackedBitV::new(file.clone(), BlockingSpawner::new(1), pending.clone()).await.unwrap();
+            (bitv, pending)
+        };
+        let (mut bitv, pending) = open().await;
+        let fails = Arc::new(AtomicBool::new(false));
+        bitv.flush_data_first(Arc::new({
+            let fails = fails.clone();
+            move || {
+                anyhow::ensure!(!fails.load(Ordering::SeqCst), "the disk is gone");
+                Ok(())
+            }
+        }));
+        assert!(!mark.exists() && !bitv.is_marked_behind());
+        bitv.as_slice_mut().set(0, true);
+        until("the first piece marks it", &|| mark.exists()).await;
+        bitv.flush(true).unwrap();
+        until("it is saved", &|| std::fs::read(&file).unwrap() == [0x80, 0]).await;
+        assert!(mark.exists(), "more is to come");
+        bitv.flush(false).unwrap();
+        until("a pause ends it", &|| !mark.exists()).await;
+
+        fails.store(true, Ordering::SeqCst);
+        bitv.as_slice_mut().set(1, true);
+        drop(bitv);
+        pending.finish().await;
+        assert_eq!(std::fs::read(&file).unwrap(), [0x80, 0]);
+        assert_eq!(std::fs::read(&mark).unwrap(), [0xC0, 0]);
+
+        // The next run: nothing it saves takes the mark away before it has read it.
+        let (mut bitv, pending) = open().await;
+        bitv.stay_behind();
+        bitv.as_slice_mut().set(0, false);
+        bitv.flush(false).unwrap();
+        until("it is saved", &|| std::fs::read(&file).unwrap() == [0, 0]).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(std::fs::read(&mark).unwrap(), [0xC0, 0]);
+        bitv.catch_up();
+        pending.finish().await;
+        assert!(!mark.exists());
+        // A piece after that marks it again; the end of the program saves it.
+        bitv.as_slice_mut().set(9, true);
+        bitv.flush(true).unwrap();
+        pending.finish().await;
+        assert!(!mark.exists());
+        assert_eq!(std::fs::read(&file).unwrap(), [0, 0x40]);
     }
 
     // A slow disk is not flushed all the time, and the end of the session does not wait.
