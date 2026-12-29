@@ -407,7 +407,8 @@ impl DetailsView {
         .debug_selector(|| "dt-apply".into())
         .on_click(cx.listener(move |this, _, _, cx| {
             let (hash, h) = (h.clone(), h.clone());
-            let pick: Vec<u32> = this.sel.iter().flatten().copied().collect();
+            let sent = this.sel.clone();
+            let pick: Vec<u32> = sent.iter().flatten().copied().collect();
             let task = this.call(
                 L(
                     "Couldn't change the file selection",
@@ -422,7 +423,8 @@ impl DetailsView {
                         let _ = this.update(cx, |this, cx| {
                             // Another torrent's ticks by now are not applied yet.
                             if this.hash.as_deref() == Some(hash.as_str()) {
-                                this.dirty = false;
+                                // Nor are those made since.
+                                this.dirty &= this.sel != sent;
                                 this.reload_files(cx);
                             }
                         });

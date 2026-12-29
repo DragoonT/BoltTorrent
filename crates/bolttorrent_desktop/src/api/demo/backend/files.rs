@@ -42,7 +42,7 @@ impl FilesApi for DemoCalls {
     }
 
     fn set_files(&self, hash: &str, files: Vec<u32>) -> Call<()> {
-        self.now(|s| s.set_files(hash, files))
+        Self::held(self.now(|s| s.set_files(hash, files)))
     }
 
     fn set_file_priority(&self, hash: &str, indices: Vec<u32>, priority: Priority) -> Call<()> {

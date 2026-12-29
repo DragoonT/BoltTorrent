@@ -57,6 +57,7 @@ items into the signed update file. -->
   first and refused after, or not noticed when the way ended at `https://` again.
 - When a source of **Search** didn't answer, a click on the yellow line at the bottom opens **Where to search** with that source first, marked, and says why. Until now it
   opened the plain list, and only the tooltip gave the names.
+- On the **Files** tab, ticks you change while **Apply** is still at work are no longer lost. They stay as you set them and wait for an **Apply** of their own.
 
 ## 2.9.2 — 2026-12-28
 
