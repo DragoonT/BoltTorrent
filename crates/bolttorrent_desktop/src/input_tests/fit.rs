@@ -442,7 +442,7 @@ impl Glass {
         // What the user typed may be longer than its box; a number there, or the window's own
         // words (a placeholder), may not.
         let boxes = self.boxes();
-        out.retain(|x| x.cut != Some(Cut::Height) || !self.whole.contains(&x.text));
+        out.retain(|x| x.cut != Some(Cut::Height) || !self.whole.iter().any(|w| is_same_text(w, &x.text)));
         out.retain(|x| x.cut.is_none() || x.own || !boxes.iter().any(|b| b.over(&x.at)));
         let (cut, mut out): (Vec<Fault>, Vec<Fault>) = out.into_iter().partition(|x| x.cut.is_some());
         let cut = self.not_scrolled_away(&f, cut);
@@ -608,6 +608,25 @@ impl Glass {
 
 /// What is wrong in each scene, language and size.
 type Found = BTreeMap<(usize, &'static str), Vec<(Size, String)>>;
+
+/// The same text at two sizes: a time in it goes on meanwhile, and with less room its end is cut off.
+fn is_same_text(a: &str, b: &str) -> bool {
+    let plain = |s: &str| -> String {
+        let start = s.split('…').next().unwrap_or_default();
+        start.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect()
+    };
+    let (x, y) = (plain(a), plain(b));
+    let shortened = (a.contains('…') || b.contains('…')) && x.chars().count().min(y.chars().count()) >= 8;
+    x == y || shortened && (x.starts_with(&y) || y.starts_with(&x))
+}
+
+#[test]
+fn a_text_is_known_again_at_another_size() {
+    assert!(is_same_text("Series · hier à 13:48", "Series · hier à 13:49"));
+    assert!(is_same_text("Series · aujourd’hui à 13:48", "Series · aujourd’hui à 1…"));
+    assert!(!is_same_text("Series · hier à 13:48", "Series · demain"));
+    assert!(!is_same_text("Films", "Fi…"));
+}
 
 /// Which share of the work is done here, and of how many: `BT_FIT_SHARE=1/2` is the first half. All of it takes a
 /// machine of GitHub's a quarter of an hour, so two of them do it (`tools/tests.py fit --share`).
