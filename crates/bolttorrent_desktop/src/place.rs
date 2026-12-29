@@ -229,6 +229,27 @@ mod tests {
         assert_eq!(numbers(&at), saved.bounds);
     }
 
+    /// A tray reopen starts from the saved logical size each time. The Windows
+    /// backend needs the same device pixels at creation and at final placement.
+    #[test]
+    fn repeated_restores_preserve_the_size_at_150_percent() {
+        let scale = 1.5;
+        let screens = [
+            screen(1, "main", [0., 0., 3440., 1440.], 0.),
+            screen(2, "right", [3440. / scale, -526. / scale, 1600. / scale, 2560. / scale], 48.),
+        ];
+        let mut saved = place([2293., 481., 1068., 830.], false, "right");
+        for _ in 0..3 {
+            let (id, at) = opens_at(Some(&saved), &screens, FIRST, LEAST);
+            assert_eq!(id, Some(screens[1].id));
+            let size = at.get_bounds().to_device_pixels(scale).size;
+            assert_eq!((size.width.0, size.height.0), (1602, 1245));
+            let logical = size.to_pixels(scale);
+            saved.bounds[2] = logical.width.as_f32();
+            saved.bounds[3] = logical.height.as_f32();
+        }
+    }
+
     #[test]
     fn a_screen_that_is_gone_leaves_the_size() {
         let only = &two()[..1];
