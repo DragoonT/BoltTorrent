@@ -9,58 +9,73 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
-## Next
+## 2.9.3 — 2026-12-29
 
-- A torrent removed with its files can be added again at once, also when BoltTorrent was busy with the removal for long. Until now it could answer that
-  the files were still being deleted.
-- With **Reserve disk space for whole files** on, a download that is getting its space says so, **Reserving disk space**, and how far it is. Until now it
-  said "Checking 100%" for as long as that took. The browser page and the Web API (`allocating`) say it too.
-- Web API: `transfer/diskJobs` lists what BoltTorrent is doing with the disk now (checks, moves, deletions, reserved space) and what waits, with the torrent and the folder.
-- The status bar says what the disk is busy with: a move, a check, a deletion, how far it is and how many wait. A click opens the list, with **Pause**,
-  **Check first** and **Check again** where they help. Work that has stood still for a minute or waits for a drive turns amber, and a torrent's row says its place in the queue.
-- Pausing or removing a download stops the reserving within moments. What is reserved stays, and resuming goes on from there. A file
-  you unselect gets no more space.
-- On a Mac, a big download into reserved space no longer stands still after its first pieces while macOS fills the whole file with zeros. That is now done
-  as the space is reserved, so the list shows how far it is.
+![BoltTorrent 2.9.3: every file in its place](docs/media/releases/2.9.3/cover.png)
+
+**Every file in its place.** [What is new, in films](docs/releases/2.9.3.md)
+
+### Your files
+
 - **Rename files…** gives a whole season names that Plex, Jellyfin and your TV understand, all at once. You see one name
   as an example and correct it like any text, and the others follow. BoltTorrent asks only where it is not sure: a file
   without a number, two files that would get one name, a name that is too long. Subtitles go with their video, and the
   torrent goes on seeding. It is in the torrent's menu, on the Files tab and in a folder's menu
 - **Undo** in the note after a rename brings back the names from right before it, those you typed yourself too.
   **Put the torrent's own names back**, in the torrent's menu, gives every file its first name at any time
-- Settings → Downloads → When adding can now delete the original `.torrent` file after you open or drop it and
-  a new download is added. This is off by default. Duplicates and files that could not be added stay in place,
-  and so does a `.torrent` that is itself a file of a torrent in your list.
-- **Play in your player** is there for every video or audio torrent, also for one that was added paused: it starts the download, within the
-  queue and its limits, and the player gets the beginning first. A file that is complete plays whatever state its torrent is in: paused, right after a
-  start, and one you seed through the VPN also while the VPN is off. Nothing is started or sent for that. When something cannot play yet, a message says why.
-- The **Peers** tab has a box to find a peer by address, client, country or flag. It is there from ten peers on, in both looks. The order stays, and
-  **Ctrl+A**, copying and banning are about the peers it shows. A letter alone is a flag, as the table writes them: `D` finds those we download from.
 - Take one episode of a season, and the torrent's folder has that episode only. The nearly empty files of its neighbours are gone: what BoltTorrent has to
   keep of them lies in a small hidden folder beside the download, `.bolttorrent-parts`, on the same drive. It moves with the download and goes when nobody
   needs it. This is for new downloads. Those already in your list stay as they are, and so does a folder you chose for such parts. **Settings → Downloads →
   Parts of unchosen files** has all three ways: beside the download, in a folder, or among the torrent's files as before. To tidy up the old downloads too,
   choose another way there and then **Beside the download** again.
+- You can untick every file of a torrent that is in the list already, on its **Files** tab or in the Web API. It stops and says **No files chosen**, and what is
+  downloaded stays on the disk. Tick some files again and it goes on as before, without downloading or checking again what it had.
+- On the **Files** tab, ticks you change while **Apply** is still at work are no longer lost. They stay as you set them and wait for an **Apply** of their own.
+- Settings → Downloads → When adding can now delete the original `.torrent` file after you open or drop it and
+  a new download is added. This is off by default. Duplicates and files that could not be added stay in place,
+  and so does a `.torrent` that is itself a file of a torrent in your list.
+- A torrent removed with its files can be added again at once, also when BoltTorrent was busy with the removal for long. Until now it could answer that
+  the files were still being deleted.
 - A torrent can no longer have a folder or a file called `.bolttorrent` or `.bolttorrent-parts`, where BoltTorrent keeps files of its own. A new download
   gets such a name with `_` in front. Torrents already in your list keep their names and files
+
+### What the disk is doing
+
+- The status bar says what the disk is busy with: a move, a check, a deletion, how far it is and how many wait. A click opens the list, with **Pause**,
+  **Check first** and **Check again** where they help. Work that has stood still for a minute or waits for a drive turns amber, and a torrent's row says its place in the queue.
+- With **Reserve disk space for whole files** on, a download that is getting its space says so, **Reserving disk space**, and how far it is. Until now it
+  said "Checking 100%" for as long as that took. The browser page and the Web API (`allocating`) say it too.
+- Pausing or removing a download stops the reserving within moments. What is reserved stays, and resuming goes on from there. A file
+  you unselect gets no more space.
+- On a Mac, a big download into reserved space no longer stands still after its first pieces while macOS fills the whole file with zeros. That is now done
+  as the space is reserved, so the list shows how far it is.
+- Web API: `transfer/diskJobs` lists what BoltTorrent is doing with the disk now (checks, moves, deletions, reserved space) and what waits, with the torrent and the folder.
+
+### The window
+
+- **Play in your player** is there for every video or audio torrent, also for one that was added paused: it starts the download, within the
+  queue and its limits, and the player gets the beginning first. A file that is complete plays whatever state its torrent is in: paused, right after a
+  start, and one you seed through the VPN also while the VPN is off. Nothing is started or sent for that. When something cannot play yet, a message says why.
+- The **Peers** tab has a box to find a peer by address, client, country or flag. It is there from ten peers on, in both looks. The order stays, and
+  **Ctrl+A**, copying and banning are about the peers it shows. A letter alone is a flag, as the table writes them: `D` finds those we download from.
+- In the classic look every column of the **Files** tab can be dragged wider or narrower by its edge: **Done**, **Priority**, **Size** and **Left** too, as on
+  Peers and Trackers. A double click puts a width back. Each column is wide enough for its name in your language: the longer ones were cut at the start.
+- When a source of **Search** didn't answer, a click on the yellow line at the bottom opens **Where to search** with that source first, marked, and says why. Until now it
+  opened the plain list, and only the tooltip gave the names.
+
+### Privacy and safety
+
 - RSS feeds and indexers can go through the SOCKS5 proxy of your downloads: **Settings → Privacy → RSS and indexers through the proxy**, or on the **VPN** page
   when a program's proxy was chosen there. It is off until you turn it on. If the proxy doesn't answer, the feed says so and nothing goes around it. An indexer on this
   computer, such as Jackett or Prowlarr, is still asked directly. Search plugins and updates go as before. In the Web API it is qBittorrent's `proxy_rss`.
-- You can untick every file of a torrent that is in the list already, on its **Files** tab or in the Web API. It stops and says **No files chosen**, and what is
-  downloaded stays on the disk. Tick some files again and it goes on as before, without downloading or checking again what it had.
-- In the classic look every column of the **Files** tab can be dragged wider or narrower by its edge: **Done**, **Priority**, **Size** and **Left** too, as on
-  Peers and Trackers. A double click puts a width back. Each column is wide enough for its name in your language: the longer ones were cut at the start.
-- **Run external program**: on a Mac, programs that start others, such as `sudo`, `ssh`, `nice` or `caffeinate`, no longer get a torrent's name or paths in their
-  arguments, as on Linux before. On every system the same goes for more shells and interpreters, such as `ksh`, `tcsh`, `nu`, `swift` and `irb`. A name written to do harm
-  could have run as a command there. `ssh` belongs to them on Windows too, and so does a line that names a shell further on, such as `docker exec box sh -c "…"`. If your command line is one of these, the journal says so: let your script read `BOLTTORRENT_NAME` and the others instead.
 - **Run external program**: a torrent can no longer choose which program is started. `%N`, `%F`, `%R` and `%T` are refused in the path of the program itself; in its arguments
   nothing changes. `%D` there is now the folder you chose for the download, without the torrent's own folder, so `"%D\tools\done.exe"` finds your program
   for torrents of several files too. A program that came with a torrent in your list is not started. The journal says the reason once.
+- **Run external program**: on a Mac, programs that start others, such as `sudo`, `ssh`, `nice` or `caffeinate`, no longer get a torrent's name or paths in their
+  arguments, as on Linux before. On every system the same goes for more shells and interpreters, such as `ksh`, `tcsh`, `nu`, `swift` and `irb`. A name written to do harm
+  could have run as a command there. `ssh` belongs to them on Windows too, and so does a line that names a shell further on, such as `docker exec box sh -c "…"`. If your command line is one of these, the journal says so: let your script read `BOLTTORRENT_NAME` and the others instead.
 - Installing and updating search plugins never asks a plain `http://` address, also when an `https://` link redirects to one on its way. Until now such a request was sent
   first and refused after, or not noticed when the way ended at `https://` again.
-- When a source of **Search** didn't answer, a click on the yellow line at the bottom opens **Where to search** with that source first, marked, and says why. Until now it
-  opened the plain list, and only the tooltip gave the names.
-- On the **Files** tab, ticks you change while **Apply** is still at work are no longer lost. They stay as you set them and wait for an **Apply** of their own.
 
 ## 2.9.2 — 2026-12-28
 

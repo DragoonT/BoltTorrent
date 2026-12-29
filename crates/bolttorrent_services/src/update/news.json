@@ -1,5 +1,210 @@
 [
   {
+    "version": "2.9.3",
+    "date": "2026-12-29",
+    "tagline": [
+      "Every file in its place",
+      "Каждый файл на своём месте"
+    ],
+    "cover": {
+      "file": "cover.png",
+      "size": 68915,
+      "sha256": "e7081acdc83389c9acb32e0d243dd7bd565191bfcedd5bf22025ed599230ba6a",
+      "width": 1600,
+      "height": 533
+    },
+    "highlights": [
+      {
+        "en": {
+          "title": "A whole season, renamed at once",
+          "text": "Correct one name as an example, and the others follow, in a form that Plex and Jellyfin understand. Subtitles go with their video, and the torrent goes on seeding. **Undo** brings the old names back."
+        },
+        "ru": {
+          "title": "Весь сезон переименован сразу",
+          "text": "Поправьте одно имя как пример, и остальные изменятся так же: такие имена понимают Plex и Jellyfin. Субтитры переименуются вместе со своим видео, а раздача продолжится. **«Отменить»** вернёт прежние имена."
+        },
+        "picture": {
+          "file": "rename.webp",
+          "size": 2257226,
+          "sha256": "c0a3229af6e1198f9c436547adadb56c0a552e879298c237bad12974ca5f30a4",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "See what the disk is doing",
+          "text": "While files are moved, checked or deleted, or space is reserved, the line at the bottom of the window says so, and how far it is. Click it for the list: what is going on now, how fast, and what waits."
+        },
+        "ru": {
+          "title": "Видно, чем занят диск",
+          "text": "Пока файлы переносятся, проверяются или удаляются или под них занимается место, об этом говорит строка внизу окна, и сколько уже сделано. Щёлкните по ней, и откроется список: что идёт сейчас, с какой скоростью и что ждёт своей очереди."
+        },
+        "picture": {
+          "file": "disk.webp",
+          "size": 1636642,
+          "sha256": "4e7cfef688bc99ea4b730341734b298cda6dcb2956e33d5da02c3de35f52580a",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "One episode is one file",
+          "text": "Take one episode of a season, and its folder has that episode only. The nearly empty files of its neighbours are gone: what has to be kept of them lies in one small hidden folder beside the download, and goes when nobody needs it. This is for new downloads."
+        },
+        "ru": {
+          "title": "Одна серия, один файл",
+          "text": "Скачайте одну серию сезона, и в папке будет только она. Почти пустых файлов соседних серий больше нет: то, что нужно от них сохранить, лежит в маленькой скрытой папке рядом с загрузкой и исчезает, когда никому не нужно. Так будет у новых загрузок."
+        },
+        "picture": {
+          "file": "parts.webp",
+          "size": 1010840,
+          "sha256": "be2a4315f2a4cc229d29fbf21d3b7dc1918b4b5e9f4e8af2a247a2b1309cdd9b",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Play before it is here",
+          "text": "**Play in your player** is there for every video or audio torrent now, also for one you added paused. One press starts the download, the beginning comes first, and your player opens. If something cannot play yet, a message says why."
+        },
+        "ru": {
+          "title": "Смотреть, не дожидаясь загрузки",
+          "text": "**«Смотреть в плеере»** теперь есть у каждой раздачи с видео или музыкой, даже если вы добавили её на паузе. Одно нажатие начинает загрузку, первым приходит начало, и открывается ваш плеер. Если что-то пока нельзя включить, BoltTorrent скажет почему."
+        },
+        "picture": {
+          "file": "play.webp",
+          "size": 2047710,
+          "sha256": "8a8b0c20b38d98896f13ca2d02de4be14ab03b22d2c1a1abac5fe20ae50d6adf",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Find a peer",
+          "text": "From ten peers on, the **Peers** tab has a box that looks by address, client, country or flag. A letter alone is a flag, as the table writes them: D finds those you download from. **Ctrl+A**, copying and banning are only about the peers it shows."
+        },
+        "ru": {
+          "title": "Найти пира",
+          "text": "Когда пиров десять и больше, на вкладке **«Пиры»** есть поле поиска: по адресу, клиенту, стране или флагу. Одна буква значит флаг, как в таблице: `D` найдёт тех, у кого вы качаете. **Ctrl+A**, копирование и блокировка касаются только тех, кто показан."
+        },
+        "picture": {
+          "file": "peers.webp",
+          "size": 2221130,
+          "sha256": "645c0a234bf643f887f2e1d00f9b8fe96293f865cbbd270bdc0dbea7ae8696c2",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Untick everything",
+          "text": "You can now take the tick off every file of a torrent in your list, on its **Files** tab. It stops and says **No files chosen**, and what is downloaded stays on the disk. Tick some files again, and they go on from where they were: nothing is downloaded or checked a second time."
+        },
+        "ru": {
+          "title": "Снять все галочки",
+          "text": "Теперь на вкладке **«Файлы»** можно снять галочки со всех файлов раздачи, которая уже в списке. Она остановится и напишет **«Файлы не выбраны»**, а скачанное останется на диске. Отметьте нужные файлы снова, и они продолжат с того же места: ничего не скачивается и не проверяется второй раз."
+        },
+        "picture": {
+          "file": "untick.webp",
+          "size": 1491944,
+          "sha256": "330c670124ba440dcbf697fa248e0de1147fefd4abe8b4c2fbddf267f6a2a7bb",
+          "width": 720,
+          "height": 480
+        }
+      }
+    ],
+    "en": [
+      {
+        "title": "Your files",
+        "items": [
+          "**Rename files…** gives a whole season names that Plex, Jellyfin and your TV understand, all at once. You see one name as an example and correct it like any text, and the others follow. BoltTorrent asks only where it is not sure: a file without a number, two files that would get one name, a name that is too long. Subtitles go with their video, and the torrent goes on seeding. It is in the torrent's menu, on the Files tab and in a folder's menu",
+          "**Undo** in the note after a rename brings back the names from right before it, those you typed yourself too. **Put the torrent's own names back**, in the torrent's menu, gives every file its first name at any time",
+          "Take one episode of a season, and the torrent's folder has that episode only. The nearly empty files of its neighbours are gone: what BoltTorrent has to keep of them lies in a small hidden folder beside the download, `.bolttorrent-parts`, on the same drive. It moves with the download and goes when nobody needs it. This is for new downloads. Those already in your list stay as they are, and so does a folder you chose for such parts. **Settings → Downloads → Parts of unchosen files** has all three ways: beside the download, in a folder, or among the torrent's files as before. To tidy up the old downloads too, choose another way there and then **Beside the download** again.",
+          "You can untick every file of a torrent that is in the list already, on its **Files** tab or in the Web API. It stops and says **No files chosen**, and what is downloaded stays on the disk. Tick some files again and it goes on as before, without downloading or checking again what it had.",
+          "On the **Files** tab, ticks you change while **Apply** is still at work are no longer lost. They stay as you set them and wait for an **Apply** of their own.",
+          "Settings → Downloads → When adding can now delete the original `.torrent` file after you open or drop it and a new download is added. This is off by default. Duplicates and files that could not be added stay in place, and so does a `.torrent` that is itself a file of a torrent in your list.",
+          "A torrent removed with its files can be added again at once, also when BoltTorrent was busy with the removal for long. Until now it could answer that the files were still being deleted.",
+          "A torrent can no longer have a folder or a file called `.bolttorrent` or `.bolttorrent-parts`, where BoltTorrent keeps files of its own. A new download gets such a name with `_` in front. Torrents already in your list keep their names and files"
+        ]
+      },
+      {
+        "title": "What the disk is doing",
+        "items": [
+          "The status bar says what the disk is busy with: a move, a check, a deletion, how far it is and how many wait. A click opens the list, with **Pause**, **Check first** and **Check again** where they help. Work that has stood still for a minute or waits for a drive turns amber, and a torrent's row says its place in the queue.",
+          "With **Reserve disk space for whole files** on, a download that is getting its space says so, **Reserving disk space**, and how far it is. Until now it said \"Checking 100%\" for as long as that took. The browser page and the Web API (`allocating`) say it too.",
+          "Pausing or removing a download stops the reserving within moments. What is reserved stays, and resuming goes on from there. A file you unselect gets no more space.",
+          "On a Mac, a big download into reserved space no longer stands still after its first pieces while macOS fills the whole file with zeros. That is now done as the space is reserved, so the list shows how far it is.",
+          "Web API: `transfer/diskJobs` lists what BoltTorrent is doing with the disk now (checks, moves, deletions, reserved space) and what waits, with the torrent and the folder."
+        ]
+      },
+      {
+        "title": "The window",
+        "items": [
+          "**Play in your player** is there for every video or audio torrent, also for one that was added paused: it starts the download, within the queue and its limits, and the player gets the beginning first. A file that is complete plays whatever state its torrent is in: paused, right after a start, and one you seed through the VPN also while the VPN is off. Nothing is started or sent for that. When something cannot play yet, a message says why.",
+          "The **Peers** tab has a box to find a peer by address, client, country or flag. It is there from ten peers on, in both looks. The order stays, and **Ctrl+A**, copying and banning are about the peers it shows. A letter alone is a flag, as the table writes them: `D` finds those we download from.",
+          "In the classic look every column of the **Files** tab can be dragged wider or narrower by its edge: **Done**, **Priority**, **Size** and **Left** too, as on Peers and Trackers. A double click puts a width back. Each column is wide enough for its name in your language: the longer ones were cut at the start.",
+          "When a source of **Search** didn't answer, a click on the yellow line at the bottom opens **Where to search** with that source first, marked, and says why. Until now it opened the plain list, and only the tooltip gave the names."
+        ]
+      },
+      {
+        "title": "Privacy and safety",
+        "items": [
+          "RSS feeds and indexers can go through the SOCKS5 proxy of your downloads: **Settings → Privacy → RSS and indexers through the proxy**, or on the **VPN** page when a program's proxy was chosen there. It is off until you turn it on. If the proxy doesn't answer, the feed says so and nothing goes around it. An indexer on this computer, such as Jackett or Prowlarr, is still asked directly. Search plugins and updates go as before. In the Web API it is qBittorrent's `proxy_rss`.",
+          "**Run external program**: a torrent can no longer choose which program is started. `%N`, `%F`, `%R` and `%T` are refused in the path of the program itself; in its arguments nothing changes. `%D` there is now the folder you chose for the download, without the torrent's own folder, so `\"%D\\tools\\done.exe\"` finds your program for torrents of several files too. A program that came with a torrent in your list is not started. The journal says the reason once.",
+          "**Run external program**: on a Mac, programs that start others, such as `sudo`, `ssh`, `nice` or `caffeinate`, no longer get a torrent's name or paths in their arguments, as on Linux before. On every system the same goes for more shells and interpreters, such as `ksh`, `tcsh`, `nu`, `swift` and `irb`. A name written to do harm could have run as a command there. `ssh` belongs to them on Windows too, and so does a line that names a shell further on, such as `docker exec box sh -c \"…\"`. If your command line is one of these, the journal says so: let your script read `BOLTTORRENT_NAME` and the others instead.",
+          "Installing and updating search plugins never asks a plain `http://` address, also when an `https://` link redirects to one on its way. Until now such a request was sent first and refused after, or not noticed when the way ended at `https://` again."
+        ]
+      }
+    ],
+    "ru": [
+      {
+        "title": "Ваши файлы",
+        "items": [
+          "**«Переименовать файлы…»** сразу даёт целому сезону имена, которые понимают Plex, Jellyfin и телевизор. Одно имя видно как пример, его правят обычным текстом, и остальные меняются следом. BoltTorrent спрашивает только там, где не уверен: у файла нет номера, два файла получили бы одно имя, имя слишком длинное. Субтитры переименуются вместе с видео, а раздача продолжается. Команда есть в меню раздачи, на вкладке «Файлы» и в меню папки",
+          "**«Отменить»** в сообщении после переименования возвращает имена, которые были прямо перед ним, и вписанные вами тоже. **«Вернуть имена из торрента»** в меню раздачи когда угодно даёт всем файлам их первые имена",
+          "Если взять одну серию из сезона, в папке раздачи будет только она. Почти пустых файлов соседних серий больше нет: то, что от них приходится хранить, лежит в маленькой скрытой папке `.bolttorrent-parts` рядом с загрузкой, на том же диске. Она переезжает вместе с загрузкой и исчезает, когда никому не нужна. Так будет у новых загрузок. Те, что уже в списке, остаются как были, и папка, которую вы сами выбрали для таких частей, тоже. В «Настройки → Загрузки → Части невыбранных файлов» есть все три способа: рядом с загрузкой, в папке или среди файлов раздачи, как раньше. Чтобы навести порядок и у старых загрузок, выберите там другой способ, а потом снова **Рядом с загрузкой**.",
+          "У раздачи, которая уже в списке, можно снять галочки со всех файлов, на вкладке **Файлы** или через Web API. Она остановится и напишет **Файлы не выбраны**, а всё скачанное останется на диске. Отметьте файлы снова, и она продолжит как раньше: то, что уже было, не качается и не проверяется заново.",
+          "На вкладке **Файлы** больше не пропадают галочки, которые вы поменяли, пока **Применить** ещё не закончило. Они остаются как есть и ждут своего **Применить**.",
+          "В «Настройки → Загрузки → При добавлении» можно включить удаление исходного файла `.torrent` после добавления новой загрузки вручную. По умолчанию оно выключено. При повторном добавлении или ошибке файл останется на месте, как и `.torrent`, который сам принадлежит раздаче из вашего списка.",
+          "Раздачу, удалённую вместе с файлами, можно сразу добавить снова, даже если BoltTorrent долго был занят удалением. Раньше он мог ответить, что файлы ещё удаляются.",
+          "Папок и файлов с именами `.bolttorrent` и `.bolttorrent-parts`, где BoltTorrent хранит свои файлы, у раздачи больше быть не может. У новой загрузки перед таким именем появится `_`. Раздачи, которые уже в списке, остаются при своих именах и файлах."
+        ]
+      },
+      {
+        "title": "Чем занят диск",
+        "items": [
+          "Строка внизу окна говорит, чем занят диск: перенос, проверка или удаление, сколько сделано и сколько ждут. По щелчку открывается список, где можно поставить на паузу, проверить первым или проверить снова. Если работа минуту стоит или ждёт диск, строка желтеет, а в строке раздачи видно её место в очереди.",
+          "Если включено **Сразу занимать место под файлы целиком**, загрузка, которая занимает место, так и говорит: **Занимает место на диске**, и сколько уже занято. Раньше всё это время она писала «Проверка 100 %». Страница в браузере и Web API (`allocating`) тоже это показывают.",
+          "Пауза и удаление останавливают это почти сразу. Занятое место остаётся, и после паузы загрузка продолжает с него. Файл, с которого снята галочка, больше места не занимает.",
+          "На Mac большая загрузка с занятым заранее местом больше не замирает после первых кусков, пока macOS заполняет весь файл нулями. Теперь это делается, пока занимается место, и список показывает, сколько уже готово.",
+          "Web API: `transfer/diskJobs` показывает, чем BoltTorrent сейчас занят на диске (проверки, переносы, удаления, занятие места) и что ждёт своей очереди, с раздачей и папкой."
+        ]
+      },
+      {
+        "title": "Окно",
+        "items": [
+          "**Смотреть в плеере** теперь есть у каждой раздачи с видео или музыкой, и у добавленной на паузе тоже: загрузка начнётся сама, с учётом очереди и её лимитов, и плеер первым получит начало. Готовый файл играет, что бы ни было с его раздачей: на паузе, сразу после запуска программы, а у раздачи через VPN и при выключенном VPN. Ради этого ничего не запускается и не отправляется. Если что-то пока нельзя посмотреть, сообщение скажет почему.",
+          "На вкладке **Пиры** есть поле, чтобы найти пира по адресу, клиенту, стране или флагу. Оно появляется от десяти пиров, в обоих видах окна. Порядок остаётся прежним, а **Ctrl+A**, копирование и блокировка относятся к тем, кого видно. Одна буква значит флаг, как их пишет таблица: `D` найдёт тех, у кого мы качаем.",
+          "В классическом виде на вкладке **Файлы** за край можно потянуть любой столбец, и **Готово**, **Приоритет**, **Размер**, **Осталось** тоже, как у пиров и трекеров. Двойной щелчок возвращает ширину. Название каждого столбца теперь помещается целиком на любом языке: у длинных обрезалось начало.",
+          "Если какое-то место **Поиска** не ответило, щелчок по жёлтой строке внизу открывает **«Где искать»**, где оно стоит первым, выделено, и сказано почему. Раньше открывался обычный список, а имена были только в подсказке."
+        ]
+      },
+      {
+        "title": "Приватность и безопасность",
+        "items": [
+          "Ленты RSS и индексаторы могут идти через прокси SOCKS5, через который идут загрузки: **Настройки → Приватность → RSS и индексаторы через прокси** или страница **VPN**, если прокси программы выбран там. Пока вы это не включите, всё идёт как раньше. Если прокси не отвечает, лента так и скажет, и в обход ничего не уйдёт. Индексатор на этом компьютере, например Jackett или Prowlarr, по-прежнему опрашивается напрямую. Плагины поиска и обновления идут как раньше. В Web API это `proxy_rss`, как в qBittorrent.",
+          "**Запуск внешней программы**: раздача больше не может выбрать, какая программа запустится. `%N`, `%F`, `%R` и `%T` нельзя ставить в путь самой программы; в аргументах всё по-прежнему. `%D` в этом пути теперь папка, которую вы выбрали для загрузки, без собственной папки раздачи, и `\"%D\\tools\\done.exe\"` находит вашу программу и у раздач из нескольких файлов. Программа, которая пришла с раздачей из списка, не запускается. Причину один раз напишет журнал.",
+          "**Запуск внешней программы**: на Mac программы, которые запускают другие, например `sudo`, `ssh`, `nice` или `caffeinate`, больше не получают в аргументах название и пути раздачи, как раньше уже было на Linux. На всех системах то же относится к новым оболочкам и интерпретаторам: `ksh`, `tcsh`, `nu`, `swift`, `irb` и другим. Название, составленное со злым умыслом, могло там выполниться как команда. `ssh` теперь среди них и на Windows, как и команда, в которой оболочка стоит дальше: `docker exec box sh -c \"…\"`. Если ваша команда из таких, об этом скажет журнал: пусть скрипт читает `BOLTTORRENT_NAME` и другие переменные.",
+          "При установке и обновлении плагинов поиска BoltTorrent никогда не обращается к адресу `http://`, даже если туда по пути перенаправляет ссылка `https://`. Раньше такой запрос сначала отправлялся и только потом отклонялся, а если путь снова приводил на `https://`, это и вовсе не замечалось."
+        ]
+      }
+    ]
+  },
+  {
     "version": "2.9.2",
     "date": "2026-12-28",
     "tagline": [
@@ -659,184 +864,8 @@
         }
       }
     ],
-    "en": [
-      {
-        "title": "Memory and speed",
-        "items": [
-          "BoltTorrent takes much less memory, most of all with a long list: with a thousand torrents 44 MB, not 114, and in the tray, where it started, 20. What it used to keep ready for each torrent all day it keeps now only while that torrent has work: a torrent that is seeded and that nobody asks for costs next to nothing.",
-          "In the tray BoltTorrent takes 4 to 10 MB with a short list. Half a minute after the window went there it is put away altogether, and the video card's driver with it. Open it again and everything is as you left it: the torrent, the filters, the place in the list, the word you were typing. Started in the tray, it makes no window until you ask for one. After a start the window comes up sooner.",
-          "While a long list loads at a start, no download begins before the queue has a place for it. Some began for a second and were stopped again.",
-          "After a start a long list reaches its trackers in seconds. A tracker that is down is found out once for all the torrents that have it and no longer keeps the others waiting: with a thousand torrents, each with three dead trackers and one that works, the one that works used to hear of the last of them after two minutes, and after much longer where the dead ones say nothing at all. Now it takes ten seconds. When a tracker comes back, all its torrents ask it again at once.",
-          "Downloads ask their trackers before finished torrents do, and the ones where you press “Announce now” go before all others.",
-          "On a slow or busy disk the window and the Web UI no longer stand still while a change is being saved."
-        ]
-      },
-      {
-        "title": "The list",
-        "items": [
-          "**Rows** are a table you read at a glance. Under a name stand its size and its labels, and beside it four columns with headings: the copies given away, or how much is here, over a thin bar; the last 24 hours; the total; and the speed, or when somebody took it last. Press a heading to sort by it, press it again to turn the order round.",
-          "A row shows what is in the torrent: the icon of a program, a frame of a film, a photo, the cover of an album, taken from the file itself. A `.dmg` has none on Windows and borrows the icon of the same program for Windows if that is in the list. Where there is no picture stands the kind of the file, ISO or ZIP.",
-          "Downloads and seeds in one list are told apart by their colour: a download is blue with an arrow down, a seed is white with your accent and an arrow up. What is paused or waits is paler.",
-          "Pause, play and the folder come up under the pointer, and “⋯” is always there. The trees, the flags and the dots of the peers have left the rows. You find them in the details and in the hints.",
-          "A torrent that was taken long ago says so (“over a week ago”). It used to say “nobody yet”.",
-          "Sorted by speed, the torrents that stand go by when they were taken last."
-        ]
-      },
-      {
-        "title": "The window",
-        "items": [
-          "The signs of pause, play and fast forward are solid everywhere: the outlined pause was four thin lines.",
-          "The marks of the milestones are alive: point at the sprout, the tree, the grove or the flag, and it sways as in a light wind that comes from the side of your pointer. The trees of a grove sway one after the other, and now and then a leaf comes down.",
-          "Icons no longer jump one after another as the pointer goes over them. Only a few move, softly and each in its own way, when you stop on them: the needle of the speed gauge swings over, the gear turns, waves run out from the RSS sign, the telescope looks up, something falls into the tray of Downloads. With animations off nothing moves.",
-          "On Windows an update no longer takes the window away. It stays where it is while the files change, and the new version takes its place: the same size, tab, torrent, filters, search and scroll, the same page of Settings. A window in the tray stays in the tray. You will see it from the update after this one.",
-          "An update shows that it is in: a wave of lime light rises from the foot of the window, takes the old version with it and leaves the new one behind. It takes a second and a half and holds nothing up. With animations off the new window is simply there.",
-          "On Windows a new version is unpacked as soon as it is downloaded. The update itself then begins at once, and one that waited for the next start goes in sooner.",
-          "On Windows BoltTorrent takes 40 MB less on the disk. Its very first window, a second program nobody opens any more, came along with every version (`bolttorrent-classic.exe`). An update takes it away. The look “Classic” is another thing and stays."
-        ]
-      },
-      {
-        "title": "Details",
-        "items": [
-          "**Peers** can be selected: click one, hold Ctrl or Shift for several, press Ctrl+A for all, go on with the arrows. Ctrl+C copies their addresses, and the menu copies or bans all of them at once. The line under the pointer is lighter.",
-          "In **Classic** you can drag the columns of **Trackers** too, as those of Peers and Files. A double click on the edge puts a column back.",
-          "In the **Log** of Classic, Ctrl+A selects its lines. It used to select all torrents in the list above."
-        ]
-      },
-      {
-        "title": "VPN",
-        "items": [
-          "**Settings → VPN** is new. On top stands whether your address is hidden and which one others see, with one switch beside it. Under that: which VPN it is and how fast it answers, whether peers can get in, and what happens when it goes away. The block turns amber when the VPN is gone and your torrents wait, and red when others see your usual address.",
-          "The switch turns on the VPN you used last. While that one connects the switch stands half-way, and you can cancel. With none to turn on it takes you to the list and says what is the matter.",
-          "What goes through the VPN is a choice of two large cards: all torrents, or only your seeds. You can choose before you turn the VPN on.",
-          "A strip shows the last 7 days: when the VPN was there, and when it was gone and your torrents waited. Point at a part to see when that was and for how long. BoltTorrent begins to remember this with this version and keeps the times alone, on your computer. While it is closed the strip stays empty.",
-          "If your downloads and your seeds go through two VPNs, the page shows which address others see for each.",
-          "When only your seeds go through a VPN and it is gone, **Settings → VPN** says that they wait for it. For a VPN whose name was never chosen by hand the page said that nothing goes through a VPN."
-        ]
-      },
-      {
-        "title": "Network",
-        "items": [
-          "Downloads tied to a network adapter can ask the system for the addresses of trackers: **Settings → Network → Ask the system for tracker addresses**. It is for a proxy program such as Mihomo in TUN mode that lets no DNS out through your Ethernet or Wi-Fi, so trackers were never found. Trackers and peers are still connected to through that adapter only. Off at first, never used with a VPN's adapter."
-        ]
-      },
-      {
-        "title": "Statistics and awards",
-        "items": [
-          "The card over the chart opens and shuts softly when a day has more or less to tell, instead of jumping to another height.",
-          "Point at a trophy and you do not know what it will do: one that has more than one thing to show picks one of them, never the same twice in a row. That goes for the row in Statistics, the window of awards and the large one. Point at it again before it has come to rest and it starts anew, without a jump.",
-          "The rocket of **Terabyte** has new scenes. It bursts out of a cloud. Under the pointer its nose opens like a lid and the pilot climbs out and throws parcels to everybody, or the engine dies and catches again at the last moment.",
-          "The planet of **Ten terabytes** has new scenes. Its moon draws the ring. Under the pointer the storm on it opens and is an eye, or the moon jumps onto the ring and rides it like a roller coaster.",
-          "The balloon of **A hundred gigabytes** has a second play: a gull sits down on top of it, and it sinks.",
-          "The galaxy of **A hundred terabytes** has a second play: two jets of light shoot out of its core.",
-          "The wolf of **Full moon** has a second play: it takes a bite out of the moon.",
-          "The cup of **Fiftyfold** has a second play: a ray of light goes into its diamond and comes out as a rainbow.",
-          "The winged cup of **Hundredfold** has a second play: somebody lives in its fire.",
-          "The whale of **Whale** has a second play: its fountain brings up a rubber duck.",
-          "The medal of **A hundred copies** has a second play: it makes copies of itself.",
-          "The torch of **Marathon** has a second play: it is whirled and draws a wheel of fire.",
-          "The gold cup of **Tenfold** has a second play: its coins pop like popcorn.",
-          "The magnet of **Ten downloads** has a second play: its poles change, and the cubes cannot land on it.",
-          "The labels of **Tidy** have a second play: their signs jump off and get muddled."
-        ]
-      },
-      {
-        "title": "Search",
-        "items": [
-          "Choose which source to search directly beside the category menu: only enabled sources, all plugins, the built-in Internet Archive, or a single Torznab indexer or plugin. Long lists scroll inside a menu with a visible scrollbar, which opens at the one you chose.",
-          "The Search empty state stays clean with many sources installed (shows the first four names and how many more), keeps its icon from being squished, and drops the duplicate recent-searches list from the middle of the card (the clock icon in the search bar keeps your history).",
-          "The search tab bar stays visible even with a single search open, so you can always see which query the results belong to and close it with `×`."
-        ]
-      }
-    ],
-    "ru": [
-      {
-        "title": "Память и скорость",
-        "items": [
-          "BoltTorrent занимает намного меньше памяти, больше всего это видно на длинном списке: с тысячей раздач 44 МБ вместо 114, а если он запустился сразу в трей, 20. То, что раньше весь день держалось наготове для каждой раздачи, теперь держится, только пока у неё есть работа: раздача, которую никто не качает, почти ничего не занимает.",
-          "В трее BoltTorrent с коротким списком занимает от 4 до 10 МБ. Через полминуты после того, как окно туда ушло, оно убирается совсем, а с ним и драйвер видеокарты. Откройте снова, и всё будет, как было: раздача, фильтры, место в списке, недописанное слово в поиске. Если BoltTorrent запустился сразу в трей, окно не создаётся, пока оно не понадобится. И при запуске окно появляется раньше.",
-          "Пока при запуске загружается длинный список, ни одна загрузка не начинается раньше, чем для неё есть место в очереди. Некоторые начинались на секунду, и их тут же останавливало.",
-          "После запуска длинный список добирается до своих трекеров за секунды. Неработающий трекер проверяется один раз для всех раздач, где он есть, и больше не задерживает остальные. Раньше, если у каждой из тысячи раздач три трекера не работают, а один работает, до него последняя раздача добиралась через две минуты, а если неработающие просто молчат — намного позже. Теперь на это уходит десять секунд. Когда трекер снова работает, все его раздачи сразу обращаются к нему.",
-          "Загрузки обращаются к трекерам раньше готовых раздач, а те, где вы нажали «Обновить трекеры», — раньше всех.",
-          "На медленном или занятом диске окно и веб-интерфейс больше не замирают, пока сохраняется изменение."
-        ]
-      },
-      {
-        "title": "Список",
-        "items": [
-          "**Строки** стали таблицей, которая читается с одного взгляда. Под именем стоят размер и метки, а рядом четыре колонки с заголовками: сколько копий отдано или сколько уже скачано, над тонкой полоской; последние сутки; общий объём; скорость или когда раздачу качали в последний раз. Щелчок по заголовку сортирует, второй переворачивает порядок.",
-          "В строке видно, что внутри раздачи: иконка программы, кадр фильма, фото или обложка альбома. Картинка берётся из самого файла. У `.dmg` в Windows своей нет, и он берёт иконку той же программы для Windows, если она есть в списке. Где картинки нет, стоит вид файла: ISO или ZIP.",
-          "Загрузки и раздачи в одном списке различаются цветом: загрузка голубая, со стрелкой вниз, раздача белая с вашим акцентом, со стрелкой вверх. Те, что на паузе или ждут, бледнее.",
-          "Пауза, просмотр и папка появляются под мышью, а «⋯» видно всегда. Деревья, флажки и точки пиров из строк ушли, они остались в подробностях и в подсказках.",
-          "Если раздачу давно никто не качал, так и написано: «больше недели назад». Раньше там стояло «пока никто».",
-          "При сортировке по скорости те, что стоят, идут по тому, когда их качали в последний раз."
-        ]
-      },
-      {
-        "title": "Окно",
-        "items": [
-          "Знаки паузы, «Продолжить» и «Вне очереди» теперь везде сплошные: контурная пауза выглядела как четыре тонкие линии.",
-          "Знаки вех ожили: наведите мышь на росток, дерево, рощу или флажок, и они качнутся, как от лёгкого ветра с той стороны, откуда пришла мышь. Деревья в роще качаются по очереди, а иногда с дерева слетает листок.",
-          "Значки больше не дёргаются один за другим, когда мышь проходит мимо. Двигаются лишь несколько, мягко и каждый по-своему, если на них остановиться: стрелка спидометра отклоняется, шестерёнка поворачивается, от знака RSS расходятся волны, телескоп смотрит в небо, в лоток «Загрузок» что-то падает. При выключенной анимации не двигается ничего.",
-          "В Windows окно больше не исчезает на время обновления. Оно стоит на месте, пока меняются файлы, а потом его место занимает новая версия: тот же размер, вкладка, торрент, фильтры, поиск и прокрутка, та же страница настроек. Окно в трее остаётся в трее. Увидите это со следующего обновления после этого.",
-          "Видно, что обновление встало: снизу вверх по окну проходит волна лаймового света, уносит старую версию и оставляет за собой новую. Это полторы секунды, и ждать их не нужно: окном уже можно пользоваться. При выключенной анимации новое окно просто появляется.",
-          "В Windows новая версия распаковывается сразу, как скачалась. Само обновление поэтому начинается без ожидания, а версия, которая ждала следующего запуска, ставится быстрее.",
-          "В Windows BoltTorrent занимает на диске на 40 МБ меньше. С каждой версией приходило его самое первое окно, вторая программа, которую никто больше не открывает (`bolttorrent-classic.exe`). Обновление её уберёт. Вид «Классика» тут ни при чём, он остаётся."
-        ]
-      },
-      {
-        "title": "Подробности",
-        "items": [
-          "**Пиров** можно выделять: щёлкните по одному, с Ctrl или Shift по нескольким, Ctrl+A выделит всех, а стрелки ведут дальше. Ctrl+C копирует их адреса, а меню копирует или блокирует сразу всех. Строка под мышью стала светлее.",
-          "В **«Классике»** теперь двигаются и столбцы **«Трекеров»**, как у «Пиров» и «Файлов». Двойной щелчок по краю возвращает прежнюю ширину.",
-          "В **«Журнале»** «Классики» Ctrl+A выделяет его строки. Раньше выделялись все торренты в списке над ним."
-        ]
-      },
-      {
-        "title": "VPN",
-        "items": [
-          "Страница **Настройки → VPN** новая. Сверху сказано, скрыт ли ваш адрес и какой видят другие, а рядом один переключатель. Ниже: какой это VPN и как быстро он отвечает, добираются ли до вас пиры и что будет, если он пропадёт. Когда VPN пропал и торренты ждут, блок становится жёлтым, а когда другие видят ваш обычный адрес, красным.",
-          "Переключатель включает VPN, который был последним. Пока тот подключается, переключатель стоит посередине, и попытку можно отменить. Если включить нечего, он ведёт к списку и говорит, в чём дело.",
-          "Что пускать через VPN, выбирается двумя большими карточками: все торренты или только ваши раздачи. Выбрать можно и до включения.",
-          "Полоса показывает последние 7 дней: когда VPN был на месте, а когда пропадал и торренты ждали. Наведите на кусок, и увидите, когда это было и сколько длилось. BoltTorrent запоминает это начиная с этой версии, хранит только время и только на вашем компьютере. Пока он закрыт, на полосе пусто.",
-          "Если загрузки и раздачи идут через два разных VPN, страница показывает, какой адрес видят другие у тех и у других.",
-          "Когда через VPN идут только ваши раздачи и он пропал, страница **Настройки → VPN** говорит, что они его ждут. Если имя этого VPN никто не выбирал руками, страница писала, что через VPN ничего не идёт."
-        ]
-      },
-      {
-        "title": "Сеть",
-        "items": [
-          "Загрузки, привязанные к сетевому адаптеру, могут узнавать адреса трекеров у системы: **Настройки → Сеть → Узнавать адреса трекеров у системы**. Это для программ-прокси вроде Mihomo в режиме TUN: они не выпускают DNS через ваш Ethernet или Wi-Fi, и трекеры не находились. С трекерами и пирами BoltTorrent по-прежнему соединяется только через этот адаптер. Сначала выключено, с адаптером VPN не действует."
-        ]
-      },
-      {
-        "title": "Статистика и награды",
-        "items": [
-          "Карточка над графиком мягко раскрывается и складывается, когда о дне есть что рассказать больше или меньше, а не прыгает по высоте.",
-          "Наведите курсор на трофей: что он сделает, заранее не известно. Если он умеет несколько вещей, он выберет одну из них и никогда не повторит ту же два раза подряд. Так в ряду на странице статистики, в окне наград и у большого трофея. Навели снова, пока он ещё не успокоился, и он начинает заново, без скачка.",
-          "У ракеты награды **Терабайт** новые сцены. Она вырывается из облака. Под курсором её нос открывается, как крышка, пилот вылезает и раздаёт всем посылки; или двигатель глохнет и заводится в последний момент.",
-          "У планеты награды **Десять терабайт** новые сцены. Кольцо рисует её спутник. Под курсором буря на планете открывается и оказывается глазом, или спутник прыгает на кольцо и катается по нему, как на горках.",
-          "У воздушного шара награды **Сто гигабайт** вторая сцена: на макушку садится чайка, и шар проседает.",
-          "У галактики награды **Сто терабайт** вторая сцена: из её ядра бьют два луча света.",
-          "У волка награды **Полнолуние** вторая сцена: он откусывает кусок луны.",
-          "У кубка награды **Полсотни** вторая сцена: в алмаз входит луч света, а выходит радуга.",
-          "У крылатого кубка награды **Стократно** вторая сцена: в его огне кто-то живёт.",
-          "У кита награды **Кит** вторая сцена: из фонтана вылетает резиновая уточка.",
-          "У медали награды **Сто копий** вторая сцена: она копирует сама себя.",
-          "У факела награды **Марафон** вторая сцена: его раскручивают, и он рисует огненное колесо.",
-          "У золотого кубка награды **Вдесятеро** вторая сцена: монеты взлетают, как попкорн.",
-          "У магнита награды **Десять загрузок** вторая сцена: полюса меняются местами, и кубики не могут на него сесть.",
-          "У бирок награды **Порядок** вторая сцена: значки соскакивают и путаются местами."
-        ]
-      },
-      {
-        "title": "Поиск",
-        "items": [
-          "Рядом с категорией можно выбрать, где искать: только включённые источники, все плагины, Архив Интернета, один индексатор Torznab или один плагин. Длинный список прокручивается и открывается на том, что выбрано.",
-          "Пустая страница поиска остаётся короткой, даже когда источников много: видны четыре имени и сколько ещё. Значок на ней больше не сплющивается, а недавние запросы теперь только под часами в строке поиска.",
-          "Вкладка видна и у единственного поиска: сразу ясно, к какому запросу эти результаты, и его можно закрыть крестиком."
-        ]
-      }
-    ]
+    "en": [],
+    "ru": []
   },
   {
     "version": "2.8.2",
@@ -1145,58 +1174,5 @@
         ]
       }
     ]
-  },
-  {
-    "version": "2.4.1",
-    "date": "2026-12-19",
-    "tagline": [
-      "Fresh parts",
-      "Свежие детали"
-    ],
-    "cover": {
-      "file": "cover.png",
-      "size": 42350,
-      "sha256": "9ddd105519ccb580cb090840ac9f500998fb5124cd08ed1d4839d7c6b0b6f944",
-      "width": 1600,
-      "height": 533
-    },
-    "highlights": [
-      {
-        "en": {
-          "title": "uTP keeps going on Windows",
-          "text": "One peer that went away could switch uTP off until the next start. Now only that peer is dropped."
-        },
-        "ru": {
-          "title": "uTP на Windows больше не встаёт",
-          "text": "Один ушедший пир мог отключить uTP до перезапуска. Теперь пропадает только он сам."
-        },
-        "picture": {
-          "file": "utp.png",
-          "size": 9717,
-          "sha256": "bee1da296addf8eb451efd7339ed95e0592eee436375a5549f3260e2a9cc68f8",
-          "width": 1000,
-          "height": 667
-        }
-      },
-      {
-        "en": {
-          "title": "Libraries without known holes",
-          "text": "Five published problems in three libraries are closed, and withdrawn versions are gone."
-        },
-        "ru": {
-          "title": "Библиотеки без известных дыр",
-          "text": "Закрыты пять опубликованных уязвимостей в трёх библиотеках."
-        },
-        "picture": {
-          "file": "parts.png",
-          "size": 18111,
-          "sha256": "357ff69db7403dbb9313a29f3fab3dd943b579acf75b79aca9e3c7e1735d240d",
-          "width": 1000,
-          "height": 667
-        }
-      }
-    ],
-    "en": [],
-    "ru": []
   }
 ]
