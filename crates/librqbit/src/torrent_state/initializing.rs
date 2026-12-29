@@ -394,15 +394,7 @@ impl TorrentStateInitializing {
 
     /// BoltTorrent (issue #181): how far the check is, while it reads.
     pub(crate) fn disk_work(&self) -> Option<DiskWork> {
-        let (since, moved) = self.progress.times()?;
-        Some(DiskWork {
-            done: self.get_checked_bytes(),
-            total: self.metadata.lengths().total_length(),
-            file: self.check_stats().file.map(|f| f.index),
-            since,
-            moved,
-            at_once: false,
-        })
+        self.progress.disk_work(&self.metadata.file_infos, self.metadata.lengths().total_length())
     }
 
     /// BoltTorrent (issue #9): what the check found of each file so far.

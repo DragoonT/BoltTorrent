@@ -12,7 +12,10 @@ use librqbit_core::lengths::{Lengths, ValidPieceIndex};
 
 use crate::{file_info::FileInfo, moment::Moment};
 
-use super::stats::{CheckFiles, CheckPhase, CheckStats, CheckedFile};
+use super::{
+    reserving::DiskWork,
+    stats::{CheckFiles, CheckPhase, CheckStats, CheckedFile},
+};
 
 pub(crate) struct CheckProgress {
     phase: AtomicU8,
@@ -89,6 +92,17 @@ impl CheckProgress {
     /// Since when it reads, and when it was last done with a piece. None while it reads nothing.
     pub fn times(&self) -> Option<(Instant, Option<Instant>)> {
         Some((self.began.get()?, self.moved.get()))
+    }
+
+    /// Issue #181: what it does with the disk, of `total` bytes. The few pieces a sample reads say nothing of an amount.
+    pub fn disk_work(&self, files: &[FileInfo], total: u64) -> Option<DiskWork> {
+        let (since, moved) = self.times()?;
+        let (done, total) = match self.phase() {
+            CheckPhase::Sample => (0, 0),
+            _ => (self.bytes(), total),
+        };
+        let file = self.stats(files).file.map(|f| f.index);
+        Some(DiskWork { done, total, file, since, moved, at_once: false })
     }
 
     pub fn bytes(&self) -> u64 {
@@ -277,6 +291,21 @@ mod tests {
         assert_eq!(at(13), (vec![10, 0, 3, 0], Some(3)));
         assert_eq!(at(24), (vec![10, 0, 6, 8], Some(3)));
         assert_eq!(at(36), (vec![10, 0, 6, 20], None));
+    }
+
+    /// Issue #181: a sample counts pieces, or a share of them: told as bytes that would be an amount nobody read.
+    #[test]
+    fn a_sample_tells_no_amount_of_disk_work() {
+        let (files, _) = layout(&[(10, false), (20, false)], 8);
+        let p = CheckProgress::new(files.len());
+        assert_eq!(p.disk_work(&files, 30), None);
+        p.set_phase(CheckPhase::Sample);
+        p.set_bytes(12);
+        let work = p.disk_work(&files, 30).unwrap();
+        assert_eq!((work.done, work.total, work.file), (0, 0, Some(0)));
+        p.set_phase(CheckPhase::Full);
+        let work = p.disk_work(&files, 30).unwrap();
+        assert_eq!((work.done, work.total), (12, 30));
     }
 
     #[test]

@@ -127,15 +127,7 @@ impl TorrentStateLive {
 
     /// Issue #181: how far the check of the rest is, while it reads.
     pub(crate) fn rest_disk_work(&self) -> Option<DiskWork> {
-        let (since, moved) = self.rest.progress.times()?;
-        Some(DiskWork {
-            done: self.rest.progress.bytes(),
-            total: self.rest.total.load(Ordering::Relaxed),
-            file: self.rest.progress.stats(&self.metadata.file_infos).file.map(|f| f.index),
-            since,
-            moved,
-            at_once: false,
-        })
+        self.rest.progress.disk_work(&self.metadata.file_infos, self.rest.total.load(Ordering::Relaxed))
     }
 
     async fn read_the_rest(

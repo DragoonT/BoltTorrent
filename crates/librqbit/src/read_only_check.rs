@@ -174,15 +174,7 @@ impl ReadOnlyCheck {
 
     /// Issue #181: how far it is, while it reads.
     pub fn disk_work(&self) -> Option<DiskWork> {
-        let (since, moved) = self.progress.times()?;
-        Some(DiskWork {
-            done: self.checked_bytes(),
-            total: self.total_length(),
-            file: self.stats().file.map(|f| f.index),
-            since,
-            moved,
-            at_once: false,
-        })
+        self.progress.disk_work(&self.metadata.file_infos, self.total_length())
     }
 
     /// The torrent's files, padding files included, by index.
