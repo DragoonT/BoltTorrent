@@ -38,10 +38,12 @@ const NO_VPN: f32 = 1010.;
 /// Then what the table holds, then the DHT; all are for the design's text size.
 const NO_PICKED: f32 = 800.;
 const NO_DHT: f32 = 700.;
+/// While the line of the disk is there, also the limits beside the speeds, which the toolbar has too, and the port,
+/// which the tooltip has: with it the bar comes to widths no window has without it.
+const NO_LIMITS: f32 = 980.;
+const NO_PORT: f32 = NO_DHT;
 /// Then the words of a start: its numbers stay.
 const NO_WORDS: f32 = 600.;
-/// Then the limits beside the speeds, which the toolbar has too.
-const NO_LIMITS: f32 = 640.;
 /// What «5 ошибок» takes besides its words: its padding, icon, the rule after it and the gaps.
 const BADGE_ROOM: f32 = 16. + 12. + 5. + 1. + 2. * 14. - 4.;
 /// What «Перенос · 39 % · ждут 3» takes besides its words: its icon, the rule after it and the gaps.
@@ -327,6 +329,7 @@ impl ClassicView {
                 ),
             },
         };
+        let (port, port_aside) = if disk_line.is_none() || w >= NO_PORT { (port, None) } else { (None, port) };
         // A VPN's name can be as long as somebody likes.
         let named = mode == Kind::Intake && snap.is_some_and(|s| s.through.is_some());
         let dot: AnyElement = if wait {
@@ -395,6 +398,7 @@ impl ClassicView {
                     }
                     lines.push(crate::present::startup_details(st));
                 }
+                lines.extend(port_aside.map(|port| format!("{} {port}", crate::mark::capital(L("port", "порт")))));
                 lines.push(L("Network settings (click)", "Настройки сети (нажмите)").to_owned());
                 lines.retain(|l| !l.is_empty());
                 lines.join("\n")
@@ -482,7 +486,7 @@ impl ClassicView {
         let settings = snap.map(|s| &s.settings);
         let (up_limit, down_limit) = settings.map_or((None, None), |s| s.limits_now());
         let show = |k: Option<u32>| k.map(|k| speed(u64::from(k) * 1024));
-        let (up_limit, down_limit) = match w >= NO_LIMITS {
+        let (up_limit, down_limit) = match disk_line.is_none() || w >= NO_LIMITS {
             true => (show(up_limit), show(down_limit)),
             false => (None, None),
         };
