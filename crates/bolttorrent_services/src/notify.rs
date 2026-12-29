@@ -216,12 +216,24 @@ fn text_param_in_args(template: &str) -> bool {
     split_command(template.trim()).iter().skip(1).any(|a| has_param(a, TEXT_PARAMS))
 }
 
-/// One of the arguments is a shell or a script host, as in `docker exec box sh -c "..."`.
+/// One of the arguments is a shell or a script host, as in `docker exec box sh -c "..."`, or a command line
+/// that begins with one.
 fn names_a_shell(template: &str) -> bool {
-    split_command(template.trim()).iter().skip(1).any(|a| {
-        let stem = program_stem(a);
-        !a.starts_with('-') && (is_listed(&stem, SHELLS) || is_listed(&stem, SCRIPT_HOSTS))
-    })
+    let is_shell = |word: &str| {
+        let word = word.to_ascii_lowercase();
+        // A folder may have such a name too (`robocopy "%F" E:\Java`): with a path it has to look like a program.
+        if let Some((folder, file)) = word.rsplit_once(['\\', '/']) {
+            let kept_in = folder.rsplit(['\\', '/']).next().unwrap_or_default();
+            if !["bin", "sbin", "libexec"].contains(&kept_in) && ![".exe", ".com", ".bat", ".cmd"].iter().any(|e| file.ends_with(e)) {
+                return false;
+            }
+        }
+        let stem = program_stem(&word);
+        let host = stem.strip_suffix(".bat").or_else(|| stem.strip_suffix(".cmd")).unwrap_or(&stem);
+        is_listed(&stem, SHELLS) || is_listed(host, SCRIPT_HOSTS)
+    };
+    let args = split_command(template.trim());
+    args.iter().skip(1).filter(|a| !a.starts_with('-')).any(|a| is_shell(a) || split_command(a).first().is_some_and(|word| is_shell(word)))
 }
 
 /// Refuses a command line that would let a torrent's name run as a command (see above).
@@ -1007,6 +1019,8 @@ mod tests {
             "docker exec box sh -c \"notify '%N'\"",
             r"C:\Tools\hidden.exe C:\Windows\System32\cmd.exe /c notify %N",
             "nircmd.exe exec hide powershell -Command \"x '%N'\"",
+            "hidden.exe \"cmd /c notify %N\"",
+            "docker exec box /usr/local/bin/bash -c \"notify '%N'\"",
         ] {
             assert!(check_program(everywhere).is_err(), "{everywhere}");
         }
@@ -1033,6 +1047,10 @@ mod tests {
             "docker exec box notify %N",
             "docker exec box sh -c \"notify %H\"",
             r#"C:\Tools\notify.exe --python "%N""#,
+            // A folder or a word of that name is no shell.
+            r#"robocopy "%F" E:\Java"#,
+            "rsync -a %F /mnt/fish",
+            "notify-send \"New python video: %N\"",
             "caffeinate -i /Users/me/done.sh %C",
             "notify-send \"Downloaded\" %N",
             "open -a IINA %F",
