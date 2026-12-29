@@ -90,6 +90,12 @@ pub(in crate::engine) fn is_whole(side: &Path, kept: &KeptEnds) -> bool {
         && std::fs::symlink_metadata(side).is_ok_and(|m| m.is_file() && m.len() >= kept.stored())
 }
 
+/// The files deleted before of which nothing is kept.
+pub(super) fn without_sides(seed: &Seed) -> impl Iterator<Item = usize> + '_ {
+    let is_kept = |index, kept| is_whole(&side_of(&seed.folder, &seed.info_hash, index), kept);
+    seed.deleted_files.iter().filter(move |(index, kept)| !is_kept(**index, kept)).map(|(index, _)| *index)
+}
+
 /// Copies what is kept of `from` into a new small file `side`, on the drive before it takes the
 /// name. One of that name was left by a deletion that was cut off: the list knows of none here. `length` is the file's in the torrent: an unfinished one may be shorter, and what it
 /// does not have was never downloaded.
@@ -197,7 +203,10 @@ impl Record {
             .files
             .iter()
             .filter(|f| f.lost && out.gone.contains_key(&f.index))
-            .flat_map(|f| ends_of(&layout, f.index))
+            .map(|f| f.index)
+            // Those of an earlier deletion, when the session has not looked since.
+            .chain(without_sides(seed))
+            .flat_map(|index| ends_of(&layout, index))
             .collect();
         let mut deleted = seed.deleted_files.clone();
         deleted.extend(&out.gone);

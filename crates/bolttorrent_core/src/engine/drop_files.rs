@@ -272,7 +272,9 @@ impl Plan {
         for folder in folders {
             self.ensure_there(folder)?;
         }
-        for &index in &found.lost {
+        // A file lost in an earlier deletion too: the saved map may still name its pieces.
+        let before = record::without_sides(&self.seed);
+        for index in found.lost.iter().copied().chain(before) {
             for piece in ends_of(&self.layout, index) {
                 clear(&mut found.have, piece);
             }

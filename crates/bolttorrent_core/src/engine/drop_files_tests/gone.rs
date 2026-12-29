@@ -153,3 +153,21 @@ async fn a_power_cut_with_one_that_is_gone() {
         w.close().await;
     }
 }
+
+/// While it is paused its session has not looked at the files yet, and the saved map still names the piece of a lost
+/// one: the next deletion does not take that for damage, and the file that stays is as whole as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_paused_one_can_be_asked_again() {
+    let mut w = World::new(&[("x", 100), ("y", 200), ("z", 50000)]).await;
+    let finished = w.seed().finished_unix;
+    w.engine().set_paused(&w.hash, true).await.unwrap();
+    remove(&w, &["y"]);
+    let ask = async |rel: &str| w.engine().delete_files(&w.hash, vec![w.index(rel)], false).await;
+    assert_eq!(ask("y").await.unwrap().were_gone, 1);
+    assert_eq!(ask("x").await.unwrap().deleted, 1);
+    assert_eq!(tree(&w.home()), ["z"]);
+    assert_eq!(w.seed().finished_unix, finished);
+    w.engine().set_paused(&w.hash, false).await.unwrap();
+    stands(&mut w, &[false, true, true, true], &["z"], finished).await;
+    w.close().await;
+}
