@@ -196,7 +196,7 @@ fn ways(seed: &Seed, old: &Metainfo, new: &Metainfo, qb: &QbNames) -> Vec<Way> {
     let beside = |name: &str| -> Option<PathBuf> {
         let named = seed.folder.file_name()?.to_str()?;
         let (was, now) = (folder_of(&old.name)?, folder_of(name)?);
-        (named == was && now != was && crate::preflight::validate_component(&now).is_ok())
+        (named == was && now != was && !crate::disk::is_ours(&now) && crate::preflight::validate_component(&now).is_ok())
             .then(|| seed.folder.with_file_name(now))
     };
     let now = |folder| Way { folder, rules: crate::store::NAMES_NOW, meta: new.clone() };

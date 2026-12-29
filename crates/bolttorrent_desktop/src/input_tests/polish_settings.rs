@@ -323,21 +323,30 @@ fn a_drive_that_is_away_is_told_beside_its_folder(cx: &mut TestAppContext) {
 /// One that is not there is told once, in a note that stays and asks where it is.
 #[gpui_kit::test]
 fn the_folder_for_parts_is_chosen_and_asked_for_when_it_is_gone(cx: &mut TestAppContext) {
-    use crate::api::{Backend as _, PartsGone, demo::{DemoBackend, DemoOptions}};
+    use crate::api::{Backend as _, PartsGone, PartsIn, demo::{DemoBackend, DemoOptions}};
     for look in [Look::Classic, Look::Tablo] {
         let demo = std::sync::Arc::new(DemoBackend::without_clock(DemoOptions::default()));
         let mut w = super::open_on(cx, look, demo.clone(), Prefs::default(), StartOptions::default());
         let folder = |w: &mut Win| {
             w.cx.run_until_parked();
             let now = futures::executor::block_on(demo.snapshot()).unwrap();
-            now.settings.parts_folder
+            match now.settings.parts_in {
+                Some(PartsIn::Folder(folder)) => Some(folder.display().to_string()),
+                place => {
+                    assert_eq!(place, None, "nobody chose a place");
+                    None
+                }
+            }
         };
         w.section(SettingsSection::Downloads);
-        w.scroll_to("set-parts-folder-pick");
-        w.click_at("set-parts-folder-pick");
+        w.scroll_to("set-parts-place-1");
+        assert!(!w.drawn("set-parts-own-pick") && folder(&mut w).is_none(), "beside each download");
+        w.click_at("set-parts-place-1");
+        assert!(folder(&mut w).is_none(), "nothing changes before there is a folder");
         w.cx.simulate_path_prompt_response(|_| Some(vec!["D:\\Parts".into()]));
         w.frames(3);
         assert_eq!(folder(&mut w).as_deref(), Some("D:\\Parts"), "{look:?}");
+        assert!(w.drawn("set-parts-own-pick"), "the folder has a row of its own");
 
         let gone = PartsGone { folder: "D:\\Parts".into(), torrents: 48, pieces: 210 };
         for _ in 0..2 {
@@ -358,6 +367,15 @@ fn the_folder_for_parts_is_chosen_and_asked_for_when_it_is_gone(cx: &mut TestApp
         w.tick_until("the note goes", |w| {
             w.read(|m| m.toaster.toasts.iter().all(|t| !t.text.contains("D:\\Parts")))
         });
+        for (item, place) in [("set-parts-place-2", PartsIn::Among), ("set-parts-place-0", PartsIn::Beside)] {
+            w.scroll_to(item);
+            w.click_at(item);
+            w.cx.run_until_parked();
+            let now = futures::executor::block_on(demo.snapshot()).unwrap();
+            assert_eq!(now.settings.parts_in, Some(place), "{look:?}");
+            w.frames(2);
+            assert!(!w.drawn("set-parts-own-pick"));
+        }
     }
 }
 

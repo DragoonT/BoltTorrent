@@ -119,7 +119,7 @@ async fn chosen_and_started(parts: bool) {
     let cfg = test_config(tmp.path());
     let engine = started(&cfg).await;
     if parts {
-        engine.set_parts_folder(Some(tmp.path().join("Parts"))).await.unwrap();
+        engine.set_parts_in(bolttorrent_core::PartsIn::Folder(tmp.path().join("Parts"))).await.unwrap();
     }
     let hash = engine.add_request(with_none(&t, tmp.path())).await.unwrap();
     engine.shutdown().await;

@@ -4,9 +4,13 @@
 use std::fs;
 
 use super::{
+    leaving::sweep_leaving,
     super::drop_files::tests::{PACK, World, tree},
     *,
 };
+
+#[path = "parts_tests/beside.rs"]
+mod beside;
 
 /// Where a test looks in on a change of place, or cuts it off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,12 +83,15 @@ impl Case {
 
     /// The option is turned on (or another folder named), and what follows is done.
     async fn turn_on(&self, folder: &Path) {
-        self.w.engine().set_parts_folder(Some(folder.to_owned())).await.unwrap();
+        self.w.engine().set_parts_in(PartsIn::Folder(folder.to_owned())).await.unwrap();
         self.round().await;
     }
 
+    /// The next round, after whatever time was to be waited.
     async fn round(&self) {
         self.w.settle().await;
+        self.sh().parts.due.lock().values_mut().for_each(|from| *from = None);
+        self.sh().parts.stuck.lock().clear();
         self.sh().parts_round().await;
         self.w.settle().await;
     }
@@ -122,7 +129,7 @@ async fn what_is_left_of_files_moves_into_the_folder() {
         assert!(case.w.seed().renames.is_empty());
         case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
         assert!(case.w.settle().await.stats().finished);
-        case.w.engine().set_parts_folder(None).await.unwrap();
+        case.w.engine().set_parts_in(PartsIn::Among).await.unwrap();
         case.w.reopen().await;
         case.round().await;
         case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
@@ -452,8 +459,9 @@ async fn the_same_folder_by_another_name_keeps_its_parts() {
         let mut other = case.w.seed();
         other.parts.as_mut().unwrap().folder = case.folder.clone();
         let (_, meta) = read_seed_metainfo(&other).unwrap();
+        let aim = Aim { folder: name.clone(), follow_only: false, leave_aside: false };
         let layout = TorrentLayout::of(fs::read(&other.torrent_file).unwrap().into(), other.name_rules());
-        assert!(plan(&other, &meta, &layout.unwrap(), &[0xff], &name, &|| false).is_err());
+        assert!(plan(&other, &meta, &layout.unwrap(), &[0xff], &aim, &|| false).is_err());
     }
     case.w.close().await;
 }
@@ -546,7 +554,7 @@ async fn a_failure_is_tried_again_after_the_next_start() {
     let in_the_way = case.folder.join(&case.w.hash);
     fs::write(&in_the_way, b"").unwrap();
     case.turn_on(&case.folder).await;
-    assert_eq!((case.w.seed().parts, case.w.have().await.as_slice()), (None, &HAVE[..]));
+    assert!(case.w.seed().part_of(1).is_none() && case.w.have().await == HAVE);
     assert_eq!(tree(&case.w.home()), ["a.bin", LEFT, "c.bin"]);
     fs::remove_file(&in_the_way).unwrap();
     case.w.reopen().await;
@@ -593,7 +601,7 @@ async fn a_torrent_that_is_back_at_once_keeps_its_parts() {
     let mut case = Case::new(|w| leftover(w, LEFT)).await;
     case.turn_on(&case.folder).await;
     let (sh, hash) = (case.sh().clone(), case.w.hash.clone());
-    let leaves = || drop(sh.parts.leaving.lock().insert(hash.clone(), case.folder.clone()));
+    let leaves = || drop(sh.parts.leaving.lock().insert(hash.clone(), (case.folder.clone(), Arc::default())));
     leaves();
     sh.parts_come(&hash, &case.folder.join("..").join("Parts"));
     sweep_leaving(&sh.parts.leaving, &hash);
@@ -604,6 +612,25 @@ async fn a_torrent_that_is_back_at_once_keeps_its_parts() {
     sweep_leaving(&sh.parts.leaving, &hash);
     assert!(!case.folder.join(&hash).exists() && sh.parts.leaving.lock().is_empty());
     drop(sh);
+    case.w.close().await;
+}
+
+/// The small files of one torrent go from a drive that takes its time: another one that comes does not wait for it.
+#[allow(clippy::await_holding_lock)] // That it is held is what the other one must not mind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_that_leaves_holds_up_no_other() {
+    let mut case = Case::new(|w| leftover(w, LEFT)).await;
+    let (slow, hash) = (Arc::new(Mutex::new(())), case.w.hash.clone());
+    case.sh().parts.leaving.lock().insert("f".repeat(40), (case.folder.clone(), slow.clone()));
+    let is_going = slow.lock();
+    let (sh, folder) = (case.sh().clone(), case.folder.clone());
+    let came = tokio::task::spawn_blocking(move || {
+        sh.parts_come(&hash, &folder);
+        sh.parts.leaving.lock().insert(hash.clone(), (folder, Arc::default()));
+        sweep_leaving(&sh.parts.leaving, &hash);
+    });
+    tokio::time::timeout(Duration::from_secs(20), came).await.expect("it waited").unwrap();
+    drop(is_going);
     case.w.close().await;
 }
 

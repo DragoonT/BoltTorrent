@@ -394,6 +394,7 @@ pub(crate) fn clean_name(name: &str) -> String {
         out = short + &ending;
     }
     match crate::adding::folder_name_problem(&out) {
+        None if crate::disk::is_ours(&out) => format!("_{out}"),
         None => out,
         // A device's name (CON, NUL.txt) or the ending of unfinished files.
         Some(crate::adding::FolderNameProblem::Device) => format!("_{out}"),
@@ -496,6 +497,7 @@ mod tests {
         assert_eq!(clean_name("a:b*c?.txt"), "a_b_c_.txt");
         assert_eq!(clean_name("name. . "), "name");
         assert_eq!(clean_name("NUL.txt"), "_NUL.txt");
+        assert_eq!(clean_name(".BoltTorrent-parts. "), "_.BoltTorrent-parts");
         assert_eq!(clean_name("a.!qB"), "a.!qB_");
         assert_eq!(clean_name(".."), "");
         let long = clean_name(&format!("{}.mkv", "ж".repeat(400)));

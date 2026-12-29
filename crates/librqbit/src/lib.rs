@@ -125,7 +125,7 @@ pub use listen::{ListenerMode, ListenerOptions};
 pub use mse::EncryptionMode;
 pub use read_cache::{ReadCache, ReadCacheConfig, ReadCacheStats, ReadMode};
 pub use read_only_check::{CheckedPieces, PieceRead, ReadOnlyCheck, TorrentLayout};
-pub use storage::kept::{KEPT_FOLDER, KeptEnds};
+pub use storage::kept::{KEPT_FOLDER, KeptEnds, PARTS_FOLDER};
 pub use peer_connection::PeerConnectionOptions;
 pub use peer_book::{MAX_REMEMBERED_PEERS, PeerBook, REMEMBERED_PEERS, SameWay, UsefulPeer};
 pub use peer_rules::PeerRulesConfig;

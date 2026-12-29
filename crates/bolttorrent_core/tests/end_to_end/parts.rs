@@ -3,7 +3,7 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use bolttorrent_core::{AddRequest, Engine, Source};
+use bolttorrent_core::{AddRequest, Engine, PartsIn, Source};
 use crate::common::{
     pack::{PIECE, Pack, Peer, seeding, started},
     *,
@@ -43,7 +43,7 @@ async fn only_the_chosen_files_are_in_the_folder() {
     let cfg = test_config(tmp.path());
     let mut engine = started(&cfg).await;
     let parts = tmp.path().join("Parts");
-    engine.set_parts_folder(Some(parts.clone())).await.unwrap();
+    engine.set_parts_in(PartsIn::Folder(parts.clone())).await.unwrap();
     assert!(parts.is_dir(), "it is made at once");
     let request = || AddRequest {
         only_files: Some(vec![0, 2]),
@@ -78,6 +78,8 @@ async fn only_the_chosen_files_are_in_the_folder() {
     engine.set_only_files(&hash, vec![0, 1, 2]).await.unwrap();
     wait_until("all of b", 60, || engine.files(&hash).unwrap()[1].have_bytes == 50_000).await;
     seeding(&engine, &hash).await;
+    // The list counts once a second, on a busy computer later. No more than that comes.
+    wait_until("they are counted", 20, || row(&engine, &hash).downloaded_bytes > before).await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(row(&engine, &hash).downloaded_bytes - before, 2 * PIECE as u64);
     assert_eq!(std::fs::read(home.join("b.bin")).unwrap(), pack.original("b.bin"));
@@ -105,7 +107,7 @@ async fn without_the_folder_nothing_is_downloaded_until_one_is_named() {
     let cfg = test_config(tmp.path());
     let engine = started(&cfg).await;
     let parts = tmp.path().join("Parts");
-    engine.set_parts_folder(Some(parts.clone())).await.unwrap();
+    engine.set_parts_in(PartsIn::Folder(parts.clone())).await.unwrap();
     let hash = engine
         .add_request(AddRequest {
             only_files: Some(vec![0, 2]),
@@ -128,7 +130,7 @@ async fn without_the_folder_nothing_is_downloaded_until_one_is_named() {
     assert!(!parts.exists() && names(&tmp.path().join("dl/Pack")) == ["a.bin", "c.bin"]);
 
     let empty = tmp.path().join("New parts");
-    engine.set_parts_folder(Some(empty.clone())).await.unwrap();
+    engine.set_parts_in(PartsIn::Folder(empty.clone())).await.unwrap();
     wait_until("they are in the new folder", 60, || {
         std::fs::metadata(empty.join(&hash).join("1.part"))
             .is_ok_and(|m| m.len() == (HEAD + TAIL) as u64)

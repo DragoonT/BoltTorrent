@@ -288,7 +288,9 @@ async fn files_chosen_later_download_apart_and_come_home() {
     assert_eq!(std::fs::read(home.join("b.bin")).unwrap(), data(&release, "b.bin"));
     assert_eq!(std::fs::read(home.join("a.bin")).unwrap(), data(&release, "a.bin"));
     assert!(incomplete.exists());
-    assert!(!absent(&home, "c.bin"), "the file nobody chose got the shared piece at home");
+    assert!(absent(&home, "c.bin"), "nobody chose it");
+    let parts = tmp.path().join("dl").join(".bolttorrent-parts").join(&hash);
+    assert_eq!(std::fs::read_dir(parts).unwrap().count(), 1, "its part of the shared piece is beside the download");
 
     engine.shutdown().await;
     let engine = start(&cfg).await;

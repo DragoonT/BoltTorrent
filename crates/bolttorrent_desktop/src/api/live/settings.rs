@@ -71,8 +71,8 @@ impl SettingsApi for LiveCalls {
         self.call(async move |s| s.set_incomplete_suffix(suffix).await)
     }
 
-    fn set_parts_folder(&self, folder: Option<String>) -> Call<()> {
-        self.call(async move |s| s.set_parts_folder(folder).await)
+    fn set_parts_in(&self, place: Option<PartsIn>) -> Call<()> {
+        self.call(async move |s| s.set_parts_in(place).await)
     }
 
     fn set_max_active(&self, n: u32) -> Call<()> {

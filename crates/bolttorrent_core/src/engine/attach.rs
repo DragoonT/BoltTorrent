@@ -506,6 +506,14 @@ impl Shared {
             listed.drive.clone_from(&noted.drive);
         }
         let seed = noted.as_ref().unwrap_or(seed);
+        let on = intake.then(|| off_workers(|| parts::drive_now(seed))).flatten();
+        let noted = on.and_then(|drive| Some(Seed { parts: Some(crate::store::Parts { drive, ..seed.parts.clone()? }), ..seed.clone() }));
+        if let Some(noted) = &noted
+            && let Some(listed) = self.store.lock().find_mut(&seed.info_hash)
+        {
+            listed.parts.clone_from(&noted.parts);
+        }
+        let seed = noted.as_ref().unwrap_or(seed);
         let layout = intake.then(|| self.disk_layout(seed, &meta));
         if let Some(layout) = &layout
             && !found.is_empty()
@@ -575,7 +583,8 @@ impl Shared {
                     .get(&seed.info_hash)
                     .is_some_and(|folder| *folder == seed.folder),
             absent_files: absent.as_ref().map(|a| a.files.clone()),
-            no_place_for: self.no_place_for(seed),
+            // It asks the drive, and may make a folder on it.
+            no_place_for: off_workers(|| self.no_place_for(seed)),
             verify_on_upload,
             saved_bitfield_unchecked: hand_made,
             // One that has to be read whole after all goes back into the line of checks (issue #62).
@@ -645,7 +654,7 @@ impl Shared {
 
 /// Issue #116: the drive its folder is on, when the record does not say so yet. One that is away stays noted,
 /// whatever its folder is on meanwhile.
-fn drive_now(seed: &Seed) -> Option<Box<Path>> {
+pub(super) fn drive_now(seed: &Seed) -> Option<Box<Path>> {
     let noted = seed.drive.as_deref().filter(|d| seed.folder.starts_with(d));
     if noted.is_some_and(|d| !crate::disk::is_mounted(d)) {
         return None;

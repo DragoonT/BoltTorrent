@@ -64,6 +64,7 @@ mod remote;
 /// Issue #170: the files of a season renamed at once.
 mod rename_files;
 /// The same over the real engine and real files.
+mod parts_real;
 mod rename_real;
 /// And over an open session that seeds and downloads meanwhile.
 mod rename_open;

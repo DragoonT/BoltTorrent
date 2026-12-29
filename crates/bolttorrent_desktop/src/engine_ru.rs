@@ -92,6 +92,10 @@ const SAYS: &[(&str, &str)] = &[
     ("Could not give the file its name in {}", "Не удалось дать файлу его имя в папке {}"),
     ("This download is already in the list", "Эта загрузка уже есть в списке"),
     ("Choose a folder for the download", "Выберите папку для загрузки"),
+    (
+        "BoltTorrent gives this name to its own hidden folders beside downloads. Choose a folder with another name",
+        "Так BoltTorrent называет свои скрытые папки рядом с\u{a0}загрузками. Выберите папку с\u{a0}другим именем",
+    ),
     ("\"{}\" cannot be a file's name", "Файл нельзя назвать «{}»"),
     ("The file is there already", "Файл уже на месте"),
     ("Removed from the list, but {} stays", "Убрано из списка, но {} остался"),
@@ -398,6 +402,18 @@ const SAYS: &[(&str, &str)] = &[
     (
         "Could not clear the saved piece data of its folder",
         "Не удалось сбросить сохранённые данные о кусках её прежней папки",
+    ),
+    (
+        "BoltTorrent keeps files of its own in {}. Choose another folder",
+        "В {} BoltTorrent хранит свои файлы. Выберите другую папку",
+    ),
+    (
+        "BoltTorrent keeps files of its own under a name its files have in {}",
+        "Имя одного из её файлов в {} BoltTorrent держит для своих файлов",
+    ),
+    (
+        "BoltTorrent keeps files of its own under a name this torrent has. Add it by hand to download it",
+        "В этой раздаче есть имя, под которым BoltTorrent хранит свои файлы. Чтобы скачать её, добавьте её вручную",
     ),
     (
         "{} is not a valid folder path",

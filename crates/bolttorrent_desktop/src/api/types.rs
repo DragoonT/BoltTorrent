@@ -541,9 +541,8 @@ pub struct EngineSettings {
     pub incomplete_suffix: String,
     /// Each finished file leaves the folder for incomplete downloads at once.
     pub move_completed_files: bool,
-    /// Where parts of files that are not chosen are kept (issue #55). None = among the torrent's
-    /// files.
-    pub parts_folder: Option<String>,
+    /// Where parts of files that are not chosen are kept (issues #55, #180).
+    pub parts_in: Option<PartsIn>,
     /// Share limit action, inactive seeding time, match all, overall queue cap, slow torrents.
     pub share: ShareSettings,
     /// Rate-limit rules, upload slots, outgoing connections of seeds, requests per peer.
@@ -558,7 +557,7 @@ pub struct EngineSettings {
 }
 
 pub use bolttorrent_core::{
-    AddOptions, AddingSettings, ContentLayout, RemoveMode, StopCondition, TmmChange,
+    AddOptions, AddingSettings, ContentLayout, PartsIn, RemoveMode, StopCondition, TmmChange,
     TorrentFileAfter, WatchFolder,
 };
 
@@ -646,7 +645,7 @@ pub struct Snapshot {
     pub startup: Option<Startup>,
     /// Another VPN has the name of Air's adapter: Air waits for the answer (`allow_air_vpn`).
     pub air_question: Option<VpnQuestion>,
-    /// The folder of `EngineSettings::parts_folder` is not there, and downloads have parts in it.
+    /// The folder of `PartsIn::Folder` is not there, and downloads have parts in it.
     pub parts_gone: Option<PartsGone>,
 }
 

@@ -222,6 +222,10 @@ pub fn validate_file_name_with(name: &str, suffix: &str) -> anyhow::Result<()> {
         !name.ends_with(['.', ' ']),
         "A name cannot end with a dot or a space"
     );
+    ensure!(
+        !is_ours(name),
+        "BoltTorrent keeps files of its own under this name. Choose another one"
+    );
     for ending in [INCOMPLETE_EXT, suffix] {
         ensure!(
             !ends_in(name, ending),
@@ -310,24 +314,27 @@ pub(crate) fn apply_deleted(meta: &mut Metainfo, deleted: &BTreeMap<usize, KeptE
 
 /// Hides the folder with what is kept of deleted files, as the dot in its name does on a Mac.
 pub(crate) fn hide_kept_folder(folder: &Path) {
+    hide(&folder.join(KEPT_FOLDER));
+}
+
+pub(super) fn hide(dir: &Path) {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt as _;
         use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW};
-        let dir = folder.join(KEPT_FOLDER);
-        if let Ok(meta) = std::fs::symlink_metadata(&dir)
+        if let Ok(meta) = std::fs::symlink_metadata(dir)
             && meta.is_dir()
             && meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN == 0
         {
             // SAFETY: the path ends with a 0. A folder that stays visible does no harm.
             unsafe {
                 SetFileAttributesW(
-                    wide(&dir).as_ptr(),
+                    wide(dir).as_ptr(),
                     meta.file_attributes() | FILE_ATTRIBUTE_HIDDEN,
                 )
             };
         }
     }
     #[cfg(not(windows))]
-    let _ = folder;
+    let _ = dir;
 }

@@ -56,7 +56,7 @@ pub(super) fn copy(from: &Path, to: &Path) -> anyhow::Result<()> {
     name.push(UNFINISHED);
     let unfinished = PathBuf::from(name);
     let copied = (|| {
-        std::fs::create_dir_all(to.parent().context("bug: no parent")?)?;
+        disk::make_parts_dir(to.parent().context("bug: no parent")?)?;
         match std::fs::remove_file(&unfinished) {
             Err(e) if !paths::is_absent(&e) => return Err(e.into()),
             _ => {}

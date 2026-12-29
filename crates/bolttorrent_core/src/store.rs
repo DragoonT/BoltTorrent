@@ -166,10 +166,15 @@ pub struct EngineSettings {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub move_completed_files: bool,
     /// Intake (issue #55): the parts of files left out that chosen ones share pieces with are kept
-    /// in this folder, one for all downloads, and not among the torrent's files. None: those files
-    /// are made in the torrent's folder (`engine/parts.rs`).
+    /// in this folder, one for all downloads, and not among the torrent's files. None: `parts_place`
+    /// says where they are; to an older version it means among the files.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parts_folder: Option<PathBuf>,
+    /// Without `parts_folder` (issue #180), what the person chose. None: nothing was ever said. New downloads
+    /// have their parts beside them then, and the ones that were in the list before this could be chosen stay as
+    /// they are. Read through `parts_in`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts_place: Option<PartsPlace>,
     /// Share limit action, inactive seeding time, "match all", the overall queue cap and the
     /// slow-torrent exemption (`share`).
     pub share: crate::share::ShareSettings,
@@ -226,6 +231,7 @@ impl Default for EngineSettings {
             incomplete_suffix: qb_suffix(),
             move_completed_files: false,
             parts_folder: None,
+            parts_place: None,
             share: Default::default(),
             rules: Default::default(),
             alt: Default::default(),
@@ -241,6 +247,49 @@ impl EngineSettings {
     pub fn pex(&self) -> bool {
         self.intake_pex.unwrap_or(self.intake_dht)
     }
+
+    /// Where the parts of files left out are kept.
+    pub fn parts_in(&self) -> PartsIn {
+        match (&self.parts_folder, self.parts_place) {
+            (Some(folder), _) => PartsIn::Folder(folder.clone()),
+            (None, Some(PartsPlace::Among)) => PartsIn::Among,
+            (None, Some(PartsPlace::Beside) | None) => PartsIn::Beside,
+        }
+    }
+
+    /// The same as the person said it. None: they never did, and what was in the list before stays as it is.
+    pub fn parts_chosen(&self) -> Option<PartsIn> {
+        (self.parts_folder.is_some() || self.parts_place.is_some()).then(|| self.parts_in())
+    }
+
+    pub(crate) fn set_parts_in(&mut self, place: Option<PartsIn>) {
+        (self.parts_folder, self.parts_place) = match place {
+            Some(PartsIn::Folder(folder)) => (Some(folder), None),
+            Some(PartsIn::Beside) => (None, Some(PartsPlace::Beside)),
+            Some(PartsIn::Among) => (None, Some(PartsPlace::Among)),
+            None => (None, None),
+        };
+    }
+}
+
+/// `EngineSettings::parts_place`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartsPlace {
+    Beside,
+    Among,
+}
+
+/// Where the parts of files left out go that chosen files share pieces with (issues #55, #180).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub enum PartsIn {
+    /// Into a hidden folder beside each download, on its own drive.
+    #[default]
+    Beside,
+    /// Into one folder for all downloads.
+    Folder(PathBuf),
+    /// Nowhere else: those files are made in the torrent's folder.
+    Among,
 }
 
 fn qb_suffix() -> String {
@@ -803,14 +852,21 @@ pub struct Seed {
     pub follow_due: bool,
 }
 
-/// Where parts of files left out are kept (`EngineSettings::parts_folder` as it was when they were
-/// put there).
+/// Where parts of files left out are kept: the folder `EngineSettings::parts_in` meant when they were
+/// put there, by its whole path. With no `files` it only says that the download was looked at.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Parts {
     pub folder: PathBuf,
     /// By torrent file index: which bytes of the file its small file has.
     #[serde(default)]
     pub files: BTreeMap<usize, KeptEnds>,
+    /// The drive the folder is on when it is one that can go, not always a part of its path (`disk::drive_behind`):
+    /// while it is away its mount point may be there, empty, and says nothing of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<PathBuf>,
+    /// The person's own folder, although it has the name of the hidden ones (`disk::note_own_folder`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 /// Files of a download kept apart from its folder: the new files of a finished download in the
@@ -902,6 +958,14 @@ impl Seed {
     pub fn done_folder<'a>(&'a self, global: Option<&'a PathBuf>) -> Option<&'a PathBuf> {
         let global = global.filter(|_| !self.folder_by_hand);
         global.or(self.final_folder.as_ref())
+    }
+
+    /// The folder for parts of its files left out beside it (issue #180), in the folder it is saved in. A drive is
+    /// not left for it: what is itself the folder of a drive has it inside.
+    pub(crate) fn parts_beside(&self, multi_file: bool) -> PathBuf {
+        let is_drive = self.drive.as_deref() == Some(self.folder.as_path());
+        let base = self.folder.parent().filter(|_| !is_drive && self.root(multi_file) != crate::adding::Root::None);
+        crate::disk::parts_beside(base.unwrap_or(&self.folder))
     }
 
     /// Its folder was made for it (`Root::Own`): it goes with its files once empty. A folder
@@ -1110,6 +1174,7 @@ impl Store {
         };
         store.path = path;
         store.follow_the_folder();
+        store.know_own_folders();
         for seed in &mut store.seeds {
             let reason = match seed.pause_reason {
                 // Saved for older builds as a manual pause with the session's mark.
@@ -1124,6 +1189,16 @@ impl Store {
         // It was read into a list that doubles when it is full, and a record is some hundred bytes.
         store.seeds.shrink_to_fit();
         Ok(store)
+    }
+
+    /// A version before the hidden folders took any name for the one folder of all downloads, theirs too.
+    fn know_own_folders(&mut self) {
+        let named = self.settings.parts_folder.as_deref().filter(|f| crate::disk::is_beside(f));
+        for parts in self.seeds.iter_mut().filter_map(|s| s.parts.as_mut()) {
+            parts.own |= named == Some(&*parts.folder);
+        }
+        let of_seeds = self.seeds.iter().filter_map(|s| s.parts.as_ref()).filter(|p| p.own).map(|p| &*p.folder);
+        of_seeds.chain(named).for_each(crate::disk::note_own_folder);
     }
 
     /// The records name our copies of the .torrent files by their whole path.

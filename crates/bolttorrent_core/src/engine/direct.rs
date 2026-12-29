@@ -355,6 +355,7 @@ impl Shared {
     async fn add_direct(self: &Arc<Self>, req: AddRequest, looked: Looked) -> anyhow::Result<String> {
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         ensure!(!req.folder.as_os_str().is_empty(), "Choose a folder for the download");
+        off_workers(|| paths::ensure_not_parts(&req.folder))?;
         let given = req.opts.renames.get(&0).and_then(|path| path.last());
         let name = match given {
             Some(name) => {

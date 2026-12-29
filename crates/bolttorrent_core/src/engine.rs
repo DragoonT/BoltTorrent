@@ -674,7 +674,7 @@ impl Engine {
             directs,
             parts: Default::default(),
         });
-        undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok());
+        undo::sweep(&shared.data_dir, |hash| shared.seed(hash).is_ok(), |parts| shared.parts_folder_over(parts));
         // Nothing else runs yet: this thread waits for the disk itself.
         shared.recover_renames();
         futures::executor::block_on(tokio::task::unconstrained(shared.recover_drops()));

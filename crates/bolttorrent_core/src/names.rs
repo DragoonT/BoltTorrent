@@ -12,7 +12,7 @@ use std::{
 use anyhow::{Context, bail, ensure};
 
 use crate::{
-    disk::{Endings, checked_suffix, names_of, validate_file_name_with},
+    disk::{Endings, checked_suffix, is_ours, names_of, validate_file_name_with},
     preflight::Metainfo,
 };
 
@@ -131,6 +131,25 @@ pub fn meetings<K: AsRef<str>>(paths: &[K]) -> Vec<Meeting> {
     met
 }
 
+/// The paths of the files of `meta` that go through a name BoltTorrent keeps for itself (`disk::is_ours`), as they are on
+/// the disk instead: with a `_` before that name, as before the name of a device. A torrent gets them when it is added; one
+/// that was in the list before keeps its files where they are.
+pub(crate) fn off_ours(meta: &Metainfo) -> BTreeMap<usize, Vec<String>> {
+    let parts = || meta.files.iter().flat_map(|f| &f.path);
+    let ours: HashSet<&String> = parts().filter(|name| is_ours(name)).collect();
+    if ours.is_empty() {
+        return BTreeMap::new();
+    }
+    let taken: HashSet<String> = parts().map(|name| name.to_lowercase()).collect();
+    let mut before = "_".to_owned();
+    while ours.iter().any(|name| taken.contains(&format!("{before}{name}").to_lowercase())) {
+        before.push('_');
+    }
+    let named = |name: &String| if is_ours(name) { format!("{before}{name}") } else { name.clone() };
+    let files = meta.files.iter().filter(|f| f.path.iter().any(|name| is_ours(name)));
+    files.map(|f| (f.index, f.path.iter().map(named).collect())).collect()
+}
+
 /// `plan` for many files at once: `asked` has the new path of each by its index, and names may change
 /// places. `own`: the torrent's names, taken again even where nobody could choose them. Those that
 /// have their new name already are left out.
@@ -152,7 +171,7 @@ pub(crate) fn plan_all(
         let first = own.and_then(of);
         for (depth, name) in path.iter().enumerate() {
             let is = |path: &Vec<String>| path.len() == now.len() && path.get(depth) == Some(name);
-            if !is(&now) && !first.as_ref().is_some_and(is) {
+            if !is(&now) && (is_ours(name) || !first.as_ref().is_some_and(is)) {
                 validate_file_name_with(name, &meta.endings.now)
                     .with_context(|| format!("\"{}\" cannot be renamed", now.join("\\")))?;
             }

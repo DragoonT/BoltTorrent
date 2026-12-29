@@ -237,6 +237,9 @@ fn restarts_intake(before: &EngineSettings, after: &EngineSettings) -> bool {
             incomplete_suffix: none.incomplete_suffix,
             move_completed_files: none.move_completed_files,
             move_completed_to: none.move_completed_to,
+            // Taken by the next look at the parts (`PartsState::look_again`).
+            parts_folder: none.parts_folder,
+            parts_place: none.parts_place,
             // Taken by a session when it starts next, as after a change in the settings.
             behaviour: none.behaviour,
             // `net_extras_changed` says it of these.
@@ -316,11 +319,12 @@ impl Returning {
         });
         let known: BTreeSet<usize> = meta.files.iter().map(|f| f.index).collect();
         seed.high_files.retain(|i| known.contains(i));
-        seed.parts = seed.parts.take().filter(|p| p.folder.is_absolute());
+        seed.parts = seed.parts.take().filter(|p| p.folder.is_absolute() || crate::disk::is_beside(&p.folder) && !p.own);
         let rules = seed.name_rules();
         if let Some(parts) = &mut seed.parts {
             // The bytes it says a small file has are those of this torrent, or it says nothing.
             let layout = TorrentLayout::of(torrent.clone().into(), rules)?;
+            parts.drive = None;
             parts.files.retain(|i, ends| known.contains(i) && *ends == layout.kept_ends(*i));
         }
         for (index, path) in &seed.renames {
@@ -534,6 +538,8 @@ impl Engine {
     pub fn replace_settings(&self, next: EngineSettings) -> Answer<()> {
         self.run(|sh| async move {
             let next = checked(next)?;
+            // Of an older version, perhaps.
+            next.parts_folder.iter().for_each(|folder| crate::disk::note_own_folder(folder));
             let before = sh
                 .update_settings(|s| {
                     let mut next = keep_own(next, s);
@@ -569,6 +575,9 @@ impl Shared {
         let after = self.store.lock().settings.clone();
         for layout in self.layouts.lock().values() {
             layout.set_incomplete_ext(after.incomplete_ext);
+        }
+        if before.parts_chosen() != after.parts_chosen() {
+            self.parts.look_again();
         }
         if before.banned != after.banned {
             self.apply_filters_to_sessions();
@@ -773,8 +782,29 @@ impl Shared {
         keys: &mut FolderKeys,
     ) -> anyhow::Result<Seed> {
         one.settle_deleted()?;
+        // The folder beside it is beside it here too, wherever that is.
+        let beside = one.seed.parts_beside(one.meta.multi_file);
+        if let Some(parts) = one.seed.parts.as_mut().filter(|p| !p.own && crate::disk::is_beside(&p.folder)) {
+            parts.folder.clone_from(&beside);
+        }
+        if let Some(parts) = one.seed.parts.as_ref().filter(|p| p.own) {
+            crate::disk::note_own_folder(&parts.folder);
+        }
         let hash = &one.seed.info_hash;
         self.ensure_not_deleting(&one.seed.folder, &one.meta)?;
+        if one.seed.kind == Kind::Intake {
+            // The folder of its own may have such a name from before that was looked at (`relocate.rs`).
+            let base = beside.parent().unwrap_or(&one.seed.folder);
+            self.ensure_off_parts(base, &one.seed.folder, &one.meta)?;
+            // Other names of ours in it stay: it may be in the list from before they were looked at.
+            let of = |f: &PreviewFile| one.seed.folder.join(f.path.iter().collect::<PathBuf>());
+            if let Some(path) = one.meta.files.iter().map(of).find(|path| crate::disk::is_among_parts(path)) {
+                bail!("BoltTorrent keeps files of its own in {}. Choose another folder", path.display());
+            }
+            if let Some(target) = &one.seed.final_folder {
+                self.ensure_off_parts(target, target, &one.meta)?;
+            }
+        }
         taken.take(&one.seed, one.names(keys))?;
         self.let_go_for(&one.seed);
         // Of a torrent removed here before, perhaps: nothing of it says what is on the disk now.

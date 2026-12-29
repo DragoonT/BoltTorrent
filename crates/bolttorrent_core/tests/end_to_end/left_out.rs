@@ -7,7 +7,7 @@ use std::{
 };
 
 use bolttorrent_core::{
-    AddRequest, Engine, EventKind, Source,
+    AddRequest, Engine, EventKind, PartsIn, Source,
     qb_import,
 };
 use crate::common::{
@@ -311,6 +311,8 @@ async fn a_download_brought_over_before_finds_what_is_kept_apart() {
     let qb = Qb::new(tmp.path(), &tracker).await;
     let cfg = test_config(tmp.path());
     let engine = started(&cfg).await;
+    // As in a list from before the parts had a folder beside the download (issue #180).
+    engine.set_parts_in(PartsIn::Among).await.unwrap();
     let hash = engine
         .add_request(AddRequest {
             only_files: Some(vec![0, 2]),
@@ -334,6 +336,36 @@ async fn a_download_brought_over_before_finds_what_is_kept_apart() {
         assert_eq!(std::fs::read(&apart).unwrap(), qb.ends_of_b());
         engine.shutdown().await;
     }
+}
+
+/// Added by hand where qBittorrent has it, not brought over: what lies in `.unwanted` is used there, and the folder
+/// beside the download (issue #180) takes nothing out of it, for nobody asked for that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn added_by_hand_it_leaves_what_qbittorrent_keeps_apart() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let qb = Qb::new(tmp.path(), &tracker).await;
+    let apart = qb.keep_apart("b.bin.!qB", &qb.ends_of_b());
+    let cfg = test_config(tmp.path());
+    let engine = started(&cfg).await;
+    let saved_in = qb.folder.parent().unwrap();
+    let hash = engine
+        .add_request(AddRequest {
+            only_files: Some(vec![0, 2]),
+            ..intake(Source::File(qb.pack.torrent.clone()), saved_in.into())
+        })
+        .await
+        .unwrap();
+    seeding(&engine, &hash).await;
+    // Longer than from one look at the parts to the next.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert_eq!(row(&engine, &hash).downloaded_bytes, 0);
+    assert_eq!(map(&engine, &hash).await, [0, 1, 2, 5, 6, 7, 8, 9]);
+    assert_eq!(std::fs::read(&apart).unwrap(), qb.ends_of_b());
+    assert_eq!(qb.files(), ["a.bin", "c.bin"]);
+    assert!(!saved_in.join(".bolttorrent-parts").exists());
+    engine.shutdown().await;
 }
 
 /// Issue #62: the first start of 2.8 with a list of 2.7. A download whole in its chosen file, and of

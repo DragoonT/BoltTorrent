@@ -774,6 +774,57 @@ fn split_names<'a>(
         .map(|p| normalize_path_case(p.as_os_str()))
 }
 
+/// No download is saved in a folder with parts of others (issue #180), however it is written.
+pub(super) fn ensure_not_parts(base: &Path) -> anyhow::Result<()> {
+    let is_parts = |path: &Path| {
+        // `.bolttorrent` may be a folder of the person's own on the way. A short name is asked of the drive.
+        path.components().any(|part| part.as_os_str().to_str().is_some_and(crate::disk::is_parts_name))
+    };
+    ensure!(
+        !is_parts(&std::path::absolute(base)?) && !is_parts(&path_key(base)?),
+        "BoltTorrent keeps files of its own in {}. Choose another folder",
+        base.display()
+    );
+    Ok(())
+}
+
+impl Shared {
+    /// The files of `meta` in `folder`, for a download saved in `base`, are not where the parts of others are: neither
+    /// beside a download, nor in a folder the person chose for them. For a place that is new; what a download in the
+    /// list has already is not judged.
+    pub(super) fn ensure_off_parts(&self, base: &Path, folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
+        let chosen: HashSet<PathBuf> = {
+            let store = self.store.lock();
+            let of_seeds = store.seeds.iter().filter_map(|s| s.parts.as_ref()).map(|p| &p.folder);
+            let all = of_seeds.chain(&store.settings.parts_folder);
+            all.filter(|f| !crate::disk::is_beside(f)).cloned().collect()
+        };
+        off_workers(|| {
+            ensure_not_parts(base)?;
+            if chosen.is_empty() {
+                return Ok(());
+            }
+            let root = path_key(folder)?;
+            let names: Vec<PathBuf> = download_names(&root, meta).collect();
+            for parts in chosen {
+                // A drive that is away has nothing of it.
+                let Ok(key) = path_key(&parts) else { continue };
+                let is_in = |name: &PathBuf| {
+                    let of = name.strip_prefix(&key).ok().and_then(|rest| rest.components().next());
+                    of.and_then(|c| c.as_os_str().to_str())
+                        .is_some_and(|c| c.len() == 40 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+                };
+                ensure!(
+                    !names.iter().any(is_in),
+                    "BoltTorrent keeps files of its own in {}. Choose another folder",
+                    parts.display()
+                );
+            }
+            Ok(())
+        })
+    }
+}
+
 pub(super) fn check_output_paths(folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
     fn check(path: &Path, directory: bool) -> anyhow::Result<bool> {
         let metadata = match std::fs::symlink_metadata(path) {

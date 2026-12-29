@@ -65,6 +65,8 @@ struct Read<'a> {
     infos: &'a [librqbit::file_info::FileInfo],
     /// The names its files have there where they are not the torrent's own (`Seed::renames`).
     renames: &'a BTreeMap<usize, Vec<String>>,
+    /// The folder with the parts of its files left out came along with them (issue #180).
+    parts: Option<&'a Path>,
 }
 
 /// The torrent as its files are looked for in a folder pointed at by hand.
@@ -96,7 +98,9 @@ fn candidate(seed: &Seed) -> anyhow::Result<Candidate> {
         meta.files.iter().map(|f| (f.index, f.path.clone())).collect();
     crate::disk::apply_renames(&mut meta, &seed.renames);
     let mut others: HashMap<usize, Vec<Vec<String>>> = HashMap::new();
-    for file in meta.files.iter().filter(|f| own[&f.index] != f.path) {
+    // A name that was put out of the way of ours is not looked for: what lies there is not this torrent's.
+    let is_other = |f: &&PreviewFile| own[&f.index] != f.path && !own[&f.index].iter().any(|n| crate::disk::is_ours(n));
+    for file in meta.files.iter().filter(is_other) {
         others.entry(file.index).or_default().push(own[&file.index].clone());
     }
     // Air seeds files under the torrent's own names only.
@@ -433,7 +437,7 @@ impl Shared {
         ensure!(!seed.has_no_files(), load::NO_FILES);
         let intake = seed.kind == Kind::Intake;
         // Looking at the folder and opening its files may take a while: outside the lock.
-        let s = seed.clone();
+        let mut s = seed.clone();
         let prepared = tokio::task::spawn_blocking(move || {
             let candidate = candidate(&s)?;
             let (folder, mut spots) = look(&candidate, &chosen, intake);
@@ -475,6 +479,10 @@ impl Shared {
                 .iter()
                 .filter_map(|s| Some((s.index, s.path.clone()?)))
                 .collect();
+            let came_along = parts::came_along(&s, &folder, meta.multi_file);
+            if let (Some(there), Some(parts)) = (&came_along, &mut s.parts) {
+                (parts.folder, parts.drive) = (there.clone(), None);
+            }
             // Files left out, their parts in a folder of their own (issue #55).
             for (index, _) in parts::kept_apart(&s) {
                 by_index.extend(s.part_of(index).map(|(path, _)| (index, path)));
@@ -484,11 +492,11 @@ impl Shared {
             })?
             .kept(kept)
             .kept(parts::kept_apart(&s));
-            Ok::<_, anyhow::Error>((meta, folder, spots, check, renames))
+            Ok::<_, anyhow::Error>((meta, folder, spots, check, renames, came_along))
         })
         .await
         .map_err(|e| anyhow!("Internal error: {e}"))??;
-        let (meta, folder, spots, check, renames) = prepared;
+        let (meta, folder, spots, check, renames, came_along) = prepared;
         let meta = Arc::new(meta);
         let job = Arc::new(Verifying {
             check,
@@ -523,6 +531,19 @@ impl Shared {
                 folder.display()
             );
             self.check_place(&now, &folder, &meta)?;
+            if now.kind == Kind::Intake {
+                // By the name it has already it may be ours: of a torrent from before that was looked at.
+                let is_named_so = folder.file_name() == now.folder.file_name();
+                let base = folder.parent().filter(|_| is_named_so).unwrap_or(&folder);
+                self.ensure_off_parts(base, &folder, &meta)?;
+                let before = self.metainfo(hash).ok();
+                let had = |f: &PreviewFile| before.iter().flat_map(|m| &m.files).any(|b| b.index == f.index && b.path == f.path);
+                ensure!(
+                    crate::names::off_ours(&meta).keys().all(|i| meta.files.iter().any(|f| f.index == *i && had(f))),
+                    "BoltTorrent keeps files of its own under a name its files have in {}",
+                    folder.display()
+                );
+            }
             self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
             self.file_checks.forget(hash);
             if let Some(session) = self.session(now.kind) {
@@ -573,6 +594,7 @@ impl Shared {
                     spots: &spots,
                     infos,
                     renames: &renames,
+                    parts: came_along.as_deref(),
                 };
                 self.commit_folder(hash, &seed, &folder, &meta, &read).await
             }
@@ -671,6 +693,9 @@ impl Shared {
             }
             s.names = crate::store::NAMES_NOW;
             s.renames.clone_from(read.renames);
+            if let (Some(there), Some(parts)) = (read.parts, &mut s.parts) {
+                (parts.folder, parts.drive) = (there.to_owned(), None);
+            }
             s.split = None;
             s.deleted_files = meta.deleted.iter().map(|(i, d)| (*i, d.kept)).collect();
             s.suffixes_before.clone_from(&meta.endings.before);

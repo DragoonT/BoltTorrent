@@ -122,7 +122,9 @@ impl QbNames {
         files
             .filter_map(|(index, path)| {
                 let other = self.files.get(&index)?;
-                let usable = other.iter().all(|c| crate::preflight::validate_component(c).is_ok());
+                // What lies under a name of ours is a part of another torrent (issue #180), not a file of this one.
+                let fits = |c: &String| crate::preflight::validate_component(c).is_ok() && !crate::disk::is_ours(c);
+                let usable = other.iter().all(fits);
                 (other != path && usable && !own.contains(&key(other)))
                     .then_some((index, other.as_slice()))
             })

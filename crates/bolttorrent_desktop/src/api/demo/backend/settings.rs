@@ -90,10 +90,9 @@ impl SettingsApi for DemoCalls {
         })
     }
 
-    fn set_parts_folder(&self, folder: Option<String>) -> Call<()> {
+    fn set_parts_in(&self, place: Option<PartsIn>) -> Call<()> {
         self.now(|s| {
-            s.settings.parts_folder =
-                folder.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty());
+            s.settings.parts_in = place;
             s.parts_gone = None;
             s.emit();
             Ok(())

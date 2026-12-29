@@ -90,7 +90,9 @@ async fn an_unfinished_download_goes_with_its_files() {
         }
         b.engine.remove(&seed.info_hash, true).await.unwrap();
         no_bins(&b);
-        assert!(tree(&b.root.join("dl")).is_empty(), "{mode:?}: {:?}", tree(&b.root.join("dl")));
+        // The parts of the file left out are no file of anybody's: they go for good, in a moment.
+        let there: Vec<String> = there.into_iter().filter(|p| p.starts_with("Film")).collect();
+        b.until("nothing is left", || tree(&b.root.join("dl")).is_empty()).await;
         let gone = tree(&bin);
         match mode {
             RemoveMode::RecycleBin => assert_eq!(gone, there),

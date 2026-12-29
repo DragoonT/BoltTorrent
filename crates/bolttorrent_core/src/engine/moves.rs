@@ -183,6 +183,9 @@ impl Shared {
             }
             self.check_seed_paths(&seed, &meta)?;
             self.check_download_paths(&new_folder, &meta)?;
+            if let Some(target) = &target {
+                self.ensure_off_parts(target, &new_folder, &meta)?;
+            }
             if seed.finished_unix.is_some() {
                 // An unplugged drive can look like an empty folder. Do not silently
                 // point a completed download at an empty destination or reuse its bits.
@@ -353,6 +356,11 @@ impl Shared {
                 .await
                 .context("File recovery worker stopped")
                 .and_then(|r| r);
+                if done && clean.is_ok() {
+                    // While it is out of its session anyway, and before the move is said to be over: who hears that
+                    // may take the old drive away.
+                    self.parts_go_along(hash).await;
+                }
                 guard = self.op_lock.lock().await;
                 match clean {
                     Ok(()) => result,

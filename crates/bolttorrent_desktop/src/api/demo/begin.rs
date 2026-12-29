@@ -236,7 +236,7 @@ impl State {
                 incomplete_ext: true,
                 incomplete_suffix: ".!qB".into(),
                 move_completed_files: false,
-                parts_folder: None,
+                parts_in: None,
                 share: ShareSettings::default(),
                 rules: PeerRules::default(),
                 alt: AltSpeed::default(),

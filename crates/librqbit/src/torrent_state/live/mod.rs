@@ -1231,7 +1231,9 @@ impl TorrentStateLive {
         })
     }
 
-    pub(crate) fn on_fatal_error(&self, e: anyhow::Error) -> anyhow::Result<()> {
+    /// It stops with this error, as after a write that failed. Outside of this crate only the tests of the engine say so.
+    #[doc(hidden)]
+    pub fn on_fatal_error(&self, e: anyhow::Error) -> anyhow::Result<()> {
         // Issue #21: an error of the disk says nothing good of what was hashed before it.
         self.shared.distrust_hashed();
         self.shared.upload_gate.withdraw();

@@ -21,7 +21,7 @@
 use std::{
     any::TypeId,
     borrow::Cow,
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fs::{File, OpenOptions},
     io::IoSlice,
     path::{Path, PathBuf},
@@ -34,7 +34,7 @@ use std::{
 
 use anyhow::{Context, bail, ensure};
 use librqbit::{
-    KEPT_FOLDER, KeptEnds, ManagedTorrentShared, TorrentMetadata,
+    KEPT_FOLDER, KeptEnds, ManagedTorrentShared, PARTS_FOLDER, TorrentMetadata,
     storage::{
         BoxStorageFactory, FileStamp, OnDisk, Portions, StorageFactory, StorageFactoryExt, TorrentStorage,
         filesystem::{FilesystemStorageFactory, OurFileExt},
@@ -46,6 +46,8 @@ use crate::preflight::{DeletedFile, Metainfo, validate_component};
 
 /// The names of the files: their own, the ending while they are unfinished, renames.
 mod naming;
+/// The folder for parts of files left out.
+mod parts_folder;
 /// Where a file belongs and where it is.
 mod place;
 /// Whether two paths lead to one place.
@@ -63,6 +65,7 @@ mod together;
 mod volume;
 pub(crate) use identity::*;
 pub use naming::*;
+pub(crate) use parts_folder::*;
 use place::Place;
 #[cfg(windows)]
 pub(crate) use rights::take_rights_of_folder;
@@ -384,7 +387,10 @@ impl DiskLayout {
             .get_mut(index)
             .and_then(Option::as_mut)
             .context("no such file")?;
-        if let Some(kept) = place.kept.filter(|_| place.apart) {
+        // The folder beside the download is on its own drive: that one away, nothing can be said of either.
+        let is_with = is_beside(place.folder().parent().unwrap_or(place.folder()))
+            && place.folder().ancestors().nth(2).is_some_and(|base| self.folder.starts_with(base));
+        if let Some(kept) = place.kept.filter(|_| place.apart && !is_with) {
             let found = self.find(place)?;
             place.found(found.as_deref());
             let there = found.and_then(|p| std::fs::metadata(p).ok());
@@ -479,8 +485,8 @@ impl DiskLayout {
         };
         if !known || after_check {
             let dir = path.parent().context("bug: no parent")?;
-            std::fs::create_dir_all(dir)
-                .with_context(|| format!("Could not create {}", dir.display()))?;
+            let made = if place.apart { make_parts_dir(dir) } else { std::fs::create_dir_all(dir) };
+            made.with_context(|| format!("Could not create {}", dir.display()))?;
         }
         // A download always resumes over its own files (`AddTorrentOptions::overwrite`).
         let file = match OpenOptions::new()
@@ -506,7 +512,9 @@ impl DiskLayout {
             if file.metadata()?.len() < kept.stored() {
                 file.set_len(kept.stored())?;
             }
-            hide_kept_folder(place.folder());
+            if !place.apart {
+                hide_kept_folder(place.folder());
+            }
             place.found(Some(&path));
             return Ok(file);
         }

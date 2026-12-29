@@ -185,7 +185,7 @@ fn is_aside(path: &Path) -> bool {
 /// The start: whatever was removed before the program ended stays removed, and what was put aside
 /// of it goes. Nothing else that is in the folder: the data folder may be one the person chose, with
 /// a `removed` of their own.
-pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool) {
+pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool, parts_over: impl Fn(&Path)) {
     let folder = data.join(FOLDER);
     let Ok(entries) = std::fs::read_dir(&folder) else {
         return;
@@ -200,6 +200,7 @@ pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool) {
             drop_files::sweep_kept_ends(&sides.folder, &sides.hash);
             if let Some(parts) = &sides.parts {
                 parts::sweep(parts, &sides.hash, |_| false);
+                parts_over(parts);
             }
         }
         if let Err(e) = std::fs::remove_file(&path) {

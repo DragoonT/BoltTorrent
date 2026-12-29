@@ -358,8 +358,27 @@ pub(crate) fn lies(path: &Path, length: u64) -> Lies {
 
 #[cfg(windows)]
 pub(super) fn wide(path: &Path) -> Vec<u16> {
-    use std::os::windows::ffi::OsStrExt;
-    path.as_os_str().encode_wide().chain(Some(0)).collect()
+    use std::{
+        ffi::OsString,
+        os::windows::ffi::OsStrExt,
+        path::{Component, Prefix},
+    };
+    // From 260 letters on (248 for a folder) Windows takes a path only by its long form, as `std` gives it.
+    let long = || {
+        let whole = std::path::absolute(path).ok()?;
+        let mut name = OsString::from(r"\\?\");
+        match whole.components().next()? {
+            Component::Prefix(p) if matches!(p.kind(), Prefix::Disk(_)) => name.push(&whole),
+            Component::Prefix(p) if matches!(p.kind(), Prefix::UNC(..)) => {
+                name.push(r"UNC\");
+                name.push(whole.to_str()?.strip_prefix(r"\\")?);
+            }
+            _ => return None,
+        }
+        Some(name)
+    };
+    let name = if path.as_os_str().len() < 240 { None } else { long() };
+    name.as_deref().unwrap_or(path.as_os_str()).encode_wide().chain(Some(0)).collect()
 }
 
 /// The room a file of `length` takes: less than its length when it is sparse.

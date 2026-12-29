@@ -25,6 +25,7 @@ mod moved;
 mod netx;
 mod no_files;
 mod parts;
+mod parts_beside;
 mod pieces;
 mod placing;
 mod play;
