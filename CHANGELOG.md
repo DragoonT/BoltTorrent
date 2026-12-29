@@ -49,7 +49,7 @@ items into the signed update file. -->
   Peers and Trackers. A double click puts a width back. Each column is wide enough for its name in your language: the longer ones were cut at the start.
 - **Run external program**: on a Mac, programs that start others, such as `sudo`, `ssh`, `nice` or `caffeinate`, no longer get a torrent's name or paths in their
   arguments, as on Linux before. On every system the same goes for more shells and interpreters, such as `ksh`, `tcsh`, `nu`, `swift` and `irb`. A name written to do harm
-  could have run as a command there. If your command line is one of these, the journal says so: let your script read `BOLTTORRENT_NAME` and the others instead.
+  could have run as a command there. `ssh` belongs to them on Windows too, and so does a line that names a shell further on, such as `docker exec box sh -c "…"`. If your command line is one of these, the journal says so: let your script read `BOLTTORRENT_NAME` and the others instead.
 - **Run external program**: a torrent can no longer choose which program is started. `%N`, `%F`, `%R` and `%T` are refused in the path of the program itself; in its arguments
   nothing changes. `%D` there is now the folder you chose for the download, without the torrent's own folder, so `"%D\tools\done.exe"` finds your program
   for torrents of several files too. A program that came with a torrent in your list is not started. The journal says the reason once.

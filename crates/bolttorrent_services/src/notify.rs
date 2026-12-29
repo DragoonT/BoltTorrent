@@ -100,6 +100,8 @@ pub fn split_command(line: &str) -> Vec<String> {
 //   argument code: they may get no text value (%N %L %G %F %R %D %T) in their arguments; the
 //   script reads BOLTTORRENT_* instead. Numbers and hashes (%C %Z %I %J %K %H) are fine.
 // * `STARTERS` start the command their arguments name, on a Mac and on Linux: the same rule.
+// * A shell or a script host named by an argument (`docker exec box sh -c "..."`) gets what stands
+//   behind it: the same rule for the whole line, whatever the program.
 // * The program's own path may hold what the user chose (%D, %L, %G) and numbers, but none of
 //   `TORRENTS_WORDS`: they would let the torrent's author choose the program. The path with its
 //   values in place is judged again before it is started (`programs::check`).
@@ -125,24 +127,25 @@ const WSL_LAUNCHERS: &[&str] = &[
 ];
 
 /// Programs that run a script file with arguments, or code given in an argument. On Windows some of
-/// them are a .bat or .cmd file (`irb.bat`, `elixir.bat`, `groovy.bat`).
+/// them are a .bat or .cmd file (`irb.bat`, `elixir.bat`, `groovy.bat`). `ssh`, which Windows has too, gives its
+/// arguments to a shell on the other computer.
 const SCRIPT_HOSTS: &[&str] = &[
     "wscript", "cscript", "wsl", "bash", "sh", "zsh", "dash", "fish", "python", "pythonw",
     "python3", "py", "pyw", "node", "deno", "bun", "perl", "ruby", "php", "lua", "tclsh",
     "wish", "java", "javaw", "jshell", "osascript", "git-bash", "mintty", "rscript", "julia",
     "ksh", "mksh", "csh", "tcsh", "ash", "yash", "rbash", "nu", "elvish", "xonsh", "swift", "elixir",
     "iex", "erl", "groovy", "groovysh", "irb", "pry", "jruby", "ghc", "ghci", "pypy", "ipython",
-    "luajit",
+    "luajit", "ssh", "plink",
 ];
 
 /// Programs of a Mac and of Linux that start the command their arguments name, or hand them to a
-/// shell here or on another computer. On Windows these names are anybody's. `open` is not one of
+/// shell. On Windows these names are anybody's. `open` is not one of
 /// them: it hands a file to an app.
 const STARTERS: &[&str] = &[
-    "ssh", "su", "sudo", "doas", "pkexec", "nohup", "setsid", "nice", "ionice", "timeout", "time",
+    "su", "sudo", "doas", "pkexec", "nohup", "setsid", "nice", "ionice", "timeout", "time",
     "stdbuf", "watch", "parallel", "script", "expect", "screen", "tmux", "gdb", "vim", "emacs",
     "xterm", "konsole", "gnome-terminal", "kitty", "alacritty", "systemd-run", "flatpak-spawn",
-    "make", "nix-shell", "vi", "nvim",
+    "make", "nix-shell", "vi", "nvim", "flock", "runuser", "chroot", "unshare", "nsenter", "strace", "ltrace",
     // A Mac's own, and GNU's there.
     "caffeinate", "launchctl", "sandbox-exec", "xcrun", "lldb", "dtruss", "gnohup", "gnice",
     "gtimeout", "gtime", "gstdbuf", "gmake",
@@ -213,6 +216,14 @@ fn text_param_in_args(template: &str) -> bool {
     split_command(template.trim()).iter().skip(1).any(|a| has_param(a, TEXT_PARAMS))
 }
 
+/// One of the arguments is a shell or a script host, as in `docker exec box sh -c "..."`.
+fn names_a_shell(template: &str) -> bool {
+    split_command(template.trim()).iter().skip(1).any(|a| {
+        let stem = program_stem(a);
+        !a.starts_with('-') && (is_listed(&stem, SHELLS) || is_listed(&stem, SCRIPT_HOSTS))
+    })
+}
+
 /// Refuses a command line that would let a torrent's name run as a command (see above).
 pub fn check_program(template: &str) -> Result<(), String> {
     let Some(program) = split_command(template.trim()).into_iter().next() else {
@@ -268,7 +279,7 @@ pub(crate) fn check_started(template: &str, program: &str) -> Result<(), String>
             )
         ));
     }
-    if runs_its_arguments(&stem) && text_param_in_args(template) {
+    if (runs_its_arguments(&stem) || names_a_shell(template)) && text_param_in_args(template) {
         return Err(format!(
             "{program}: {}",
             localize(
@@ -987,9 +998,23 @@ mod tests {
     /// Issue #182: on a Mac as on Linux. On Windows a program of such a name is somebody's own.
     #[test]
     fn programs_that_start_others_get_no_names_on_a_mac_and_on_linux() {
-        for starter in [
+        for everywhere in [
             "ssh nas notify %N",
+            r#"C:\Windows\System32\OpenSSH\ssh.exe nas "notify '%N'""#,
+            "plink.exe nas notify %F",
+            // A shell further on in the line.
             "/usr/bin/sudo sh -c \"echo '%F'\"",
+            "docker exec box sh -c \"notify '%N'\"",
+            r"C:\Tools\hidden.exe C:\Windows\System32\cmd.exe /c notify %N",
+            "nircmd.exe exec hide powershell -Command \"x '%N'\"",
+        ] {
+            assert!(check_program(everywhere).is_err(), "{everywhere}");
+        }
+        for starter in [
+            "flock /tmp/lock notify %N",
+            "runuser -u me notify %N",
+            "chroot /srv notify %F",
+            "/usr/bin/sudo echo %F",
             "/usr/bin/nice -n 10 notify %N",
             "nohup notify %D",
             "script -q /dev/null notify %N",
@@ -1005,6 +1030,9 @@ mod tests {
         }
         for fine in [
             "ssh nas /home/me/done.sh %H",
+            "docker exec box notify %N",
+            "docker exec box sh -c \"notify %H\"",
+            r#"C:\Tools\notify.exe --python "%N""#,
             "caffeinate -i /Users/me/done.sh %C",
             "notify-send \"Downloaded\" %N",
             "open -a IINA %F",
