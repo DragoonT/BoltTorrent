@@ -31,6 +31,10 @@ pub(crate) struct SlowDrive {
 #[cfg(test)]
 pub(crate) static SLOW_DRIVES: Mutex<Vec<SlowDrive>> = Mutex::new(Vec::new());
 
+/// The files whose room was to go back.
+#[cfg(test)]
+pub(crate) static ROOM_BACK: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 #[cfg(test)]
 fn slow_drive(path: &Path) -> Option<SlowDrive> {
     SLOW_DRIVES.lock().iter().find(|d| path.starts_with(&d.under)).cloned()

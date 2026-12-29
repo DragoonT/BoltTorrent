@@ -1014,6 +1014,8 @@ impl TorrentStateInitializing {
             self.progress.claim(lengths, infos, chunk_tracker.get_have_pieces().as_slice());
             self.progress.set_phase(CheckPhase::Waiting);
             drop((slot, late_slot));
+            // Whoever removes it meanwhile gives the room back by these (`unchoose`).
+            self.shared.leave_unsized(&chosen);
             let left = reserving::size_in_portions(
                 &self.shared,
                 &self.metadata,
@@ -1026,8 +1028,11 @@ impl TorrentStateInitializing {
                 chosen_now,
             )
             .await;
-            // One unchosen may be chosen again by the time the torrent goes on.
-            self.shared.leave_unsized(&left);
+            // One unchosen may be chosen again by the time the torrent goes on. In one go: a removal looks at
+            // any moment.
+            let mut waiting = self.shared.left_unsized.lock();
+            waiting.retain(|i| !chosen.contains(i));
+            waiting.extend(left);
         } else {
             self.shared
                 .spawner

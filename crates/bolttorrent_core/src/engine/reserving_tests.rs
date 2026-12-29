@@ -203,6 +203,17 @@ async fn removed_in_the_middle_it_can_be_added_again() {
     assert_eq!(lengths(&w), [0; 3], "the files went");
 }
 
+/// On Linux the room lies behind the end of a file, where nobody sees it: removed in the middle of it, without
+/// its files, a download that was only just added gives it back too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn removed_in_the_middle_it_leaves_no_room_behind() {
+    let w = on_a_slow_drive(Duration::from_millis(150)).await;
+    reserving(&w).await;
+    w.engine().remove(&w.hash, false).await.unwrap();
+    let given = crate::disk::ROOM_BACK.lock().iter().filter(|p| p.starts_with(w.root())).count();
+    assert!(given > 0);
+}
+
 /// The guard stands for a deletion that still runs, one that begins behind the lock too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn files_still_being_deleted_are_waited_for_and_then_refused() {

@@ -337,12 +337,25 @@ impl TorrentStorage for DiskStorage {
         if !self.reserves() || !there {
             return;
         }
+        #[cfg(test)]
+        reserve::ROOM_BACK.lock().push(self.layout.folder.to_path_buf());
+        // Windows takes it with the length: nothing lies past the end there.
+        if cfg!(windows) {
+            return;
+        }
         let given = self.write_alone(file_id, |_, file| {
             reserve::give_back(file, 0, false);
             Ok(())
         });
         if let Err(e) = given {
             tracing::debug!("The room of an unchosen file stays: {e:#}");
+        }
+        // Nobody writes to it any more, and a download that rests holds no file open.
+        if let Ok(slot) = self.slot(file_id) {
+            let mut slot = slot.write();
+            if matches!(*slot, Slot::Open { .. }) {
+                *slot = Slot::Shut;
+            }
         }
     }
 

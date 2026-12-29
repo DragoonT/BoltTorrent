@@ -862,6 +862,18 @@ fn room_comes_in_portions_and_a_stopped_one_goes_on() {
     assert!(in_portions(&disk, 0, LENGTH, &mut |_| panic!("it is whole")).unwrap());
 }
 
+/// A download that rests holds no file: none whose room it gives back either.
+#[test]
+fn a_file_whose_room_goes_back_is_not_kept_open() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("film.mkv"), b"begun").unwrap();
+    let disk = storage(&DiskLayout::new(dir.path(), &meta(&["film.mkv"]), true, false), 1);
+    assert_eq!(disk.length_on_disk(0).unwrap(), Some(5));
+    disk.give_room_back(0);
+    assert!(matches!(*disk.slots[0].read(), Slot::Shut));
+    assert_eq!(std::fs::read(dir.path().join("film.mkv")).unwrap(), b"begun");
+}
+
 /// Room behind the end of a file is seen by nobody: that of a file nobody wants any more goes back.
 #[cfg(target_os = "linux")]
 #[test]

@@ -72,7 +72,7 @@ pub(crate) use rights::take_rights_of_folder;
 #[cfg(all(test, windows))]
 pub(crate) use rights::tests as rights_tests;
 #[cfg(test)]
-pub(crate) use reserve::{SLOW_DRIVES, SlowDrive};
+pub(crate) use reserve::{ROOM_BACK, SLOW_DRIVES, SlowDrive};
 pub(crate) use storage::*;
 pub(crate) use together::*;
 pub use volume::*;
@@ -381,7 +381,7 @@ impl DiskLayout {
     /// when it is under neither. Where it is is noted, as `find` notes it for a read. A drive
     /// that is not connected (or a share that does not answer) is an error, never a file that
     /// is not there: its pieces would be forgotten. With its stamp (issue #72).
-    fn look_on_disk(&self, index: usize) -> anyhow::Result<Option<OnDisk>> {
+    pub(crate) fn look_on_disk(&self, index: usize) -> anyhow::Result<Option<OnDisk>> {
         let mut places = self.places.lock();
         let place = places
             .get_mut(index)

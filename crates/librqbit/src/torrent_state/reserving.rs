@@ -177,7 +177,8 @@ pub(crate) async fn size_in_portions(
         let sized = loop {
             let portion = || files.size_portion(idx, fi.len, &mut at);
             if let Err(e) = shared.spawner.block_in_place_with_semaphore(portion).await {
-                break Some(Err(e));
+                // Whoever stopped it has taken the files away by now.
+                break runs().then_some(Err(e));
             }
             if at.done >= fi.len {
                 break Some(Ok(()));
