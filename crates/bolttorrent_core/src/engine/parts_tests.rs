@@ -362,6 +362,37 @@ async fn a_deletion_does_not_unfinish_a_download_without_its_parts() {
     case.w.close().await;
 }
 
+/// A file of which only the ends are there, in the folder, is no lost one (issue #191): what is kept of it goes where a
+/// deleted file's is, and no piece is lost, whenever the power goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_that_is_there_in_its_parts_is_deleted_without_a_loss() {
+    use super::super::drop_files::tests::At as Drop;
+    for cut in [None, Some(Drop::BeforeDelete), Some(Drop::PiecesSaved), Some(Drop::ListSaved)] {
+        let mut case = Case::new(|w| leftover(w, LEFT)).await;
+        case.turn_on(&case.folder).await;
+        assert!(case.w.engine().files(&case.w.hash).unwrap()[1].apart);
+        let asked = case.w.engine().file_deletion(&case.w.hash, vec![1]).await.unwrap();
+        assert_eq!((asked.on_disk, asked.kept_bytes), (0, (HEAD + TAIL) as u64));
+        if let Some(cut) = cut {
+            case.w.copy_at(cut, |_| ());
+        }
+        let done = case.w.delete(&["b.bin"]).await.unwrap();
+        assert_eq!((done.deleted, done.were_gone), (0, 1));
+        if cut.is_some() {
+            case.w.power_cut().await;
+            case.w.open().await;
+        }
+        case.w.sound(&HAVE, &["a.bin", "c.bin"]).await;
+        case.w.no_record();
+        let seed = case.w.seed();
+        assert!(seed.deleted_files.contains_key(&1) && seed.part_of(1).is_none(), "{cut:?}");
+        assert_eq!(fs::read(case.w.side("b.bin")).unwrap(), case.ends(), "{cut:?}");
+        assert!(!case.part().exists(), "{cut:?}");
+        assert!(!case.w.engine().files(&case.w.hash).unwrap()[1].apart);
+        case.w.close().await;
+    }
+}
+
 /// The folder comes and goes while the program runs.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_folder_that_comes_back_is_noticed() {

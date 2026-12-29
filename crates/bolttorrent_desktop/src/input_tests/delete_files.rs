@@ -10,7 +10,7 @@ use super::{
     open,
 };
 use crate::{
-    api::{FileRow, Kind, Torrent},
+    api::{FileRow, Kind, Torrent, demo::FOLDERS_GONE},
     i18n::Lang,
     model::{DetailsTab, PaneTab, ToastTone},
     prefs::Look,
@@ -185,6 +185,30 @@ fn a_folder_goes_whole_but_never_the_last_file(cx: &mut TestAppContext) {
         "Хотя бы один файл должен остаться. Чтобы удалить все, уберите раздачу вместе с файлами"
     );
     crate::i18n::set_lang(Lang::En);
+}
+
+/// Issue #191: when none of the files is on the disk the window says so, and a yes only marks them.
+#[gpui_kit::test]
+fn files_that_are_not_there_are_only_marked(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::own_lang();
+    crate::i18n::set_lang(Lang::En);
+    for look in [Look::Classic, Look::Tablo] {
+        let mut w = open(cx, look);
+        let hash = files_of(&mut w, look, sintel);
+        tick(&mut w, 1);
+        tick(&mut w, 2);
+        w.click_at("dt-apply");
+        w.tick_until("the button comes", |w| w.drawn("dt-delete-unticked"));
+        FOLDERS_GONE.set(true);
+        w.click_at("dt-delete-unticked");
+        assert_eq!(asked(&mut w), "Not on the disk: 2 files", "{look:?}");
+        assert!(w.read(|m| !m.win.confirm.as_ref().unwrap().danger), "nothing is lost by it");
+        w.click_at("confirm-ok");
+        assert_eq!(said(&mut w, ToastTone::Ok), "Marked as deleted: 2 files", "{look:?}");
+        FOLDERS_GONE.set(false);
+        assert_eq!(skipped(&mut w, &hash), (vec![1, 2], vec![1, 2]), "{look:?}");
+        w.tick_until("there is nothing to offer any more", |w| !w.drawn("dt-delete-unticked"));
+    }
 }
 
 #[gpui_kit::test]

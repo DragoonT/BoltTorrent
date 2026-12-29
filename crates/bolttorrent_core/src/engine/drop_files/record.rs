@@ -19,7 +19,7 @@ use super::{
         moves::journal::{DriveAway, volume},
         paths, read_seed_metainfo,
     },
-    clear, has,
+    clear, ends_of, has,
 };
 use crate::{
     disk::{self, Endings},
@@ -50,6 +50,12 @@ pub(super) struct Entry {
     pub rel: PathBuf,
     pub volume: u64,
     pub kept: KeptEnds,
+    /// It had no file under its name when this began (issue #191).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
+    /// Nor were its ends in the folder for parts: nothing of it is kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost: bool,
 }
 
 /// The file of `Record` for a torrent.
@@ -93,6 +99,16 @@ pub(in crate::engine) fn write_side(
     kept: &KeptEnds,
     length: u64,
 ) -> anyhow::Result<()> {
+    copy_ends(from, side, kept, &[(0, 0, kept.head), (length - kept.tail, kept.head, kept.tail)])
+}
+
+/// The same from a small file in the folder for parts, which has the ends as this one does. It may be shorter as well.
+pub(super) fn copy_side(from: &Path, side: &Path, kept: &KeptEnds) -> anyhow::Result<()> {
+    copy_ends(from, side, kept, &[(0, 0, kept.stored())])
+}
+
+/// `ranges`: where in `from`, where in the small file, how many bytes.
+fn copy_ends(from: &Path, side: &Path, kept: &KeptEnds, ranges: &[(u64, u64, u64)]) -> anyhow::Result<()> {
     let mut name = side.as_os_str().to_owned();
     name.push(UNFINISHED);
     let unfinished = PathBuf::from(name);
@@ -110,7 +126,7 @@ pub(in crate::engine) fn write_side(
             .create_new(true)
             .open(&unfinished)?;
         dst.set_len(kept.stored())?;
-        for (offset, at, len) in [(0, 0, kept.head), (length - kept.tail, kept.head, kept.tail)] {
+        for &(offset, at, len) in ranges {
             let there = len.min(has.saturating_sub(offset));
             src.seek(SeekFrom::Start(offset))?;
             dst.seek(SeekFrom::Start(at))?;
@@ -141,7 +157,8 @@ pub(super) struct Outcome {
     pub gone: BTreeMap<usize, KeptEnds>,
     /// The files of the record still there that lost a piece they shared with one that is gone.
     pub lost: BTreeSet<usize>,
-    /// The pieces the torrent has now; None when they were not known before.
+    /// The pieces the torrent has now, and those its session is to take out itself; None when they were not
+    /// known before.
     pub have: Option<Vec<u8>>,
     /// Every file still chosen is whole; None when that is not known.
     pub complete: Option<bool>,
@@ -163,12 +180,25 @@ impl Record {
                 ))
                 .into());
             }
-            if !is_there(&file.folder, &file.rel, &endings)? {
+            // Its ends are only in the folder for parts still: it was cut off before anything was done.
+            let is_waiting = file.gone
+                && !file.lost
+                && seed.part_of(file.index).is_some()
+                && !is_whole(&side_of(&self.home, &self.hash, file.index), &file.kept);
+            if !is_waiting && !is_there(&file.folder, &file.rel, &endings)? {
                 out.gone.insert(file.index, file.kept);
             }
         }
         let (torrent, _) = read_seed_metainfo(seed)?;
         let layout = TorrentLayout::of(torrent, seed.name_rules())?;
+        // What a lost file shared. The map keeps such a piece for the session to take out: it knows by it that the
+        // parts in the files that stay are whole (issue #54).
+        let left_to_session: BTreeSet<u32> = self
+            .files
+            .iter()
+            .filter(|f| f.lost && out.gone.contains_key(&f.index))
+            .flat_map(|f| ends_of(&layout, f.index))
+            .collect();
         let mut deleted = seed.deleted_files.clone();
         deleted.extend(&out.gone);
         let stays = |piece: u32| {
@@ -179,7 +209,7 @@ impl Record {
         for (&index, kept) in &deleted {
             let whole = is_whole(&side_of(&self.home, &self.hash, index), kept);
             for piece in layout.pieces_of_file(index) {
-                if !(whole && stays(piece))
+                if !((whole || left_to_session.contains(&piece)) && stays(piece))
                     && let Some(after) = &mut after
                 {
                     clear(after, piece);
@@ -190,6 +220,7 @@ impl Record {
             let pieces = layout.pieces_of_file(index);
             let used = [pieces.start, pieces.end.saturating_sub(1)]
                 .iter()
+                .filter(|p| !left_to_session.contains(p))
                 .any(|&p| after.as_ref().map_or_else(|| stays(p), |after| has(after, p)));
             if used && is_whole(&side_of(&self.home, &self.hash, index), kept) {
                 out.sides.insert(index);

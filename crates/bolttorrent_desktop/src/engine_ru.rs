@@ -1048,7 +1048,6 @@ const SAYS: &[(&str, &str)] = &[
         "No file of this download is chosen, so it stands and none can be deleted alone. Tick a file that is to stay first, or remove the torrent with its files",
         "В этой раздаче не выбран ни один файл, она стоит, и удалить файлы по отдельности нельзя. Сначала отметьте файл, который останется, или уберите раздачу вместе с файлами",
     ),
-    ("None of these files is on the disk", "Этих файлов нет на диске"),
     ("{} is a file of \"{}\" too", "{} нужен ещё и раздаче «{}»"),
     ("{} is a file of \"{}\" now", "{} теперь принадлежит раздаче «{}»"),
     ("{} is not a plain file", "{} — не обычный файл"),
@@ -1066,10 +1065,6 @@ const SAYS: &[(&str, &str)] = &[
     (
         "The files that stay need {} of these, and the drive has no room for a copy of that",
         "Остающимся файлам нужны {} из удаляемых, а для копии на диске нет места",
-    ),
-    (
-        "{} is not on the disk, although the list has parts of it. Check the files first",
-        "{} нет на диске, хотя в списке он отмечен как скачанный. Сначала проверьте файлы",
     ),
     (
         "A part these files share with one that stays is damaged on the disk. Check the files first",
@@ -1130,6 +1125,7 @@ const SAYS: &[(&str, &str)] = &[
     ),
     ("Could not check {}", "Не удалось проверить {}"),
     ("Files deleted from the disk", "Удалено файлов с\u{a0}диска"),
+    ("Files deleted from the disk before, noted now", "Отмечено удалёнными, на\u{a0}диске их уже не\u{a0}было"),
     // A check of chosen files (issue #42).
     ("Chosen files checked", "Проверено выбранных файлов"),
     ("{}, whole", "{}, целы"),

@@ -647,9 +647,11 @@ fn the_check_before_upload_reads_in_russian() {
     ));
     let failed = engine_text("Could not check the files again: Engine stopped");
     let deleted = event_text(&ev(EventKind::Removed, "Files deleted from the disk: 2"));
+    let noted = event_text(&ev(EventKind::Removed, "Files deleted from the disk before, noted now: 4"));
     let removed = event_text(&ev(EventKind::Removed, "Removed"));
     set_lang(Lang::En);
     assert_eq!(deleted, "Удалено файлов с\u{a0}диска: 2");
+    assert_eq!(noted, "Отмечено удалёнными, на\u{a0}диске их уже не\u{a0}было: 4");
     assert_eq!(removed, "Убрано");
     assert_eq!(
         mismatch,

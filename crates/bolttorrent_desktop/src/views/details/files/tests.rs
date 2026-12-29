@@ -14,6 +14,7 @@ fn the_filter_wants_every_word_somewhere_in_the_path() {
         folder: None,
         check: None,
         deleted: false,
+        apart: false,
         found: None,
     };
     let rows = [
@@ -40,6 +41,7 @@ fn folders_add_up_what_is_ticked_in_them() {
         folder: None,
         check: None,
         deleted: false,
+        apart: false,
         found: None,
     };
     let rows = [
@@ -94,6 +96,7 @@ fn a_folder_in_a_check_says_where_the_check_is() {
         folder: None,
         check: None,
         deleted: false,
+        apart: false,
         found: None,
     };
     let rows = [
@@ -159,6 +162,7 @@ fn a_line_in_a_check_says_where_the_check_is_with_its_file() {
         folder: None,
         check,
         deleted: false,
+        apart: false,
         found: None,
     };
     let of = |have, check, on| file_progress(Some(&row(have, check)), on);

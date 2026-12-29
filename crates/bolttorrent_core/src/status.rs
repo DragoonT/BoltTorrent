@@ -749,6 +749,9 @@ pub struct FileRow {
     pub check: Option<FileCheck>,
     /// Deleted from the disk while the rest is seeded (issue #34). Chosen again it downloads anew.
     pub deleted: bool,
+    /// Left out, and what there is of it is only the ends its neighbours need, in the folder for parts (issue #55): it
+    /// has no file of its own to delete.
+    pub apart: bool,
     /// What a check of chosen files found of this one (issue #42), as long as it is so.
     pub found: Option<crate::file_found::FileFound>,
 }

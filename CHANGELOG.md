@@ -22,6 +22,9 @@ items into the signed update file. -->
 - Prefer it as it was? **View → Classic as before** brings back the old window, its order and its colours in one press, and the same press returns the new
   one. The blue and green colours are also a theme of their own in **Settings → Appearance**
 - The page you open in a browser follows: its Classic has the same sheets, colours and summary, and is as before where your window is
+- **Delete unticked** on the Files tab does what its question says when some of the files are gone from the disk already. Those that are there are
+  deleted, the others are only marked as deleted, and the files you keep stay complete. Until now nothing was deleted then. If none of them is there,
+  BoltTorrent says so and offers to mark them. Files of which only the parts in the hidden folder are kept are no longer counted
 
 ## 2.9.3 — 2026-12-29
 

@@ -663,6 +663,7 @@ impl Shared {
             folder: None,
             check: None,
             deleted: false,
+            apart: false,
             found: None,
         }])
     }
