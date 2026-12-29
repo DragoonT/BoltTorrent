@@ -236,3 +236,14 @@ async fn air_keeps_its_rule() {
     assert!(w.engine().set_file_priority(&w.hash, vec![0, 1, 2], FilePriority::Skip).await.is_err());
     assert_eq!(w.seed().only_files, None);
 }
+
+/// Which pieces it has nobody knows while it stands out of its session: a file is deleted alone only once
+/// something is chosen, and the refusal says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn with_nothing_chosen_no_file_is_deleted_alone() {
+    let mut w = World::new(PACK).await;
+    choose(&w, &[]).await;
+    let refused = w.refused(&[PACK[0].0]).await;
+    assert!(refused.contains("Tick a file that is to stay"), "{refused}");
+    w.close().await;
+}

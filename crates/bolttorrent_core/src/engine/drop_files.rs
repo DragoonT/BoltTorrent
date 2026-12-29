@@ -384,6 +384,11 @@ impl Shared {
         );
         self.ensure_not_moving(hash)?;
         self.ensure_drop_over(hash)?;
+        // It is out of its session, which knows what pieces there are.
+        ensure!(
+            !seed.has_no_files(),
+            "No file of this download is chosen, so it stands and none can be deleted alone. Tick a file that is to stay first, or remove the torrent with its files"
+        );
         ensure!(
             !self.held_moves.lock().contains_key(hash)
                 && !journal::path_of(&self.data_dir, hash).try_exists().unwrap_or(true),

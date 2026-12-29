@@ -1044,6 +1044,10 @@ const SAYS: &[(&str, &str)] = &[
         "At least one file must stay. To delete all of them, remove the torrent with its files",
         "Хотя бы один файл должен остаться. Чтобы удалить все, уберите раздачу вместе с файлами",
     ),
+    (
+        "No file of this download is chosen, so it stands and none can be deleted alone. Tick a file that is to stay first, or remove the torrent with its files",
+        "В этой раздаче не выбран ни один файл, она стоит, и удалить файлы по отдельности нельзя. Сначала отметьте файл, который останется, или уберите раздачу вместе с файлами",
+    ),
     ("None of these files is on the disk", "Этих файлов нет на диске"),
     ("{} is a file of \"{}\" too", "{} нужен ещё и раздаче «{}»"),
     ("{} is a file of \"{}\" now", "{} теперь принадлежит раздаче «{}»"),
