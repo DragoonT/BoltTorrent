@@ -23,15 +23,28 @@ use gpui_kit::{
     canvas, point, px,
 };
 
+#[cfg(not(test))]
 static ENABLED: AtomicBool = AtomicBool::new(true);
+
+// Each test has an app of its own, on its own thread: another that turned the glide on made this one scroll by the clock.
+#[cfg(test)]
+thread_local! {
+    static ENABLED: AtomicBool = const { AtomicBool::new(true) };
+}
 
 /// Settings → «Оформление» → «Плавная прокрутка».
 pub fn set_enabled(on: bool) {
+    #[cfg(not(test))]
     ENABLED.store(on, Ordering::Relaxed);
+    #[cfg(test)]
+    ENABLED.with(|e| e.store(on, Ordering::Relaxed));
 }
 
 pub fn enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
+    #[cfg(not(test))]
+    return ENABLED.load(Ordering::Relaxed);
+    #[cfg(test)]
+    ENABLED.with(|e| e.load(Ordering::Relaxed))
 }
 
 /// The time constant of the glide: the rest of a notch shrinks by e every `TAU`, so 95 % of
