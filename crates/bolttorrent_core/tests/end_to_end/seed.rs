@@ -1687,3 +1687,17 @@ async fn a_port_of_config_toml_is_not_changed_by_the_window() {
     assert_eq!(intake_port(&engine), intake);
     engine.shutdown().await;
 }
+
+/// Windows keeps ranges of UDP ports for itself (Hyper-V, WSL), and another program may have one that is free for TCP: a
+/// session takes both.
+#[test]
+fn a_free_port_is_free_for_udp_too() {
+    let next = free_port();
+    let held: Vec<_> = (next + 1..next + 4).filter_map(|p| std::net::UdpSocket::bind(("0.0.0.0", p)).ok()).collect();
+    let held: Vec<_> = held.into_iter().map(|s| (s.local_addr().unwrap().port(), s)).collect();
+    assert!(!held.is_empty());
+    for _ in 0..4 {
+        let given = free_port();
+        assert!(held.iter().all(|(port, _)| *port != given), "{given} is taken");
+    }
+}
