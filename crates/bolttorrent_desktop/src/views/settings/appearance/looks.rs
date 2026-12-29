@@ -42,6 +42,10 @@ fn tile_name(pr: &Preset) -> &'static str {
     }
 }
 
+/// The narrowest tile with room for the longest name of a theme and the check beside it, and the room between two.
+const TILE_LEAST: f32 = 113.;
+const TILE_GAP: f32 = 10.;
+
 /// The check on a picked tile.
 fn check_badge(p: &Palette) -> Div {
     div()
@@ -289,7 +293,7 @@ impl SettingsView {
     }
 
     /// The dark and the light presets of `look`, each under its heading (the one on screen
-    /// says so), four tiles to a row.
+    /// says so), as many to a row as leave their names room.
     fn preset_grid(
         &mut self,
         a: &Appearance,
@@ -317,17 +321,15 @@ impl SettingsView {
                 .text_color(p.text_2)
                 .child(title)
                 .when(dark == p.dark, |d| d.child(now_pill(p)));
-            // Four to a row, or all five, which large text has no room for; a short row keeps the tiles
-            // as wide as a full one.
+            // Four to a row; five where there is room for them, three in the smallest window of a Mac and with
+            // large text. A short row keeps the tiles as wide as a full one.
             let all: Vec<&'static Preset> = theme::presets(look, dark).collect();
-            let per = match all.len() {
-                ..=4 => 4,
-                _ if ui::text_scale() > 1.05 => 3,
-                n => n,
-            };
+            let room = self.groups_w - 2. * ui::ROW_X - 2.;
+            let fits = |n: &usize| (room + TILE_GAP) / *n as f32 - TILE_GAP >= TILE_LEAST * ui::text_scale();
+            let per = (3..=all.len().max(4)).rev().find(fits).unwrap_or(3);
             out = out.child(head);
             for (i, line) in all.chunks(per).enumerate() {
-                let mut grid = div().flex().gap(px(10.)).when(i > 0, |d| d.mt(px(10.)));
+                let mut grid = div().flex().gap(px(TILE_GAP)).when(i > 0, |d| d.mt(px(TILE_GAP)));
                 for &pr in line {
                     let on = theme::chosen(a, look, dark).key == pr.key;
                     grid = grid.child(self.preset_tile(pr, on, a, live, p, cx));

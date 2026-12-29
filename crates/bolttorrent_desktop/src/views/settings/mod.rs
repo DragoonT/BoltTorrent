@@ -283,6 +283,8 @@ pub struct SettingsView {
     window_handle: Option<AnyWindowHandle>,
     /// The width of the column beside the open page (Appearance's preview), when it has one.
     aside: Option<f32>,
+    /// How wide the groups are, less what stands beside them.
+    groups_w: f32,
     /// The parts of the page as it was drawn last, and the top of it then: the table of contents
     /// beside it lights the one being read.
     parts: Vec<ui::Part>,
@@ -363,6 +365,7 @@ impl SettingsView {
             page_top: Rc::default(),
             part_held: None,
             aside: None,
+            groups_w: 0.,
             tall: false,
             imported: 0,
         }
@@ -778,6 +781,7 @@ impl Render for SettingsView {
         let looks = section == SettingsSection::Appearance && q.is_empty() && !self.changed_view;
         self.aside = looks.then(|| appearance::aside_width(page_w)).flatten();
         let toc = if looks { None } else { toc_width(page_w) };
+        self.groups_w = page_w - self.aside.or(toc).map_or(0., |w| w + appearance::ASIDE_GAP);
 
         // «Справка рядом»: which card is out, and what the «?» of the rows do.
         let help_open = self.help_open.clone();
