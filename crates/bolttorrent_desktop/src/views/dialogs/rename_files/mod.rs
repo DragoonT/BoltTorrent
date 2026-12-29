@@ -435,7 +435,8 @@ impl RenameFilesView {
         job.sync = false;
         let whole = |at: usize| {
             let ending = r.files[at].ending();
-            let text = text.replace(['\r', '\n'], "");
+            // Lines that were pasted are one name.
+            let text = text.trim_end_matches(['\r', '\n']).replace("\r\n", " ").replace(['\r', '\n'], " ");
             format!("{}{ending}", text.strip_suffix(ending).unwrap_or(&text))
         };
         match key {
@@ -719,8 +720,7 @@ impl RenameFilesView {
 
     fn heard(&mut self, key: Key, ev: &InputEvent, text: String, window: &mut Window, cx: &mut Context<Self>) {
         match ev {
-            // The break Enter puts into a box of several lines is no letter of a name.
-            InputEvent::Change if !text.contains('\n') => self.typed(key, text, cx),
+            InputEvent::Change => self.typed(key, text, cx),
             InputEvent::PressEnter { .. } => {
                 if let Some(job) = self.job.as_mut().filter(|_| matches!(key, Key::Name(_))) {
                     job.sync = true;
@@ -734,7 +734,6 @@ impl RenameFilesView {
                 cx.notify();
             }
             InputEvent::Blur => cx.notify(),
-            _ => {}
         }
     }
 

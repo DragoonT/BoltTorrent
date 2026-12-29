@@ -599,3 +599,25 @@ fn it_closes_when_its_folder_is_gone(cx: &mut TestAppContext) {
     assert!(!w.renaming_open());
     assert_eq!(w.toast(), "The folder whose files you were renaming is gone");
 }
+
+/// A name that is too long has a box of several lines. What is pasted there is taken as one, and Enter is no part of it.
+#[gpui_kit::test]
+fn a_pasted_line_break_is_a_space(cx: &mut TestAppContext) {
+    for (text, name) in [("Other\r\nname\n", "Other name.mkv"), ("One line", "One line.mkv")] {
+        let mut w = renaming(cx, Look::Tablo);
+        let (finale, first, long) = (w.file("finale"), w.file("episode 12"), w.file("How the keeper"));
+        w.press_there(&format!("rf-ready-{finale}"));
+        w.press_there(&format!("rf-two-{first}"));
+        w.press_there(&format!("rf-name-{long}"));
+        w.keys("ctrl-a");
+        w.clip(text);
+        w.keys("ctrl-v");
+        w.frames(2);
+        w.keys("enter");
+        w.frames(2);
+        w.press_there("rf-go");
+        w.settle();
+        assert!(!w.renaming_open(), "{text:?}");
+        assert_eq!(w.season_names()[long], format!("Season 1/{name}"));
+    }
+}
