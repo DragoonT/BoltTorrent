@@ -810,6 +810,19 @@ async fn a_drive_with_many_folders_is_asked_in_turns() {
     case.w.close().await;
 }
 
+/// The names Windows takes only in a form of their own, from 260 letters on.
+#[cfg(windows)]
+#[test]
+fn a_long_path_is_hidden_too() {
+    use std::os::windows::fs::MetadataExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let base = (0..5).fold(dir.path().to_owned(), |p, i| p.join(format!("{i}{}", "d".repeat(60))));
+    fs::create_dir_all(&base).unwrap();
+    let folder = crate::disk::parts_beside(&base);
+    crate::disk::make_parts_folder(&folder).unwrap();
+    assert_eq!(fs::metadata(&folder).unwrap().file_attributes() & 2, 2);
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
