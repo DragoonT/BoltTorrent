@@ -678,6 +678,7 @@ async fn a_drive_is_not_kept_awake() {
 
 /// A share whose server is gone keeps its answer for minutes: the folders on other drives are looked at all the same, what
 /// is on it is asked once and not again, and nothing is concluded about it.
+#[allow(clippy::await_holding_lock)] // Nobody who is waited for here takes it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_drive_that_does_not_answer_holds_up_no_other() {
     let mut case = new_download().await;

@@ -533,7 +533,8 @@ impl Shared {
             _ => return,
         };
         let mut files = BTreeMap::new();
-        if let Some(chosen) = &seed.only_files
+        // With no file chosen nothing is downloaded, and nothing made: choosing some asks for a look.
+        if let Some(chosen) = seed.only_files.as_ref().filter(|chosen| !chosen.is_empty())
             && let Ok(layout) = TorrentLayout::of(bytes.clone(), seed.name_rules())
         {
             for f in meta.files.iter().filter(|f| f.length > 0 && !chosen.contains(&f.index)) {

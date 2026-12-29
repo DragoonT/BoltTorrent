@@ -616,6 +616,7 @@ async fn a_torrent_that_is_back_at_once_keeps_its_parts() {
 }
 
 /// The small files of one torrent go from a drive that takes its time: another one that comes does not wait for it.
+#[allow(clippy::await_holding_lock)] // That it is held is what the other one must not mind.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn one_that_leaves_holds_up_no_other() {
     let mut case = Case::new(|w| leftover(w, LEFT)).await;
