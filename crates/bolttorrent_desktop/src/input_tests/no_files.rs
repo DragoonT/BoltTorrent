@@ -142,3 +142,27 @@ fn all_files_are_left_out_on_the_files_tab(cx: &mut TestAppContext) {
         }
     }
 }
+
+/// Ticks made while the last ones are being applied wait for an Apply of their own.
+#[gpui_kit::test]
+fn ticks_made_while_others_are_applied_stay(cx: &mut TestAppContext) {
+    for look in [Look::Tablo, Look::Classic] {
+        let mut w = open(cx, look);
+        let hash = files_of(&mut w, look, |t| t.name.starts_with("Sintel"));
+        // All or none of them.
+        w.click_at("ft-all");
+        w.frames(2);
+        let (answer, later) = futures::channel::oneshot::channel();
+        crate::api::demo::ANSWER_LATER.set(Some(later));
+        w.click_at("dt-apply");
+        let first = w.read(|m| m.torrent(&hash).unwrap().no_files);
+        w.click_at("ft-all");
+        answer.send(()).unwrap();
+        w.settle();
+        w.frames(2);
+        assert!(w.drawn("dt-apply"), "{look:?}");
+        w.click_at("dt-apply");
+        w.wait(|m| m.torrent(&hash).is_some_and(|t| t.no_files != first));
+        w.tick_until("the bar goes", |w| !w.drawn("dt-apply"));
+    }
+}

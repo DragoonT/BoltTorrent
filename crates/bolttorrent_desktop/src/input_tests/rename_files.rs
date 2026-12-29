@@ -583,3 +583,61 @@ fn a_file_that_is_no_episode_gets_the_name_typed_for_it(cx: &mut TestAppContext)
     let rows = block_on(w.read(|m| m.backend()).files().rows(&hash)).unwrap();
     assert!(rows.iter().any(|f| f.path.last().unwrap() == "arch.iso"));
 }
+
+/// Opened for one folder that is called otherwise by now, it has nothing to show any more.
+#[gpui_kit::test]
+fn it_closes_when_its_folder_is_gone(cx: &mut TestAppContext) {
+    let mut w = season(cx, Look::Tablo);
+    let hash = w.download("Harbour");
+    let of = hash.clone();
+    w.update_model(|m, cx| m.ask_rename_files(of, vec!["Disc 1".into()], cx));
+    w.tick_until("the names are read", |w| w.drawn("rf-example"));
+    let files = w.read(|m| m.backend()).files();
+    block_on(files.rename_path(&hash, vec!["Disc 1".into()], "Side A".into())).unwrap();
+    w.press_there("rf-go");
+    w.settle();
+    assert!(!w.renaming_open());
+    assert_eq!(w.toast(), "The folder whose files you were renaming is gone");
+}
+
+/// A name that is too long has a box of several lines. What is pasted there is taken as one, and Enter is no part of it.
+#[gpui_kit::test]
+fn a_pasted_line_break_is_a_space(cx: &mut TestAppContext) {
+    for (text, name) in [("Other\r\nname\n", "Other name.mkv"), ("One line", "One line.mkv")] {
+        let mut w = renaming(cx, Look::Tablo);
+        let (finale, first, long) = (w.file("finale"), w.file("episode 12"), w.file("How the keeper"));
+        w.press_there(&format!("rf-ready-{finale}"));
+        w.press_there(&format!("rf-two-{first}"));
+        w.press_there(&format!("rf-name-{long}"));
+        w.keys("ctrl-a");
+        w.clip(text);
+        w.keys("ctrl-v");
+        w.frames(2);
+        w.keys("enter");
+        w.frames(2);
+        w.press_there("rf-go");
+        w.settle();
+        assert!(!w.renaming_open(), "{text:?}");
+        assert_eq!(w.season_names()[long], format!("Season 1/{name}"));
+    }
+}
+
+/// Closed while it asks for the names, it says all the same that nothing came of it.
+#[gpui_kit::test]
+fn what_was_not_renamed_is_told_after_it_was_closed(cx: &mut TestAppContext) {
+    let mut w = renaming(cx, Look::Tablo);
+    w.answer_all();
+    let hash = w.download("Keeper");
+    let files = w.read(|m| m.backend()).files();
+    block_on(files.rename_path(&hash, vec!["Season 1".into()], "Season 3".into())).unwrap();
+    let before = w.season_names();
+    let (answer, later) = futures::channel::oneshot::channel();
+    crate::api::demo::ANSWER_LATER.set(Some(later));
+    w.press_there("rf-go");
+    w.press_there("rf-cancel");
+    assert!(!w.renaming_open());
+    answer.send(()).unwrap();
+    w.settle();
+    assert_eq!(w.toast(), "The files were not renamed: their names had changed meanwhile");
+    assert_eq!(w.season_names(), before);
+}

@@ -77,6 +77,9 @@ pub use dirs::recent_folders;
 thread_local! {
     /// The next renames of many files are refused, as by a program that holds one of them.
     pub static REFUSE_RENAMES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The next list of files, or change of what is ticked, is answered once this has been sent.
+    pub static ANSWER_LATER: std::cell::Cell<Option<futures::channel::oneshot::Receiver<()>>> =
+        const { std::cell::Cell::new(None) };
 }
 pub use scenario::{DemoAwards, DemoOptions, Scenario};
 use mock::{
@@ -612,6 +615,18 @@ impl DemoCalls {
             return ready(Err(anyhow!(why)));
         }
         ready(f(&mut self.state.lock()))
+    }
+
+    /// `call`, whose answer a test may hold back (`ANSWER_LATER`).
+    fn held<T: Send + 'static>(call: Call<T>) -> Call<T> {
+        #[cfg(test)]
+        if let Some(sent) = ANSWER_LATER.take() {
+            return Box::pin(async move {
+                let _ = sent.await;
+                call.await
+            });
+        }
+        call
     }
 
     /// Answers after `ms`, like the mock's `await sleep(ms)` before its work.

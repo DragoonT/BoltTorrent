@@ -74,6 +74,8 @@ struct PeerMenu {
     at: Point<Pixels>,
     addr: String,
     host: Option<String>,
+    /// The picked peers it was opened for: the list changes under it.
+    picked: Vec<String>,
     /// The menu takes the focus when it is drawn, so Esc reaches it wherever it opened (the
     /// Tablo panel, the drawer, Classic's pane, a details window).
     focus: FocusHandle,
@@ -204,6 +206,7 @@ impl DetailsView {
             at,
             addr: addr.to_owned(),
             host: self.peers.iter().flatten().find(|x| x.addr == addr).and_then(|x| x.host.clone()),
+            picked: self.picked_of::<Peers>(cx),
             focus: cx.focus_handle(),
             focused: std::cell::Cell::new(false),
         });
@@ -328,9 +331,8 @@ impl DetailsView {
         };
         let place = (menu.at, &menu.focus, &menu.focused);
         // Of several picked, what is done to all of them.
-        let picked = self.picked_of::<Peers>(cx);
-        if picked.len() > 1 {
-            let card = self.several_peers_menu(picked, p, cx);
+        if menu.picked.len() > 1 {
+            let card = self.several_peers_menu(menu.picked.clone(), p, cx);
             return Some(ui::menu_at("peer-menu", place, card, Self::esc_peer_menu, close, window, cx));
         }
         let addr = menu.addr.clone();
