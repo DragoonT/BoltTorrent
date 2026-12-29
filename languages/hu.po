@@ -3350,7 +3350,7 @@ msgstr "Javítás"
 #. Russian: Трекеры не работают
 #: crates/bolttorrent_desktop/src/views/list/find.rs
 msgid "No tracker works"
-msgstr "Egy tracker sem működik"
+msgstr "Nincs élő tracker"
 
 #. Russian: Ошибка трекера
 #: crates/bolttorrent_desktop/src/views/list/find.rs
@@ -7773,7 +7773,7 @@ msgstr "Fájlok: {files}"
 #: crates/bolttorrent_desktop/src/views/details/panel/peers.rs
 #, python-brace-format
 msgid "Connected {live}"
-msgstr "Kapcsolódva: {live}"
+msgstr "Aktív: {live}"
 
 #. Russian: Все {known}
 #: crates/bolttorrent_desktop/src/views/details/panel/peers.rs
@@ -25708,7 +25708,7 @@ msgstr "{to} előttről nincs feljegyzés"
 #: crates/bolttorrent_desktop/src/views/settings/vpn/week.rs
 #, python-brace-format
 msgid "Peers saw your usual address for {time}"
-msgstr "A peerek ennyi ideig látták a szokásos címedet: {time}"
+msgstr "Látszott a szokásos címed: {time}"
 
 #. Russian: С {from} ни разу не пропадал
 #: crates/bolttorrent_desktop/src/views/settings/vpn/week.rs

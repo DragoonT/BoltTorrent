@@ -6403,7 +6403,7 @@ msgstr "Rechercher un fichier"
 #. Russian: Найти пира
 #: crates/bolttorrent_desktop/src/views/details/inputs.rs
 msgid "Find a peer"
-msgstr "Rechercher un pair"
+msgstr "Chercher"
 
 #. Russian: нет
 #: crates/bolttorrent_desktop/src/views/details/inputs.rs
@@ -7809,7 +7809,7 @@ msgstr "Donne ↓"
 #. Russian: Отдаём ↑
 #: crates/bolttorrent_desktop/src/views/details/panel/peers.rs
 msgid "We send ↑"
-msgstr "On envoie ↑"
+msgstr "Envoi ↑"
 
 #. Russian: без имени
 #: crates/bolttorrent_desktop/src/views/details/panel/peers.rs
@@ -17443,7 +17443,7 @@ msgstr "Réponses : {done} sur {asked}, en attente : {who}"
 #. Russian: напр. ubuntu 24.04
 #: crates/bolttorrent_desktop/src/views/search.rs
 msgid "e.g. ubuntu 24.04"
-msgstr "p. ex. ubuntu 24.04"
+msgstr "ex. ubuntu 24.04"
 
 #. Russian: от
 #: crates/bolttorrent_desktop/src/views/search.rs
@@ -25708,7 +25708,7 @@ msgstr "Rien n’est enregistré avant {to}"
 #: crates/bolttorrent_desktop/src/views/settings/vpn/week.rs
 #, python-brace-format
 msgid "Peers saw your usual address for {time}"
-msgstr "Les pairs ont vu votre adresse habituelle pendant {time}"
+msgstr "Adresse habituelle visible pendant {time}"
 
 #. Russian: С {from} ни разу не пропадал
 #: crates/bolttorrent_desktop/src/views/settings/vpn/week.rs
@@ -29124,7 +29124,7 @@ msgstr "Ses propres limites"
 #. Russian: Отдано за сутки, график
 #: crates/bolttorrent_desktop/src/layout/columns.rs
 msgid "Sent in 24 hours, a chart"
-msgstr "Envoyé en 24 h, graphique"
+msgstr "Graphique sur 24 h"
 
 #. Russian: Скорость и график
 #: crates/bolttorrent_desktop/src/layout/tablo.rs
@@ -30994,7 +30994,7 @@ msgstr "{left} pas encore vérifiés"
 #: crates/bolttorrent_desktop/src/present/state.rs
 #, python-brace-format
 msgid "{left} on the disk; what is missing downloads meanwhile"
-msgstr "{left} sur le disque ; ce qui manque se télécharge en attendant"
+msgstr "{left} sur le disque ; le reste se télécharge déjà"
 
 #. Russian: Ещё не проверено
 #: crates/bolttorrent_desktop/src/present/state.rs
