@@ -41,7 +41,7 @@ use super::{moves::journal::Stamp, *};
 use crate::{
     disk::{
         self, Endings, INCOMPLETE_EXT, Standing, are_parts_known, drop_parts_folder, is_beside, is_name_taken, make_parts_folder,
-        part_path, standing_of,
+        is_base_there, part_path, standing_of,
     },
     status::PartsGone,
     store::{Parts, PartsIn},
@@ -248,7 +248,8 @@ impl Shared {
             && !files.is_empty()
             // A drive that is away says nothing of it. The download waits for it as well.
             && crate::disk::volume_is_there(&crate::disk::volume_root(&folder))
-            && let Err(e) = make_parts_folder(&folder)
+            // What is new makes the folder it is saved in.
+            && let Err(e) = make_base(&folder).and_then(|()| make_parts_folder(&folder))
         {
             tracing::warn!("\"{}\": the parts of its files left out are made among its files: {e:#}", seed.shown_name());
             self.parts.due.lock().remove(&seed.info_hash);
@@ -469,6 +470,8 @@ impl Shared {
             let (bytes, meta) = read_seed_metainfo(&seed)?;
             let layout = TorrentLayout::of(bytes.clone(), seed.name_rules())?;
             let Some(items) = plan(&seed, &meta, &layout, &[], &aim, &|| false)? else { return Ok(None) };
+            // The person has just chosen the place, and with no file chosen nothing was moved there.
+            make_base(&aim.folder)?;
             make_parts_folder(&aim.folder)?;
             let work = Work { seed, bytes, meta, layout, have: Vec::new(), items };
             let record = write_parts(&work, &aim.folder, &data)?;
@@ -550,7 +553,8 @@ impl Shared {
         let (sh, look) = (self.clone(), seed.clone());
         let looked = tokio::task::spawn_blocking(move || {
             let is_there = match is_beside(&aim.folder) {
-                true => standing_of(&aim.folder, look.drive.as_deref(), || has_files(&look)) != Standing::Away,
+                true => standing_of(&aim.folder, look.drive.as_deref(), || has_files(&look)) != Standing::Away
+                    && disk::is_base_there(&aim.folder),
                 false => aim.folder.is_dir(),
             };
             if !is_there || is_away(&look) {
@@ -775,6 +779,12 @@ fn drive_under(seed: &Seed, folder: &Path) -> Option<PathBuf> {
 fn drive_of_parts(seed: &Seed) -> Option<PathBuf> {
     let parts = seed.parts.as_ref()?;
     parts.drive.clone().or_else(|| drive_under(seed, &parts.folder))
+}
+
+/// Makes the folder things are saved in, for the hidden one in it.
+fn make_base(folder: &Path) -> anyhow::Result<()> {
+    let base = folder.parent().context("bug: no parent")?;
+    std::fs::create_dir_all(base).with_context(|| format!("Could not create {}", base.display()))
 }
 
 /// A file of the download is where the list has it.

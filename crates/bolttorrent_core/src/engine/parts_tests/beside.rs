@@ -753,6 +753,31 @@ async fn a_mount_that_is_a_plain_folder_now() {
     }
 }
 
+/// The person renamed the folder things are saved in while a download stood with an error. It is not made again for the
+/// hidden one, and the list keeps the parts: the person may show where it is now, or name it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_renamed_save_folder_is_not_made_again() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    stop_with_an_error(&case).await;
+    let (dl, films) = (case.w.root().join("dl"), case.w.root().join("films"));
+    fs::rename(&dl, &films).unwrap();
+    for _ in 0..2 {
+        case.sh().parts_round().await;
+    }
+    assert!(!dl.exists(), "{:?}", tree(&dl));
+    assert!(crate::disk::make_parts_folder(&case.folder).is_err() && !dl.exists());
+    assert_eq!(case.told(), Some(case.folder.clone()));
+    case.w.close().await;
+    fs::rename(&films, &dl).unwrap();
+    case.w.open().await;
+    case.round().await;
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    case.whole().await;
+    case.w.close().await;
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

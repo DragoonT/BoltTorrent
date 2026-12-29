@@ -184,10 +184,12 @@ fn drop_if_empty(folder: &Path) {
 
 /// Makes the folder beside the downloads and writes to it, to see that parts can be there. It stays: a record is to name
 /// files in it, and an older version takes a folder that is not there for one that is gone, and never asks anybody for the
-/// pieces with a part in it. On an error nothing of it is left.
+/// pieces with a part in it. On an error nothing of it is left. The folder things are saved in is not made for it: when that
+/// one is gone, the person renamed or removed it.
 pub(crate) fn make_parts_folder(folder: &Path) -> anyhow::Result<()> {
     with_folder(folder, || {
         ensure!(!is_name_taken(folder), "{} is not a folder", folder.display());
+        ensure!(is_base_there(folder), "The folder of {} is not there", folder.display());
         let tried = try_folder(folder);
         if tried.is_err() {
             drop_if_empty(folder);
@@ -196,6 +198,11 @@ pub(crate) fn make_parts_folder(folder: &Path) -> anyhow::Result<()> {
         let tried = if tried.as_ref().is_err_and(is_full) { Ok(()) } else { tried };
         tried.with_context(|| format!("Could not write to {}", folder.display()))
     })
+}
+
+/// The folder things are saved in, which the hidden one is in.
+pub(crate) fn is_base_there(folder: &Path) -> bool {
+    folder.parent().is_some_and(Path::is_dir)
 }
 
 fn is_full(e: &std::io::Error) -> bool {

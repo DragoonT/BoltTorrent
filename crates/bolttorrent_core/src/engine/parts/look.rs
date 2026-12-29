@@ -81,7 +81,6 @@ impl Shared {
         if is_to_come() {
             // Somebody deleted it, or it is a record from elsewhere. Not where a drive is away: that is no place of ours.
             if standing_of(&parts.folder, drive_of_parts(seed).as_deref(), || has_files(seed)) != Standing::Away
-                && parts.folder.parent().is_some_and(Path::is_dir)
                 && let Err(e) = make_parts_folder(&parts.folder)
             {
                 tracing::debug!("{e:#}");
@@ -259,16 +258,20 @@ impl Shared {
                 std::fs::symlink_metadata(f.join(hash)).is_err_and(|e| super::paths::is_absent(&e))
             };
             let gone: Vec<String> = left_behind.get(f).into_iter().flatten().filter(is_gone).cloned().collect();
-            let is_tried = matches!(place, Standing::Here | Standing::Absent) && to_try.contains(f);
-            (place, is_tried && make_parts_folder(f).is_err(), gone)
+            // Without the folder things are saved in there is nothing to try.
+            let is_tried = place == Standing::Here || place == Standing::Absent && is_base_there(f);
+            let is_unfit = is_tried && to_try.contains(f) && make_parts_folder(f).is_err();
+            (place, is_tried, is_unfit, gone)
         };
         let mut hashes = Vec::new();
-        for (folder, (place, is_unfit, gone)) in self.ask_drives(folders, ask).await {
+        for (folder, (place, is_tried, is_unfit, gone)) in self.ask_drives(folders, ask).await {
             if place == Standing::Away {
                 continue;
             }
             let anew = anew.get(&folder).cloned().unwrap_or_default();
-            self.parts.tried.lock().extend(anew.iter().cloned());
+            if is_tried {
+                self.parts.tried.lock().extend(anew.iter().cloned());
+            }
             if place == Standing::Taken {
                 hashes.extend(used[&folder].iter().cloned());
             } else {
