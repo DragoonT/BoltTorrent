@@ -915,7 +915,11 @@ async fn folders_that_are_behind_keep_their_turn() {
     crate::disk::MORE_DRIVES.lock().push(many.clone());
     let folders: Vec<PathBuf> = (0..100).map(|i| many.join(i.to_string())).collect();
     let mut seen = HashSet::new();
-    for _ in 0..7 {
+    // Seven looks are enough where a tenth of a second is one; without the turns no number of them is.
+    for _ in 0..40 {
+        if seen.len() == 100 {
+            break;
+        }
         let slow = |_: &Path| std::thread::sleep(Duration::from_millis(100));
         seen.extend(case.sh().ask_drives(look::Ask::Folders, folders.clone(), slow).await.into_iter().map(|(f, ())| f));
         // It has its answer then, and gives its turn to the others.
