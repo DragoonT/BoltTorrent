@@ -539,13 +539,19 @@ impl Vpns {
     }
 
     /// For what goes through the proxy itself (issue #175): the address of the one that `adapter` is.
-    /// None: it is no proxy. One whose saved password cannot be read leads nowhere.
+    /// None: it is no proxy. One whose saved password cannot be read leads nowhere, and so does one that nobody
+    /// knows any more (`vpn.json` was damaged): it may have been a proxy.
     pub fn proxy_of_adapter(&self, adapter: &str) -> Option<String> {
         let id = adapter.trim().strip_prefix(VIRTUAL)?;
         if let Some(Running { way: Way::Proxy(p), .. }) = self.live.lock().running.get(id) {
             return Some(url_of(p.address()));
         }
-        let kept = self.saved.lock().ways.iter().find(|k| k.id == id && k.kind == KeptKind::Proxy).cloned()?;
+        let Some(kept) = self.all().into_iter().find(|k| k.id == id) else {
+            return Some(crate::route::NOWHERE.to_owned());
+        };
+        if kept.kind != KeptKind::Proxy {
+            return None;
+        }
         let secret = if kept.sealed.is_empty() { Ok(String::new()) } else { self.safe.unprotect(&kept.sealed) };
         let at = secret.and_then(|s| kept.address(&s));
         Some(at.map_or_else(|_| crate::route::NOWHERE.to_owned(), |at| url_of(&at)))

@@ -412,3 +412,19 @@ fn programs_have_their_names_and_places_are_read() {
     }
     assert_eq!(name_of_file(Path::new("/tmp/wg-NL-42.conf")), "wg-NL-42");
 }
+
+/// Issue #175: the list of ways is damaged or gone. What was to go through the proxy goes nowhere then, not
+/// around it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_way_nobody_knows_any_more_is_not_gone_around() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, vpns) = world(dir.path(), None);
+    let file = dir.path().join("nl-ams.conf");
+    std::fs::write(&file, testing::file(([127, 0, 0, 1], 9).into())).unwrap();
+    let tunnel = vpns.add_file(&file).unwrap();
+    let name = |id: &str| if id.starts_with(VIRTUAL) { id.to_owned() } else { format!("{VIRTUAL}{id}") };
+    assert_eq!(vpns.proxy_of_adapter(&name(&tunnel)), None, "a tunnel is no proxy");
+    assert_eq!(vpns.proxy_of_adapter("Ethernet"), None);
+    assert_eq!(vpns.proxy_of_adapter(&name("lost")).as_deref(), Some(crate::route::NOWHERE));
+    engine.shutdown().await;
+}
