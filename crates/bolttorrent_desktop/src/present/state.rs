@@ -359,6 +359,61 @@ pub fn check_aside(t: &Torrent) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// Issue #181: the place of a torrent among those that wait for the disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// From 1.
+    pub n: u32,
+    /// In the line of checks; else in that of moves.
+    pub check: bool,
+    /// The drive it goes to, where that has a short name.
+    pub to: String,
+}
+
+impl Place {
+    /// "3rd in the line of checks", "to E:, 2nd in line".
+    pub fn words(&self) -> String {
+        let (n, nth) = (self.n, ordinal(self.n));
+        match (self.check, &self.to) {
+            (true, _) => Lf!("{nth} in the line of checks", "{n}-я в очереди проверок"),
+            (false, disk) if disk.is_empty() => Lf!("move is {nth} in line", "перенос, {n}-я в очереди"),
+            (false, disk) => Lf!("to {disk}, {nth} in line", "на {disk}, {n}-я в очереди"),
+        }
+    }
+}
+
+impl Place {
+    /// The same in a narrow column: "Check, 3rd", "To E:, 2nd".
+    pub fn short(&self) -> String {
+        let (n, nth) = (self.n, ordinal(self.n));
+        match (self.check, &self.to) {
+            (true, _) => Lf!("Check, {nth}", "Проверка, {n}-я"),
+            (false, disk) if disk.is_empty() => Lf!("Move, {nth}", "Перенос, {n}-я"),
+            (false, disk) => Lf!("To {disk}, {nth}", "На {disk}, {n}-я"),
+        }
+    }
+
+    /// Its torrent waits as `Place` says: the engine's list may be a moment older than the state.
+    pub fn holds(&self, t: &Torrent) -> bool {
+        match self.check {
+            true => t.asked.is_none() && t.check_waits(),
+            false => t.state != StateName::Error && !t.state.on_files(),
+        }
+    }
+}
+
+/// `check_aside` with the place in the line where that is known.
+pub fn check_aside_at(t: &Torrent, place: Option<&Place>) -> Option<(&'static str, String)> {
+    let (word, what) = check_aside(t)?;
+    let place = place.filter(|p| p.check && p.holds(t));
+    Some((word, place.map_or_else(|| what.to_owned(), Place::words)))
+}
+
+/// The place in the line of moves: it goes on as it is until then, so this stands beside its state.
+pub fn move_aside(t: &Torrent, place: Option<&Place>) -> Option<String> {
+    place.filter(|p| !p.check && p.holds(t)).map(Place::words)
+}
+
 /// Issue #9: what the check of the files reads now, as the details say it: the word, then the
 /// file and how far into it («Checking» · «Episode 3.mkv, 1.2 GB of 4.0 GB»). A quick check of
 /// the saved progress reads a few pieces of each file: it counts them. None while nothing is read.

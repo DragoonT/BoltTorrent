@@ -296,6 +296,8 @@ impl State {
             sess_down: 9.8 * GB,
             log_lines: Vec::new(),
             creating: None,
+            #[cfg(test)]
+            test_jobs: Default::default(),
             create_cancelled: false,
             lost_since: None,
             previews: HashMap::new(),
@@ -447,6 +449,7 @@ impl State {
                 Scenario::Slow => slow::seeds(),
                 Scenario::Reserving => slow::reserving(),
                 Scenario::Jobs => disk_jobs::seeds(),
+                Scenario::Moves | Scenario::MoveStands => disk_jobs::moves(),
                 Scenario::Chosen => check_files::seeds(),
                 _ => seeds(),
             };
@@ -503,6 +506,8 @@ impl State {
             | Scenario::Waking
             | Scenario::Reserving
             | Scenario::Jobs
+            | Scenario::Moves
+            | Scenario::MoveStands
             | Scenario::Slow => {
                 self.link = Link::Waiting {
                     reason: NO_ADAPTER.into(),
@@ -551,7 +556,7 @@ impl State {
                 t.t.check_fraction = Some(share);
             }
         }
-        if scenario == Scenario::Jobs {
+        if scenario.disk() {
             disk_jobs::set(self);
         }
         if scenario == Scenario::Chosen {
@@ -829,7 +834,7 @@ impl State {
         if scenario == Scenario::Lost {
             ev(self, 95, EventKind::AdapterLost, NO_ADAPTER, None);
         }
-        if scenario.plain() || matches!(scenario, Scenario::Waking | Scenario::Slow | Scenario::Reserving | Scenario::Jobs) {
+        if scenario.plain() || scenario.disk() || matches!(scenario, Scenario::Waking | Scenario::Slow | Scenario::Reserving) {
             self.log.retain(|e| e.scope != Some(Kind::Air));
         }
         if scenario == Scenario::Miles {

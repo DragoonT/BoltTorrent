@@ -130,7 +130,7 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
   --open <what>              details | gate | settings | logs | rss | search | create |
                              addpeers | remove | palette | keys | mini | stats | look |
                              stats-window | details-window | links | edit | limits | speeds |
-                             speed | events | achievements | sessionstats | plugins | fixes | health | space |
+                             speed | events | achievements | sessionstats | plugins | fixes | disk | health | space |
                              month | updates | remote | exportsettings | importsettings |
                              several | share | news | whatsnew | gate-window |
                              several-window | links-window
@@ -163,6 +163,8 @@ pub const HELP: &str = "bolttorrent: BoltTorrent's window on GPUI + GPUI Kit
              plain           no VPN and no Air: what most people see
              unreached       plain with what Settings can help with: a busy port, nobody gets in
              few             four seeds whose long names differ only at the end
+             moves           one torrent moves to another drive, three wait
+             movestands      the same, and nothing has moved for four minutes
              season          a season to be renamed, and recordings on two discs
              again           two finished downloads, one refused by its trackers for hours
              full            hardly any room on a disk («Free up space»)
@@ -309,7 +311,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 )
             }
             "--open" => {
-                const OPEN: [&str; 49] = [
+                const OPEN: [&str; 50] = [
                     // What a newer version brings (`--update`), and what this one did.
                     "news",
                     "whatsnew",
@@ -328,6 +330,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     "updates",
                     // The list «Что починить» (round 14).
                     "fixes",
+                    // The list «Что делает диск» (issue #181).
+                    "disk",
                     // The lock, the question before quitting, the log's Peers page.
                     "lock",
                     // The lock after somebody asked to quit (issue #161).

@@ -1,5 +1,5 @@
 //! The status bar, 28 px high: what stands nowhere else in the window. The peers, what this run of
-//! BoltTorrent moved, the room left on the downloads' disk (a click frees some, `dialogs::space`;
+//! BoltTorrent moved, what the disk is doing while it is (`views::disk`), the room left on the downloads' disk (a click frees some, `dialogs::space`;
 //! amber when the queue needs more than there is) and the journal's button. The speeds are here only
 //! while no tile tells them; the limits are the title bar's. What only an engineer reads (TCP
 //! attempts, DHT nodes, the uptime) stands in the tooltips (round 25). The session numbers come from
@@ -23,6 +23,7 @@ use crate::{
     views::{
         classic::drive_of,
         dialogs::space,
+        disk,
         fixes::disk_of,
         hero,
         popup::RightMenu as _,
@@ -39,7 +40,7 @@ const ICON: f32 = 11. + 4.;
 const BUTTON: f32 = 12.;
 
 /// The parts that step aside when the bar is short of room (a narrow window, big text). The
-/// speeds and the Log button always stay.
+/// speeds, the Log button and what the disk is doing always stay: a trouble has to be seen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Keep {
     peers: bool,
@@ -53,6 +54,8 @@ struct Widths {
     /// The speeds and the Log button: they always stay.
     speeds: f32,
     log: f32,
+    /// What the disk is doing: it stays as well, while there is something to say.
+    disk: f32,
     peers: f32,
     session: f32,
     free: f32,
@@ -65,6 +68,7 @@ fn total(w: &Widths, k: &Keep) -> f32 {
         w.speeds,
         if k.peers { w.peers } else { 0. },
         if k.session { w.session } else { 0. },
+        w.disk,
         if k.free { w.free } else { 0. },
         w.log,
     ];
@@ -101,6 +105,8 @@ pub struct StatusBarView {
     /// место» closes.
     free: Option<(String, u64)>,
     freeing: bool,
+    /// What the disk is doing, as the bar says it.
+    disk: Option<disk::Line>,
 }
 
 impl StatusBarView {
@@ -111,6 +117,15 @@ impl StatusBarView {
                 this.ask_free(cx);
             }
             cx.notify();
+        })
+        .detach();
+        let now = model.read(cx).disk.now.clone();
+        cx.observe(&now, |this, now, cx| {
+            let line = disk::line(&now.read(cx).jobs);
+            if this.disk != line {
+                this.disk = line;
+                cx.notify();
+            }
         })
         .detach();
         let api = model.read(cx).backend().stats();
@@ -143,7 +158,7 @@ impl StatusBarView {
             }
         })
         .detach();
-        Self { model, stats: None, free: None, freeing: false }
+        Self { model, stats: None, free: None, freeing: false, disk: None }
     }
 
     /// Asks for the room on the disk new downloads go to; false while their folder is not known.
@@ -265,6 +280,7 @@ impl Render for StatusBarView {
             let w = Widths {
                 speeds: if told { 0. } else { 2. * (ICON + widest) + GAP },
                 log: 16. + 11. + 6. + tw(Some(L("Log", "Журнал"))),
+                disk: self.disk.as_ref().map_or(0., |l| BUTTON + ICON + 1. + tw(Some(&l.text))),
                 peers: peers.as_deref().map_or(0., |s| ICON + tw(Some(s))),
                 session: session.as_deref().map_or(0., |s| BUTTON + tw(Some(s))),
                 free: free
@@ -378,6 +394,29 @@ impl Render for StatusBarView {
 
         let (hover_bg, hover_fg) = (p.raise_2, p.text);
         let press = pressed(hover_bg, hover_fg);
+        if let Some(line) = &self.disk {
+            let open = m.disk.open;
+            bar = bar.child(
+                part("sb-disk", L("What the disk is doing", "Что делает диск").to_owned())
+                    .debug_selector(|| "disk-line".into())
+                    .relative()
+                    .text_color(if line.hurt { p.amber } else { p.text_2 })
+                    .when(open, |d| d.bg(hover_bg))
+                    .px(px(6.))
+                    .h(px(22.))
+                    .rounded(theme::r(4.))
+                    .cursor_pointer()
+                    .key_stop()
+                    .hover(move |s| s.bg(hover_bg))
+                    .active(move |s| s.bg(press))
+                    .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, _, cx| {
+                        this.model.update(cx, |m, cx| disk::press_line(m, e, cx));
+                    }))
+                    .child(disk::probe(m))
+                    .child(theme::svg_icon_inherit_as(line.icon, 12., true))
+                    .child(line.text.clone()),
+            );
+        }
         if let Some(free) = free.filter(|_| keep.free) {
             let said = free.clone();
             bar = bar.child(
@@ -436,7 +475,7 @@ mod tests {
     use super::*;
 
     fn widths() -> Widths {
-        Widths { speeds: 150., log: 70., peers: 60., session: 160., free: 120. }
+        Widths { speeds: 150., log: 70., disk: 0., peers: 60., session: 160., free: 120. }
     }
 
     #[test]
@@ -457,6 +496,10 @@ mod tests {
         let k = keep(&w, 100.);
         assert_eq!(k, Keep::default());
         assert_eq!(total(&w, &k), PAD + 150. + 70. + 2. * GAP);
+        // What the disk is doing takes the room of the others, and stays when they are gone.
+        let busy = Widths { disk: 140., ..w };
+        assert_eq!(keep(&busy, full), Keep { session: false, peers: true, free: true });
+        assert_eq!(total(&busy, &keep(&busy, 100.)), PAD + 150. + 140. + 70. + 3. * GAP);
         // Told by the tiles they take no room.
         assert_eq!(total(&Widths { speeds: 0., ..w }, &k), PAD + 70. + GAP);
     }

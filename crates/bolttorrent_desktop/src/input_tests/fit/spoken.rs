@@ -25,7 +25,8 @@ fn a_name(text: &str, scene: &Scene) -> bool {
         || text.strip_prefix("BoltTorrent").is_some_and(version)
         || text.trim_start_matches(['⌘', '⇧', '⌥', '⌃']).chars().count() == 1
         || text.contains(":\\")
-        || text.ends_with(':') && text.len() == 2
+        // A drive, also between two facts of a line.
+        || matches!(text.trim_matches([' ', '·']), t if t.ends_with(':') && t.len() == 2)
         || matches!(scene.open(), "news" | "whatsnew")
 }
 

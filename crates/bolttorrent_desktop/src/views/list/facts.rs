@@ -11,7 +11,7 @@ use crate::{
     miles::{self, mile},
     model::DetailsTab,
     present::{
-        asked_again, check_aside, copies, error_brief, line, place_in_line, rest_words, share_unknown, state_word,
+        Place, asked_again, check_aside, check_aside_at, copies, error_brief, line, move_aside, place_in_line, rest_words, share_unknown, state_word,
         time_limit, tracker_fact,
     },
     stops::{Stop, limit_facts_short},
@@ -105,7 +105,8 @@ impl Label {
 }
 
 impl Second {
-    pub fn of(t: &Torrent) -> Second {
+    /// `place`: where it waits for the disk (issue #181).
+    pub fn of(t: &Torrent, place: Option<&Place>) -> Second {
         let unknown = t.direct.as_ref().is_some_and(|d| !d.size_known && !t.finished);
         let size = match unknown {
             true => L("size unknown", "размер неизвестен").to_owned(),
@@ -117,7 +118,7 @@ impl Second {
         }
         labels.extend(t.category.iter().cloned().map(Label::Category));
         labels.extend(t.tags.iter().cloned().map(Label::Tag));
-        Second { size, labels, said: said(t) }
+        Second { size, labels, said: said(t, place) }
     }
 }
 
@@ -137,7 +138,7 @@ impl Said {
     }
 }
 
-fn said(t: &Torrent) -> Option<Said> {
+fn said(t: &Torrent, place: Option<&Place>) -> Option<Said> {
     if t.state == StateName::Error {
         // The whole of it where it fits, or its first sentence: never the beginning of a sentence whose end says what
         // to do.
@@ -161,7 +162,7 @@ fn said(t: &Torrent) -> Option<Said> {
         let long = L("a moved file's original stays", "оригинал перенесённого файла остался");
         return amber(vec![long.to_owned(), L("original not deleted", "оригинал не удалён").to_owned()], None);
     }
-    let why = reasons(t);
+    let why = reasons(t, place);
     // The last of several goes first.
     let forms: Vec<String> = (1..=why.len()).rev().map(|n| why[..n].join(" · ")).collect();
     (!forms.is_empty()).then_some(Said { forms, ink: Ink::Quiet, leads: None })
@@ -189,9 +190,10 @@ fn silent() -> Vec<String> {
 
 /// Why it stands or what it waits for, where the word at the right end does not say it all; where a file from a
 /// link comes from.
-fn reasons(t: &Torrent) -> Vec<String> {
+fn reasons(t: &Torrent, place: Option<&Place>) -> Vec<String> {
     let mut v = Vec::new();
-    v.extend(check_aside(t).map(|(_, aside)| aside.to_owned()));
+    v.extend(check_aside_at(t, place).map(|(_, aside)| aside));
+    v.extend(move_aside(t, place));
     match Stop::of(t) {
         Some(Stop::Limit) => v.extend(limit_facts_short(t)),
         Some(stop @ (Stop::LowDisk | Stop::PartFound | Stop::NoFiles)) => v.push(stop.aside(t)),
@@ -528,7 +530,7 @@ mod tests {
         let _g = own_lang();
         set_lang(Lang::En);
         let now = |t: &Torrent| Now::of(t, None, None).text().to_owned();
-        let why = |t: &Torrent| Second::of(t).said.map(|s| (s.forms[0].clone(), s.ink));
+        let why = |t: &Torrent| Second::of(t, None).said.map(|s| (s.forms[0].clone(), s.ink));
         let mut t = torrent("t", Kind::Intake, StateName::Paused);
         assert_eq!((now(&t), why(&t)), ("Paused".into(), None));
         t.pause_reason = Some(PauseReason::DiskGuard);
@@ -560,7 +562,7 @@ mod tests {
         let _g = own_lang();
         set_lang(Lang::En);
         let mut t = seed(41.);
-        assert_eq!(Second::of(&t).said, None);
+        assert_eq!(Second::of(&t, None).said, None);
         t.trackers = vec![Tracker {
             host: "t.example".into(),
             seeders: None,
@@ -578,7 +580,7 @@ mod tests {
         // From the first moment, and the same words once it is long silent.
         for running in [10, 4 * 3600] {
             t.running_secs = running;
-            let said = Second::of(&t).said.unwrap();
+            let said = Second::of(&t, None).said.unwrap();
             assert_eq!((said.forms[0].as_str(), said.ink, said.leads), ("Tracker not working", Ink::Amber, Some(DetailsTab::Trackers)));
         }
     }
@@ -601,7 +603,7 @@ mod tests {
     fn labels_stand_in_their_order() {
         let mut t = seed(1.);
         (t.forced, t.category, t.tags) = (true, Some("Films".into()), vec!["a".into(), "b".into()]);
-        let of = Second::of(&t);
+        let of = Second::of(&t, None);
         assert_eq!(of.labels, [Label::Forced, Label::Category("Films".into()), Label::Tag("a".into()), Label::Tag("b".into())]);
         assert_eq!(plain(of.size), "2.0 GB");
     }

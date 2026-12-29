@@ -115,6 +115,8 @@ pub struct AppModel {
     pub adding: Adding,
     /// The list «Что починить».
     pub fixes: FixesList,
+    /// What the disk is doing (issue #181).
+    pub disk: crate::views::disk::DiskWatch,
     pub toaster: Toaster,
     ranks: RanksState,
     /// The main window is on screen (not hidden in the tray, minimized or covered): the views'
@@ -171,6 +173,7 @@ impl AppModel {
             dialogs: Default::default(),
             remote_saved,
             fixes: Default::default(),
+            disk: crate::views::disk::DiskWatch::new(cx),
             low: false,
             toaster: Default::default(),
             awards: Default::default(),
@@ -193,6 +196,7 @@ impl AppModel {
         // Whatever changes the tab or the selection tells the model's watchers.
         cx.observe_self(Self::note_open).detach();
         m.connect(cx);
+        m.watch_disk(cx);
         m
     }
 
@@ -610,6 +614,8 @@ impl AppModel {
                 let list = std::mem::take(&mut self.awards.states);
                 self.set_achievements(list, cx);
                 self.tell_grown(cx);
+                // Nothing was asked meanwhile.
+                self.watch_disk(cx);
                 cx.notify();
             }
         }

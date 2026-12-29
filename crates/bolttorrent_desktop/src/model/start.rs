@@ -169,6 +169,7 @@ impl AppModel {
             Some("remote") => self.dialogs.remote_open = true,
             Some("plugins") => self.dialogs.plugins_open = true,
             Some("fixes") => self.open_fixes(true, cx),
+            Some("disk") => self.open_disk(true, cx),
             Some("addpeers") => self.dialogs.add_peers_for = pick.clone(),
             Some("renamefiles") => {
                 let files = |t: &&Torrent| crate::views::dialogs::rename_files::can(t);

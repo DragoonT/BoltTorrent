@@ -71,6 +71,10 @@ pub enum Scenario {
     /// Everything the disk can be busy with, and everything that can wait for it (issue #181,
     /// `demo/disk_jobs.rs`).
     Jobs,
+    /// A torrent moves to another drive and three wait for it (`demo/disk_jobs.rs`).
+    Moves,
+    /// The same, and nothing has moved for four minutes.
+    MoveStands,
     /// Chosen files of a download checked, each with another result, and such a check under way
     /// (issue #42, `demo/check_files.rs`).
     Chosen,
@@ -168,6 +172,8 @@ impl Scenario {
             "slow" => Some(Scenario::Slow),
             "reserving" => Some(Scenario::Reserving),
             "jobs" => Some(Scenario::Jobs),
+            "moves" => Some(Scenario::Moves),
+            "movestands" => Some(Scenario::MoveStands),
             "chosen" => Some(Scenario::Chosen),
             "unticked" => Some(Scenario::Unticked),
             "bans" => Some(Scenario::Bans),
@@ -190,6 +196,11 @@ impl Scenario {
             "vpntwo" => Some(Scenario::VpnTwo),
             _ => None,
         }
+    }
+
+    /// What the disk does is what is to be seen (`demo/disk_jobs.rs`).
+    pub(super) fn disk(self) -> bool {
+        matches!(self, Scenario::Jobs | Scenario::Moves | Scenario::MoveStands)
     }
 
     /// As most people have it: the regular network, no Air.

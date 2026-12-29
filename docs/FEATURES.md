@@ -154,6 +154,8 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   torrent uses stay
 - For a download that was never finished the box is ticked already when its files go to the bin and all of them came
   through BoltTorrent. It is not when some of them were in the folder before
+- **What the disk is doing**: while it is busy the status bar says with what, how far it is and how many wait. A click opens
+  the list; it turns amber when work stands still or waits for a drive.
 - **Free up space**: click the free space at the bottom of the window. What you downloaded is listed biggest first, or
   longest without uploads. Tick what can go, then delete it or move it to another disk
 - Downloaded files get the Mark of the Web, on a Mac the quarantine mark, so the system checks them before opening. On by

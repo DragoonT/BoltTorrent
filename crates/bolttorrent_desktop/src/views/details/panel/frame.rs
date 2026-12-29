@@ -341,6 +341,17 @@ impl DetailsView {
         if self.tab == DetailsTab::Overview && red || told && stands {
             rest.clear();
         }
+        // Issue #181: where it waits for the disk; the plate does not say that.
+        {
+            let places = &self.model.read(cx).disk.places;
+            let at = places.get(&t.info_hash).filter(|at| at.holds(t));
+            match at {
+                Some(at) if at.check => rest = at.words(),
+                Some(at) if rest.is_empty() => rest = at.words(),
+                Some(at) => rest += &format!(" · {}", at.words()),
+                None => {}
+            }
+        }
         // What follows the state's word goes to a line of its own where the whole status would be
         // cut on one ("· в очереди пров…"); once it did for this torrent in this room, it stays.
         let split = self.room.is_some_and(|room| {

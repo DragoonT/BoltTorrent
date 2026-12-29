@@ -41,6 +41,8 @@ mod classic;
 /// The polish of Classic: rows of each density, the filter line, qBittorrent's keys, the menus.
 mod polish_classic;
 mod details;
+/// Issue #181: what the disk is doing.
+mod disk;
 /// Issue #67: torrents of qBittorrent follow their category and Settings.
 mod follow_category;
 /// Round 13: the chart's marks, Classic's empty pane and toasts, Settings' two groups.

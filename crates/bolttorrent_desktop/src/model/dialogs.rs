@@ -470,6 +470,7 @@ impl AppModel {
     /// Every dialog closes at once (the lock comes over the window).
     pub fn close_all_dialogs(&mut self, cx: &mut Context<Self>) {
         self.fixes.open = false;
+        self.disk.open = false;
         self.adding.gate = None;
         self.dialogs.close_all();
         self.win.confirm = None;
@@ -496,7 +497,7 @@ impl AppModel {
         false
     }
 
-    /// Esc: closes the dialog on top; outside dialogs the list «Что починить», the drawer, else
+    /// Esc: closes the dialog on top; outside dialogs the lists «Что починить» and «Что делает диск», the drawer, else
     /// the brush, else the newest toast.
     pub fn escape(&mut self, cx: &mut Context<Self>) {
         if self.close_top_dialog(cx) {
@@ -504,6 +505,10 @@ impl AppModel {
         }
         if self.fixes.open {
             self.open_fixes(false, cx);
+            return;
+        }
+        if self.disk.open {
+            self.open_disk(false, cx);
             return;
         }
         if self.panes.drawer.is_some() {
