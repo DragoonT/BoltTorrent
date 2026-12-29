@@ -90,7 +90,7 @@ impl SettingsApi for DemoCalls {
         })
     }
 
-    fn set_parts_in(&self, place: PartsIn) -> Call<()> {
+    fn set_parts_in(&self, place: Option<PartsIn>) -> Call<()> {
         self.now(|s| {
             s.settings.parts_in = place;
             s.parts_gone = None;

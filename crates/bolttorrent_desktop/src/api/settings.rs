@@ -38,7 +38,7 @@ pub trait SettingsApi: Send + Sync + 'static {
     fn set_incomplete_suffix(&self, suffix: String) -> Call<()>;
     /// Issue #55: the folder for parts of files that are not chosen, or None. Also where it is
     /// now, when it was moved.
-    fn set_parts_in(&self, place: PartsIn) -> Call<()>;
+    fn set_parts_in(&self, place: Option<PartsIn>) -> Call<()>;
     fn set_max_active(&self, n: u32) -> Call<()>;
     fn set_default_ratio(&self, ratio: Option<f32>) -> Call<()>;
     /// The share limit action, inactive seeding time, match all, the overall queue cap and the

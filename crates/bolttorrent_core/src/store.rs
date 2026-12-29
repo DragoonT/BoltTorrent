@@ -257,11 +257,17 @@ impl EngineSettings {
         }
     }
 
-    pub(crate) fn set_parts_in(&mut self, place: PartsIn) {
+    /// The same as the person said it. None: they never did, and what was in the list before stays as it is.
+    pub fn parts_chosen(&self) -> Option<PartsIn> {
+        (self.parts_folder.is_some() || self.parts_place.is_some()).then(|| self.parts_in())
+    }
+
+    pub(crate) fn set_parts_in(&mut self, place: Option<PartsIn>) {
         (self.parts_folder, self.parts_place) = match place {
-            PartsIn::Folder(folder) => (Some(folder), None),
-            PartsIn::Beside => (None, Some(PartsPlace::Beside)),
-            PartsIn::Among => (None, Some(PartsPlace::Among)),
+            Some(PartsIn::Folder(folder)) => (Some(folder), None),
+            Some(PartsIn::Beside) => (None, Some(PartsPlace::Beside)),
+            Some(PartsIn::Among) => (None, Some(PartsPlace::Among)),
+            None => (None, None),
         };
     }
 }

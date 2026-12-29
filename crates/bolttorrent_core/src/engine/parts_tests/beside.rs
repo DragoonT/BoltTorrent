@@ -108,6 +108,28 @@ async fn what_was_in_the_list_waits_for_a_word() {
     case.w.close().await;
 }
 
+/// The choice is taken back before anything came of it: it is as if nobody had chosen, and what was in the list stays as
+/// it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_choice_taken_back_is_none() {
+    let mut case = new_download().await;
+    case.is_an_old_one().await;
+    case.w.reopen().await;
+    let before = tree(&case.w.root().join("dl"));
+    for place in [PartsIn::Among, PartsIn::Beside] {
+        case.w.engine().set_parts_in(place).await.unwrap();
+        case.w.engine().set_parts_in(None).await.unwrap();
+        assert_eq!(case.sh().parts_choice(), (PartsIn::Beside, false));
+        for _ in 0..2 {
+            case.round().await;
+        }
+        assert_eq!((tree(&case.w.root().join("dl")), case.w.seed().parts), (before.clone(), None));
+    }
+    let text = serde_json::to_value(&case.sh().store.lock().settings).unwrap();
+    assert!(text.get("parts_place").is_none() && text.get("parts_folder").is_none());
+    case.w.close().await;
+}
+
 /// A folder of the person's own stays theirs over the update. From there the parts go beside the download when the
 /// person says so, and back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -949,7 +971,7 @@ fn the_choice_is_kept_for_older_versions_too() {
         (PartsIn::Among, None),
         (PartsIn::Folder(own.clone()), Some(serde_json::json!("/parts"))),
     ] {
-        settings.set_parts_in(place.clone());
+        settings.set_parts_in(Some(place.clone()));
         let mut text = serde_json::to_value(&settings).unwrap();
         assert_eq!(text.get("parts_folder"), folder.as_ref(), "all an older version knows");
         let back: EngineSettings = serde_json::from_value(text.clone()).unwrap();

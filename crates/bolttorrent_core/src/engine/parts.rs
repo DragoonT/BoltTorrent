@@ -466,12 +466,13 @@ pub(super) fn came_along(seed: &Seed, folder: &Path, multi_file: bool) -> Option
 impl Engine {
     /// Where the parts of files left out go (issues #55, #180), chosen by the person. A folder for all of them is
     /// made when it is not there. Downloads whose parts are elsewhere are brought in line one after the other; with
-    /// `Among` they stay where they are.
+    /// `Among` they stay where they are. None takes the choice back, as if there had been none: what the program does by
+    /// itself, and nothing for the downloads of the list.
     pub fn set_parts_in(
         &self,
-        place: PartsIn,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static + use<> {
-        let checked = match place {
+        place: impl Into<Option<PartsIn>>,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send + 'static {
+        let checked = place.into().map(|place| match place {
             PartsIn::Folder(folder) if folder.as_os_str().is_empty() => Err(anyhow!("Choose a folder")),
             // Such a folder is hidden, and goes when it is empty. One that has it from before stays the person's.
             PartsIn::Folder(folder) if !disk::is_own_folder(&folder) && has_our_name(&folder) => Err(anyhow!(
@@ -481,11 +482,12 @@ impl Engine {
                 .with_context(|| format!("{} is not a valid folder path", folder.display()))
                 .map(PartsIn::Folder),
             place => Ok(place),
-        };
+        });
+        let checked = checked.transpose();
         let sh = self.shared.clone();
         let update = checked.map(|place| {
             let made = match &place {
-                PartsIn::Folder(folder) => Some(folder.clone()),
+                Some(PartsIn::Folder(folder)) => Some(folder.clone()),
                 _ => None,
             };
             let update = self.update_settings(move |s| {
@@ -568,8 +570,7 @@ impl Shared {
     /// Where the parts go, and whether the person ever said so.
     fn parts_choice(&self) -> (PartsIn, bool) {
         let store = self.store.lock();
-        let is_said = store.settings.parts_folder.is_some() || store.settings.parts_place.is_some();
-        (store.settings.parts_in(), is_said)
+        (store.settings.parts_in(), store.settings.parts_chosen().is_some())
     }
 
     /// The folder for its parts beside `seed`, where it is now.

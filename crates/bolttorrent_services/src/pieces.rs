@@ -53,7 +53,7 @@ impl Services {
     }
 
     /// Where parts of files left out go (`Engine::set_parts_in`).
-    pub async fn set_parts_in(&self, place: PartsIn) -> Result<()> {
+    pub async fn set_parts_in(&self, place: Option<PartsIn>) -> Result<()> {
         self.state.engine.set_parts_in(place).await
     }
 

@@ -331,9 +331,9 @@ fn the_folder_for_parts_is_chosen_and_asked_for_when_it_is_gone(cx: &mut TestApp
             w.cx.run_until_parked();
             let now = futures::executor::block_on(demo.snapshot()).unwrap();
             match now.settings.parts_in {
-                PartsIn::Folder(folder) => Some(folder.display().to_string()),
+                Some(PartsIn::Folder(folder)) => Some(folder.display().to_string()),
                 place => {
-                    assert_eq!(place, PartsIn::Beside, "nobody chose another place");
+                    assert_eq!(place, None, "nobody chose a place");
                     None
                 }
             }
@@ -372,7 +372,7 @@ fn the_folder_for_parts_is_chosen_and_asked_for_when_it_is_gone(cx: &mut TestApp
             w.click_at(item);
             w.cx.run_until_parked();
             let now = futures::executor::block_on(demo.snapshot()).unwrap();
-            assert_eq!(now.settings.parts_in, place, "{look:?}");
+            assert_eq!(now.settings.parts_in, Some(place), "{look:?}");
             w.frames(2);
             assert!(!w.drawn("set-parts-own-pick"));
         }

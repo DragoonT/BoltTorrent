@@ -576,7 +576,7 @@ impl Shared {
         for layout in self.layouts.lock().values() {
             layout.set_incomplete_ext(after.incomplete_ext);
         }
-        if before.parts_in() != after.parts_in() || before.parts_place != after.parts_place {
+        if before.parts_chosen() != after.parts_chosen() {
             self.parts.look_again();
         }
         if before.banned != after.banned {

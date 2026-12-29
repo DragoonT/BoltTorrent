@@ -542,7 +542,7 @@ pub struct EngineSettings {
     /// Each finished file leaves the folder for incomplete downloads at once.
     pub move_completed_files: bool,
     /// Where parts of files that are not chosen are kept (issues #55, #180).
-    pub parts_in: PartsIn,
+    pub parts_in: Option<PartsIn>,
     /// Share limit action, inactive seeding time, match all, overall queue cap, slow torrents.
     pub share: ShareSettings,
     /// Rate-limit rules, upload slots, outgoing connections of seeds, requests per peer.

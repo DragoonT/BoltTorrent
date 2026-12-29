@@ -171,7 +171,8 @@ impl SettingsView {
             Folder,
             Among,
         }
-        let (now, hint) = match &s.parts_in {
+        let place = s.parts_in.clone().unwrap_or_default();
+        let (now, hint) = match &place {
             PartsIn::Beside => (Place::Beside, L(
                 "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need lies in a hidden folder beside the download, on the same drive, and the torrent's folder has only your files.",
                 "На стыке выбранного и\u{a0}невыбранного файла качается немного от обоих. Лишнее лежит в\u{a0}скрытой папке рядом с\u{a0}загрузкой, на том же диске, а\u{a0}в папке раздачи только ваши файлы",
@@ -192,19 +193,20 @@ impl SettingsView {
         ];
         let control = ui::choice("set-parts-place", &items, now, p, |place| {
             Box::new(cx.listener(move |this, _, _, cx| match place {
-                Place::Beside => this.save_parts(PartsIn::Beside, cx),
-                Place::Among => this.save_parts(PartsIn::Among, cx),
+                Place::Beside => this.save_parts(Some(PartsIn::Beside), cx),
+                Place::Among => this.save_parts(Some(PartsIn::Among), cx),
                 // Nothing changes until there is a folder.
                 Place::Folder => this.pick_path(true, cx, |this, f, cx| {
-                    this.save_parts(PartsIn::Folder(f.into()), cx);
+                    this.save_parts(Some(PartsIn::Folder(f.into())), cx);
                 }),
             }))
         });
         let row = ui::Row::new("set-parts-folder", L("Parts of unchosen files", "Части невыбранных файлов"))
             .hint(hint)
             .control(control)
-            .changed(now != Place::Beside, cx.listener(|this, _, _, cx| this.save_parts(PartsIn::Beside, cx)));
-        let PartsIn::Folder(folder) = &s.parts_in else { return (row, None) };
+            // Back to what nobody chose: the downloads of the list stay as they are.
+            .changed(now != Place::Beside, cx.listener(|this, _, _, cx| this.save_parts(None, cx)));
+        let PartsIn::Folder(folder) = &place else { return (row, None) };
         let folder = self.folder_row(
             "set-parts-own",
             L("Folder for parts of unchosen files", "Папка для частей невыбранных файлов"),
@@ -213,7 +215,7 @@ impl SettingsView {
             None,
             Rc::new(|this, f: Option<String>, cx| {
                 if let Some(f) = f {
-                    this.save_parts(PartsIn::Folder(PathBuf::from(f)), cx);
+                    this.save_parts(Some(PartsIn::Folder(PathBuf::from(f))), cx);
                 }
             }),
             p,
@@ -222,7 +224,8 @@ impl SettingsView {
         (row, Some(folder.sub(true)))
     }
 
-    pub(super) fn save_parts(&mut self, place: PartsIn, cx: &mut Context<Self>) {
+    /// None: as if nobody had chosen, which is what Undo and the mark of the row bring back.
+    pub(super) fn save_parts(&mut self, place: Option<PartsIn>, cx: &mut Context<Self>) {
         let Some(s) = self.engine(cx) else { return };
         let old = s.parts_in.clone();
         if old == place {

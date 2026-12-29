@@ -1823,7 +1823,7 @@ pub fn parts_folder_dialog(cx: &mut Context<AppModel>) {
             return;
         };
         model.update(cx, |m, cx| {
-            let call = m.backend().settings().set_parts_in(crate::api::PartsIn::Folder(dir.into()));
+            let call = m.backend().settings().set_parts_in(Some(crate::api::PartsIn::Folder(dir.into())));
             let what = L(
                 "Couldn't change the folder for parts of files",
                 "Не удалось сменить папку для частей файлов",

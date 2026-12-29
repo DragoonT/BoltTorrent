@@ -71,7 +71,7 @@ impl SettingsApi for LiveCalls {
         self.call(async move |s| s.set_incomplete_suffix(suffix).await)
     }
 
-    fn set_parts_in(&self, place: PartsIn) -> Call<()> {
+    fn set_parts_in(&self, place: Option<PartsIn>) -> Call<()> {
         self.call(async move |s| s.set_parts_in(place).await)
     }
 

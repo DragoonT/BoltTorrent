@@ -19,12 +19,12 @@ use crate::{
 };
 
 /// A torrent of real files in a folder of the test's own, all there.
-struct Real {
-    root: PathBuf,
-    home: PathBuf,
-    services: Services,
-    hash: String,
-    rt: &'static tokio::runtime::Runtime,
+pub(super) struct Real {
+    pub root: PathBuf,
+    pub home: PathBuf,
+    pub services: Services,
+    pub hash: String,
+    pub rt: &'static tokio::runtime::Runtime,
 }
 
 impl Drop for Real {
@@ -34,22 +34,34 @@ impl Drop for Real {
     }
 }
 
-fn real(name: &str, torrent: &str, files: &[&str]) -> Real {
+pub(super) fn real(name: &str, torrent: &str, files: &[&str]) -> Real {
+    let files: Vec<_> = files.iter().enumerate().map(|(i, f)| (*f, 20_000 + i * 700)).collect();
+    real_by(name, torrent, &files, |config, rt| {
+        let probe = Arc::new(core::SystemProbe::new(config.interface.clone()));
+        core::Engine::start_offline(config, probe, rt).unwrap()
+    })
+}
+
+pub(super) fn real_by(
+    name: &str,
+    torrent: &str,
+    files: &[(&str, usize)],
+    start: impl FnOnce(core::Config, tokio::runtime::Handle) -> core::Engine,
+) -> Real {
     let root = std::env::temp_dir().join(format!("bolt-rename-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let home = root.join("dl").join(torrent);
-    for (i, f) in files.iter().enumerate() {
+    for (i, (f, length)) in files.iter().enumerate() {
         let at = home.join(f);
         fs::create_dir_all(at.parent().unwrap()).unwrap();
-        fs::write(at, vec![i as u8 + 1; 20_000 + i * 700]).unwrap();
+        fs::write(at, vec![i as u8 + 1; *length]).unwrap();
     }
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build().unwrap();
     let rt: &'static _ = Box::leak(Box::new(rt));
     let data = root.join("state");
     fs::create_dir_all(&data).unwrap();
     let config = core::Config { data_dir: Some(data.clone()), ..core::Config::default() };
-    let probe = Arc::new(core::SystemProbe::new(config.interface.clone()));
-    let engine = Arc::new(core::Engine::start_offline(config, probe, rt.handle().clone()).unwrap());
+    let engine = Arc::new(start(config, rt.handle().clone()));
     let services = Services::new(engine, rt.handle().clone(), &data.join("config.toml"), Logging::install("warn"), RunMode::Check);
     let made = root.join("made.torrent");
     let hash = rt.block_on(async {
@@ -84,7 +96,7 @@ fn real(name: &str, torrent: &str, files: &[&str]) -> Real {
     Real { root, home, services, hash, rt }
 }
 
-fn window(cx: &mut TestAppContext, r: &Real) -> Win {
+pub(super) fn window(cx: &mut TestAppContext, r: &Real) -> Win {
     let (tx, _rx) = async_channel::unbounded();
     let backend = LiveBackend::new(r.services.clone(), r.rt.handle().clone(), tx);
     let mut w = open_on(cx, Look::Tablo, backend, Prefs::default(), StartOptions::default());
@@ -100,7 +112,7 @@ fn ask(w: &mut Win, hash: &str) {
     w.tick_until("the names are read", |w| w.drawn("rf-example"));
 }
 
-fn disk(home: &Path) -> Vec<String> {
+pub(super) fn disk(home: &Path) -> Vec<String> {
     fn walk(at: &Path, home: &Path, out: &mut Vec<String>) {
         for e in fs::read_dir(at).unwrap().flatten() {
             let p = e.path();
