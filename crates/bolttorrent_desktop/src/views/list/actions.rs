@@ -813,6 +813,33 @@ fn say_only_torrents<V: 'static>(model: &Entity<AppModel>, name: &str, cx: &mut 
     });
 }
 
+/// "Check files" of these torrents: every file of them is read. Asks first when that is set (Advanced).
+pub(crate) fn check_all_files<V: 'static>(model: &Entity<AppModel>, list: Vec<String>, cx: &mut Context<V>) {
+    let what = L("Couldn't start the check", "Не удалось начать проверку");
+    let ask = model
+        .read(cx)
+        .app
+        .as_ref()
+        .is_some_and(|a| a.behaviour.confirm_recheck);
+    if ask {
+        // "Confirm torrent recheck" (Advanced): the check runs once answered.
+        let n = list.len();
+        let go: crate::model::ToastRun = std::rc::Rc::new(move |m, cx| {
+            let list = list.clone();
+            batch_in(m, what, |t| t.recheck_many(list), None, cx)
+        });
+        model.update(cx, |m, cx| {
+            crate::views::session_ctl::ask(
+                m,
+                crate::views::session_ctl::recheck_question(n, go),
+                cx,
+            )
+        });
+    } else {
+        batch(model, what, |t| t.recheck_many(list), None, cx)
+    }
+}
+
 /// Runs a command on its targets (see the module's comment).
 pub(crate) fn run<V: 'static>(
     model: &Entity<AppModel>,
@@ -875,32 +902,7 @@ pub(crate) fn run<V: 'static>(
                 call(model, what, |b| b.torrents().check_first(list), cx).detach();
             }
         }
-        RowAct::Check => {
-            let list = hashes(&|_| true);
-            let what = L("Couldn't start the check", "Не удалось начать проверку");
-            let ask = model
-                .read(cx)
-                .app
-                .as_ref()
-                .is_some_and(|a| a.behaviour.confirm_recheck);
-            if ask {
-                // "Confirm torrent recheck" (Advanced): the check runs once answered.
-                let n = list.len();
-                let go: crate::model::ToastRun = std::rc::Rc::new(move |m, cx| {
-                    let list = list.clone();
-                    batch_in(m, what, |t| t.recheck_many(list), None, cx)
-                });
-                model.update(cx, |m, cx| {
-                    crate::views::session_ctl::ask(
-                        m,
-                        crate::views::session_ctl::recheck_question(n, go),
-                        cx,
-                    )
-                });
-            } else {
-                batch(model, what, |t| t.recheck_many(list), None, cx)
-            }
-        }
+        RowAct::Check => check_all_files(model, hashes(&|_| true), cx),
         RowAct::MarkComplete => {
             let list = hashes(&super::menu::can_mark_complete);
             crate::views::mark_complete::ask(model, list, cx);

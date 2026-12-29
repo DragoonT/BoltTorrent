@@ -180,3 +180,60 @@ fn a_longer_file_is_checked_cut_and_the_torrent_marked_in_one_go(cx: &mut TestAp
     assert_eq!(verdict(&mut w, &hash, 1), Some(FileVerdict::Whole));
     w.wait(|m| m.torrent(&hash).unwrap().state == StateName::Seeding);
 }
+
+const ALL: &str = "dt-check-files";
+
+/// Issue #194: a button over the list checks every file of the torrent. While they are read it stands where it was, and
+/// does nothing.
+#[gpui_kit::test]
+fn all_files_are_checked_from_a_button_over_them(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::own_lang();
+    crate::i18n::set_lang(Lang::En);
+    for look in [Look::Classic, Look::Tablo] {
+        let mut w = open_with(cx, look, Scenario::Normal, Prefs::default(), StartOptions::default());
+        let hash = files_of(&mut w, look, "Sintel");
+        let checked = |w: &mut Win| {
+            w.read(|m| m.torrent(&hash).is_some_and(|t| t.state == StateName::Checking))
+        };
+        assert!(!checked(&mut w));
+        let stood = bounds(&mut w, ALL.to_owned()).expect("the button is there");
+        w.click_at(ALL);
+        w.tick_until("it is checked", checked);
+        assert_eq!(bounds(&mut w, ALL.to_owned()), Some(stood), "{look:?}");
+        let had = w.read(|m| m.toaster.toasts.len());
+        w.click_at(ALL);
+        w.frames(2);
+        assert_eq!(w.read(|m| m.toaster.toasts.len()), had, "{look:?}: a second press does nothing");
+    }
+}
+
+/// What stands over the files is one line at every width, in both languages; the button to delete unticked files alone
+/// may go under it.
+#[gpui_kit::test]
+fn the_buttons_over_the_files_stay_in_one_line(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::own_lang();
+    for lang in [Lang::En, Lang::Ru] {
+        crate::i18n::set_lang(lang);
+        for look in [Look::Classic, Look::Tablo] {
+            let mut w = open_with(cx, look, Scenario::Unticked, Prefs::default(), StartOptions::default());
+            files_of(&mut w, look, "Sintel");
+            let mut words = 0;
+            for width in (1000..=1600).step_by(50) {
+                w.cx.simulate_resize(gpui_kit::size(px(width as f32), px(1000.)));
+                w.frames(3);
+                let top = |w: &mut Win, id: &str| bounds(w, id.to_owned()).map(|b| b.center().y.as_f32().round());
+                let (all, rename) = (top(&mut w, "ft-all"), top(&mut w, "dt-rename-files"));
+                assert!(all.is_some() && all == rename, "{lang:?} {look:?} {width}: {all:?} {rename:?}");
+                // Tablo's column has no room for it in a small window; the torrent's menu has it then.
+                let Some(check) = bounds(&mut w, ALL.to_owned()) else {
+                    assert!(look == Look::Tablo && width < 1150, "{lang:?} {look:?} {width}");
+                    continue;
+                };
+                assert_eq!(top(&mut w, ALL), all, "{lang:?} {look:?} {width}");
+                words += u32::from(check.size.width > px(60.));
+            }
+            assert!(look == Look::Tablo || words > 0, "{lang:?}: with its words where there is room");
+        }
+    }
+    crate::i18n::set_lang(Lang::En);
+}

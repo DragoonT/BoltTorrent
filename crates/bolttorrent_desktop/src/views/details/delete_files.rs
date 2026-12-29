@@ -465,7 +465,8 @@ impl DetailsView {
     /// Over the files, while unticked ones have data on the disk: the menu's "Delete all unticked"
     /// where it can be seen (issue #111). While the bar with Apply asks about files unticked just
     /// now it is not drawn, and its place stays: the lines do not move under a pointer that ticks.
-    pub(super) fn unticked_button(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// With its words, for the room they take.
+    pub(super) fn unticked_button(&self, p: &Palette, cx: &mut Context<Self>) -> Option<(AnyElement, String)> {
         let sel = self.sel.as_ref()?;
         // Asked in this order: a torrent may have ten thousand files.
         let mut there = (self.files.iter().flatten())
@@ -475,8 +476,9 @@ impl DetailsView {
         let n = there.filter(|f| !sel.contains(&f.index)).count();
         let shown = n > 0 && !sel.is_empty() && self.just_unticked().is_empty();
         let label = Lf!("Delete unticked ({n})…", "Удалить неотмеченные ({n})…");
+        let words = label.clone();
         let button = button("dt-delete-unticked", Variant::Quiet, true, Some(glyph::DELETE), label, !shown, p);
-        Some(if shown {
+        let button = if shown {
             button
                 .debug_selector(|| "dt-delete-unticked".into())
                 .tooltip(ui::tip(L(
@@ -487,7 +489,8 @@ impl DetailsView {
                 .into_any_element()
         } else {
             button.invisible().into_any_element()
-        })
+        };
+        Some((button, words))
     }
 
     /// Beside Apply: files unticked now, with data on the disk, stay there unless they are deleted

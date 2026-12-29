@@ -29,6 +29,8 @@ items into the signed update file. -->
   and then jumped to the end. The same goes for the check of chosen files, of a folder you point at, and for the list of what the disk does
 - The menu of a file on the Files tab has **Show in folder**: the file manager opens with that file selected, also while it still has the ending of an
   unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so
+- The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is
+  a drawing without words
 
 ## 2.9.3 — 2026-12-29
 
