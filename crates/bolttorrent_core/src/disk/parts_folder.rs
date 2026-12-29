@@ -78,16 +78,23 @@ pub(crate) enum Standing {
     Away,
 }
 
-/// The drive that can go a folder for parts is on (`mounted_root`), also when the way to it leads through a link.
+/// The drive that can go a folder for parts is on (`mounted_root`): the one at the end of the way, when a link leads to
+/// it, so it need not be a part of the path. Else the one the path names, which may have the link.
 pub(crate) fn drive_behind(folder: &Path) -> Option<PathBuf> {
-    let real = || folder.ancestors().find_map(|dir| dir.canonicalize().ok());
-    mounted_root(folder).or_else(|| mounted_root(&real()?))
+    real(folder).and_then(|real| mounted_root(&real)).or_else(|| mounted_root(folder))
+}
+
+/// The nearest folder of the path that is there, with the links on the way followed.
+fn real(folder: &Path) -> Option<PathBuf> {
+    folder.ancestors().find_map(|dir| dir.canonicalize().ok())
 }
 
 /// `drive`: the one it was on (`drive_behind`). `has_files`: something of the download's is there, which says more than what
 /// is mounted, as for its files (`ensure_drive`): what a drive was mounted on may be a plain folder by now.
 pub(crate) fn standing_of(folder: &Path, drive: Option<&Path>, has_files: impl FnOnce() -> bool) -> Standing {
-    let is_mounted = drive.is_none_or(is_mounted) && volume_is_there(&volume_root(folder));
+    let real = real(folder);
+    let is_there = |path: &Path| volume_is_there(&volume_root(path));
+    let is_mounted = drive.is_none_or(is_mounted) && is_there(folder) && real.as_deref().is_none_or(is_there);
     if !is_mounted && !has_files() {
         return Standing::Away;
     }
@@ -95,6 +102,8 @@ pub(crate) fn standing_of(folder: &Path, drive: Option<&Path>, has_files: impl F
         Ok(m) if m.is_dir() => Standing::Here,
         Ok(m) if m.is_file() || std::fs::metadata(folder).is_ok() => Standing::Taken,
         Ok(_) => Standing::Away,
+        // Another way than the one to its drive: the link that led there is gone, with a drive of its own perhaps.
+        Err(_) if drive.is_some_and(|d| !folder.starts_with(d) && !real.is_some_and(|r| r.starts_with(d))) => Standing::Away,
         Err(e) if is_gone(folder, &e) => Standing::Absent,
         Err(_) => Standing::Away,
     }

@@ -61,8 +61,8 @@ impl Case {
 async fn it_comes_with_the_first_part_and_goes_with_the_last() {
     let mut case = new_download().await;
     let seed = case.w.seed();
-    let marked = Parts { folder: case.folder.clone(), files: BTreeMap::new(), drive: None, own: false };
-    assert_eq!(seed.parts, Some(marked), "every file was chosen when it was added");
+    let marked = Parts { folder: case.folder.clone(), files: BTreeMap::new(), ..Parts::default() };
+    assert_eq!(seed.parts.map(|p| Parts { drive: None, ..p }), Some(marked), "every file was chosen when it was added");
     case.round().await;
     assert!(!case.folder.exists(), "nobody asked for it yet");
     case.put_beside().await;
@@ -842,6 +842,67 @@ async fn a_copy_puts_nothing_where_parts_are() {
         assert!(done.added.is_empty() && done.failed.len() == 1, "{folder:?}: {done:?}");
     }
     engine.shutdown().await;
+    case.w.close().await;
+}
+
+/// The save folder is a link on a partition of its own, as `/home` may be, to a drive whose mount point stays without it,
+/// empty. It is the drive behind the link that counts.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_on_a_mounted_drive_to_another_one() {
+    let mut case = new_download().await;
+    case.w.close().await;
+    let (dl, usb) = (case.w.root().join("dl"), case.w.root().canonicalize().unwrap().join("usb"));
+    fs::rename(&dl, &usb).unwrap();
+    crate::disk::link_folder(&dl, &usb);
+    let drive = Drive::on(usb);
+    let home = Drive::on(case.w.root().to_owned());
+    case.w.open().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    stop_with_an_error(&case).await;
+    drive.unplug();
+    for _ in 0..2 {
+        case.sh().parts_round().await;
+        case.sh().leave_beside(&case.w.hash).await;
+    }
+    assert_eq!(case.told(), Some(case.folder.clone()));
+    case.w.close().await;
+    drive.plug_in();
+    case.w.open().await;
+    case.round().await;
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    case.whole().await;
+    case.w.close().await;
+    drop(home);
+}
+
+/// The other way round: the drive with the link goes, and the one the parts are on stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_drive_with_the_link_goes() {
+    let mut case = new_download().await;
+    let root = case.w.root().canonicalize().unwrap();
+    let (first, usb) = (case.w.root().join("first"), root.join("usb"));
+    fs::create_dir_all(&first).unwrap();
+    fs::create_dir_all(&usb).unwrap();
+    let to = first.join("films");
+    crate::disk::link_folder(&to, &usb);
+    let (first, _usb) = (Drive::on(first), Drive::on(usb));
+    case.folder = to.join(HIDDEN);
+    case.w.engine().move_storage(&case.w.hash, to).await.unwrap();
+    case.put_beside().await;
+    case.w.reopen().await;
+    stop_with_an_error(&case).await;
+    first.unplug();
+    for _ in 0..2 {
+        case.sh().parts_round().await;
+        case.sh().leave_beside(&case.w.hash).await;
+    }
+    assert_eq!(case.told(), Some(case.folder.clone()));
+    case.w.close().await;
+    first.plug_in();
+    case.w.open().await;
+    case.round().await;
+    case.whole().await;
     case.w.close().await;
 }
 

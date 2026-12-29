@@ -860,8 +860,8 @@ pub struct Parts {
     /// By torrent file index: which bytes of the file its small file has.
     #[serde(default)]
     pub files: BTreeMap<usize, KeptEnds>,
-    /// The drive the folder is on when it is one that can go, as `Seed::drive`: while it is away its mount point may
-    /// be there, empty, and says nothing of them.
+    /// The drive the folder is on when it is one that can go, not always a part of its path (`disk::drive_behind`):
+    /// while it is away its mount point may be there, empty, and says nothing of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drive: Option<PathBuf>,
     /// The person's own folder, although it has the name of the hidden ones (`disk::note_own_folder`).

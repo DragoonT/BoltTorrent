@@ -258,7 +258,7 @@ impl Shared {
             return;
         }
         self.parts_come(&seed.info_hash, &folder);
-        let drive = drive_under(seed, &folder).or_else(|| disk::drive_behind(&folder));
+        let drive = disk::drive_behind(&folder).or_else(|| drive_under(seed, &folder));
         let own = disk::is_own_folder(&folder);
         seed.parts = Some(Parts { folder, files, drive, own });
     }
@@ -555,7 +555,7 @@ impl Shared {
         let (sh, look) = (self.clone(), seed.clone());
         let looked = tokio::task::spawn_blocking(move || {
             let is_there = match is_beside(&aim.folder) {
-                true => standing_of(&aim.folder, look.drive.as_deref(), || has_files(&look)) != Standing::Away
+                true => standing_of(&aim.folder, drive_of_files(&look).as_deref(), || has_files(&look)) != Standing::Away
                     && disk::is_base_there(&aim.folder),
                 false => aim.folder.is_dir(),
             };
@@ -675,11 +675,12 @@ impl Shared {
     /// There is nothing to do for the download as it is. The list says so with its next save: there
     /// may be thousands of them, and the worst that can come is another look.
     fn parts_looked_at(&self, hash: &str, target: &Path) {
+        let drive = off_workers(|| disk::drive_behind(target));
         let mut store = self.store.lock();
         let Some(seed) = store.find_mut(hash) else { return };
         // Parts that are in another folder stay there.
         if seed.parts.as_ref().is_none_or(|p| p.files.is_empty()) {
-            let (drive, own) = (drive_under(seed, target), disk::is_own_folder(target));
+            let own = disk::is_own_folder(target);
             seed.parts = Some(Parts { folder: target.to_owned(), files: BTreeMap::new(), drive, own });
         }
     }
@@ -798,6 +799,13 @@ fn has_files(seed: &Seed) -> bool {
     })
 }
 
+/// The drive its files are on: the one noted for the folder beside them knows what is behind a link, `Seed::drive` only
+/// what the path says.
+fn drive_of_files(seed: &Seed) -> Option<PathBuf> {
+    let beside = seed.parts.as_ref().filter(|p| is_beside_it(seed, &p.folder));
+    beside.and_then(|p| p.drive.clone()).or_else(|| seed.drive.as_deref().map(Path::to_owned))
+}
+
 /// Its parts are in a folder beside downloads that nothing can be said of now (`Standing::Away`): they stay in the list. That
 /// a folder of the person's own is away stops nobody who named another one.
 fn is_away(seed: &Seed) -> bool {
@@ -808,11 +816,15 @@ fn is_away(seed: &Seed) -> bool {
     })
 }
 
+/// An old record does not say whether the torrent has a folder of its own: either place will do then.
+fn is_beside_it(seed: &Seed, parts: &Path) -> bool {
+    [true, false].iter().any(|multi_file| parts == seed.parts_beside(*multi_file))
+}
+
 /// Its parts are where it was once, not beside it.
 fn is_stray(seed: &Seed) -> bool {
     let parts = seed.parts.as_ref().filter(|p| !p.files.is_empty() && is_beside(&p.folder));
-    // An old record does not say whether it has a folder of its own: either place will do then.
-    parts.is_some_and(|p| [true, false].iter().all(|multi_file| p.folder != seed.parts_beside(*multi_file)))
+    parts.is_some_and(|p| !is_beside_it(seed, &p.folder))
 }
 
 /// Nothing was changed in the record that says where its files are and which of them are chosen.

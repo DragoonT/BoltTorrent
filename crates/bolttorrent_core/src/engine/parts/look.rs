@@ -326,7 +326,7 @@ impl Shared {
         let known = |seed: Seed| {
             let Some(parts) = &seed.parts else { return false };
             are_parts_known(&parts.folder, drive_of_parts(&seed).as_deref(), &seed.info_hash, parts.files.keys().copied())
-                && standing_of(&seed.folder, seed.drive.as_deref(), || has_files(&seed)) != Standing::Away
+                && standing_of(&seed.folder, drive_of_files(&seed).as_deref(), || has_files(&seed)) != Standing::Away
         };
         let Ok(seed) = self.seed(hash) else { return };
         if !tokio::task::spawn_blocking(move || known(seed)).await.unwrap_or(false) {
