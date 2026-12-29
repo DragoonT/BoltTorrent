@@ -240,7 +240,7 @@ pub trait TorrentStorage: Send + Sync {
     /// first upload) only when every file it claims has exactly its length here; an error then
     /// means it is not.
     fn length_on_disk(&self, _file_id: usize) -> anyhow::Result<Option<u64>> {
-        anyhow::bail!("this storage does not say what is on the disk")
+        Err(DoesNotSay.into())
     }
 
     /// BoltTorrent (issue #72): `length_on_disk` with the stamp of the file, from the one look at the
@@ -261,6 +261,18 @@ pub trait TorrentStorage: Send + Sync {
     /// is not known.
     fn is_written(&self, _file_id: usize, _bytes: Range<u64>) -> bool {
         true
+    }
+
+    /// BoltTorrent (issue #190): the first of these bytes of the file that something may have been written to,
+    /// told as `is_written` tells it. None: nothing was written to any of them. Asked of a file that `has_holes`.
+    fn next_written(&self, file_id: usize, bytes: Range<u64>) -> Option<u64> {
+        self.is_written(file_id, bytes.clone()).then_some(bytes.start)
+    }
+
+    /// BoltTorrent (issue #190): whether the drive can tell what was never written to the file. One that got all
+    /// its room at once, or lies on a drive that knows no holes, looks written everywhere.
+    fn has_holes(&self, _file_id: usize) -> bool {
+        false
     }
 
     /// BoltTorrent (issue #34): the bytes of a file deleted from the disk that are on no disk,
@@ -286,6 +298,12 @@ pub trait TorrentStorage: Send + Sync {
         None
     }
 }
+
+/// The answer of a storage that never knows what is on the disk (`TorrentStorage::length_on_disk`). Any other
+/// error means that the drive could not be asked now.
+#[derive(Debug, thiserror::Error)]
+#[error("this storage does not say what is on the disk")]
+pub struct DoesNotSay;
 
 /// See [`TorrentStorage::file_stamp`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -424,6 +442,14 @@ impl<U: TorrentStorage + ?Sized> TorrentStorage for Box<U> {
 
     fn is_written(&self, file_id: usize, bytes: Range<u64>) -> bool {
         (**self).is_written(file_id, bytes)
+    }
+
+    fn next_written(&self, file_id: usize, bytes: Range<u64>) -> Option<u64> {
+        (**self).next_written(file_id, bytes)
+    }
+
+    fn has_holes(&self, file_id: usize) -> bool {
+        (**self).has_holes(file_id)
     }
 
     fn gone_from_disk(&self, file_id: usize) -> Option<Range<u64>> {

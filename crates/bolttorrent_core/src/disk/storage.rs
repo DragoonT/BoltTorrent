@@ -402,6 +402,18 @@ impl TorrentStorage for DiskStorage {
         }
     }
 
+    /// Opens the file as a read does, once for all the questions.
+    fn next_written(&self, file_id: usize, bytes: std::ops::Range<u64>) -> Option<u64> {
+        let next = self.read(file_id, |file| Ok(next_written(file, bytes.start, bytes.end)));
+        next.unwrap_or(Some(bytes.start))
+    }
+
+    fn has_holes(&self, file_id: usize) -> bool {
+        // Of a deleted file only its ends are kept, in places of their own.
+        !self.layout.kept.contains_key(&file_id)
+            && self.read(file_id, |file| Ok(is_sparse(&file.metadata()?))).unwrap_or(false)
+    }
+
     /// Issue #37: by the open handle, which asks nothing of the disk.
     fn file_stamp(&self, file_id: usize) -> Option<librqbit::storage::FileStamp> {
         self.read(file_id, |file| Ok(librqbit::storage::FileStamp::of(file)))

@@ -508,6 +508,34 @@ fn a_read_aside_leaves_no_file_open() {
     next.pread_exact_aside(0, 0, &mut buf).unwrap();
 }
 
+/// Issue #190: what could not be flushed because its drive is gone was not flushed: the pieces are not saved.
+/// A file deleted by hand holds up nothing.
+#[test]
+fn a_drive_that_is_gone_flushes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let drive = dir.path().join("Stick");
+    std::fs::create_dir(&drive).unwrap();
+    super::MOUNTS.lock().push((drive.clone(), true));
+    let mut m = meta(&["a.bin", "b.bin"]);
+    m.files[1].length = 10;
+    let folder = drive.join("Films");
+    let layout = DiskLayout::with_parts(&folder, Some(drive.as_path().into()), &m, |_| None, false, true);
+    let disk = storage(&layout, 2);
+    disk.pwrite_all(0, 0, b"0123456789").unwrap();
+    disk.pwrite_all(1, 0, b"0123456789").unwrap();
+    let after_the_stop = disk.take().unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    super::MOUNTS.lock().iter_mut().filter(|(d, _)| *d == drive).for_each(|m| m.1 = false);
+    for _ in 0..2 {
+        let e = layout.flush_data().unwrap_err();
+        assert!(format!("{e:#}").contains("Is its drive connected?"), "{e:#}");
+    }
+    super::MOUNTS.lock().iter_mut().filter(|(d, _)| *d == drive).for_each(|m| m.1 = true);
+    layout.flush_data().unwrap();
+    drop(after_the_stop);
+    super::MOUNTS.lock().retain(|(d, _)| *d != drive);
+}
+
 /// Issue #62: a place in a file made with its whole length that nobody wrote to is known without a read.
 #[test]
 fn what_was_never_written_is_known() {
@@ -528,6 +556,12 @@ fn what_was_never_written_is_known() {
         assert!(disk.is_written(0, 0..10) && disk.is_written(0, 5..HALF + 1));
         assert!(!disk.is_written(0, HALF / 2..HALF / 2 + 1000));
         assert!(!disk.is_written(1, 0..10), "it is not there");
+        // Issue #190: and what is the next one that somebody wrote to.
+        assert!(disk.has_holes(0) && !disk.has_holes(1));
+        assert_eq!(disk.next_written(0, 5..2 * HALF), Some(5));
+        let next = disk.next_written(0, HALF / 2..2 * HALF).unwrap();
+        assert!(next > HALF / 2 && next <= HALF, "{next}");
+        assert_eq!(disk.next_written(0, HALF + HALF / 2..2 * HALF), None);
         assert!(matches!(*disk.slots[0].read(), Slot::Shut | Slot::Open { .. }));
         // The same by the open handle, which goes on reading where it is told to.
         let mut buf = [0u8; 4];

@@ -22,6 +22,9 @@ items into the signed update file. -->
 - Prefer it as it was? **View → Classic as before** brings back the old window, its order and its colours in one press, and the same press returns the new
   one. The blue and green colours are also a theme of their own in **Settings → Appearance**
 - The page you open in a browser follows: its Classic has the same sheets, colours and summary, and is as before where your window is
+- Unplug a drive in the middle of a download or of a check, and BoltTorrent no longer takes the files on it for missing. Before, it could forget nearly
+  everything it had downloaded and start again from 0 %. It now stops with an error and keeps what it knew. After a crash, a power cut or an unplugged drive
+  it reads what it finds on the disk before it asks anybody for it, and downloads the rest meanwhile
 
 ## 2.9.3 — 2026-12-29
 

@@ -30,6 +30,7 @@ use crate::{
 
 use super::robust::{FakePeer, PIECE, session_with, wait_for};
 
+mod drive_gone;
 mod file_check;
 
 const SOON: Duration = Duration::from_secs(10);
@@ -41,6 +42,13 @@ struct Disk {
     read: parking_lot::Mutex<BTreeSet<usize>>,
     written: parking_lot::Mutex<BTreeSet<usize>>,
     gone: AtomicBool,
+    /// It fails the reads already, and its files still have their names.
+    gone_for_reads: AtomicBool,
+    /// Nothing written is brought to the disk itself.
+    flush_fails: Arc<AtomicBool>,
+    /// The pieces nobody wrote to, when the drive knows holes, and how often it was asked for them.
+    holes: parking_lot::Mutex<Option<BTreeSet<usize>>>,
+    asked_for_holes: AtomicU32,
     /// Reads wait once so many were made (0: never).
     hold_after: AtomicU32,
     reads: AtomicU32,
@@ -110,6 +118,7 @@ impl TorrentStorage for Storage {
             }
         }
         self.there()?;
+        anyhow::ensure!(!self.disk.gone_for_reads.load(Ordering::SeqCst), "it does not answer");
         self.disk.read.lock().insert(self.piece(file_id, offset));
         self.inner.pread_exact(file_id, offset, buf)
     }
@@ -135,6 +144,25 @@ impl TorrentStorage for Storage {
     fn length_on_disk(&self, file_id: usize) -> anyhow::Result<Option<u64>> {
         self.there()?;
         self.inner.length_on_disk(file_id)
+    }
+
+    fn has_holes(&self, _file_id: usize) -> bool {
+        self.disk.asked_for_holes.fetch_add(1, Ordering::SeqCst);
+        self.disk.holes.lock().is_some()
+    }
+
+    fn next_written(&self, file_id: usize, bytes: std::ops::Range<u64>) -> Option<u64> {
+        let holes = self.disk.holes.lock();
+        let is_hole = |at: &u64| holes.as_ref().is_some_and(|h| h.contains(&self.piece(file_id, *at)));
+        bytes.step_by(4).find(|at| !is_hole(at))
+    }
+
+    fn data_flusher(&self) -> Option<crate::storage::DataFlusher> {
+        let fails = self.disk.flush_fails.clone();
+        Some(Arc::new(move || {
+            anyhow::ensure!(!fails.load(Ordering::SeqCst), "the drive is gone");
+            Ok(())
+        }))
     }
 
     fn take(&self) -> anyhow::Result<Box<dyn TorrentStorage>> {
@@ -237,6 +265,14 @@ impl Place {
 
     /// A session with one check slot and the torrent in it.
     async fn open(&self, r: &Release) -> (Arc<Session>, ManagedTorrentHandle, Arc<Disk>, Slot) {
+        let (session, slot) = self.session().await;
+        let (handle, disk) = self.add(&session, r).await;
+        start(&session, &handle).await;
+        (session, handle, disk, slot)
+    }
+
+    /// A session with one check slot, which somebody else's check has.
+    async fn session(&self) -> (Arc<Session>, Slot) {
         let session = session_with(&self.files(), |o| {
             o.concurrent_init_limit = Some(1);
             o.fastresume = true;
@@ -244,11 +280,8 @@ impl Place {
             o.persistence = Some(SessionPersistenceConfig::Json { folder: Some(self.saved()) });
         })
         .await;
-        // Somebody else's check has the only slot.
         let slot = session.concurrent_initialize_semaphore.clone().acquire_owned().await.unwrap();
-        let (handle, disk) = self.add(&session, r).await;
-        start(&session, &handle).await;
-        (session, handle, disk, slot)
+        (session, slot)
     }
 
     /// The torrent in the session, to wait for its check.

@@ -53,6 +53,13 @@ pub trait BitVFactory: Send + Sync {
     }
     /// The same as None, at once.
     fn forget_hashed(&self, _hash: Id20) {}
+    /// BoltTorrent (issue #190): the bitfield was saved before the torrent got its last pieces, and the run that
+    /// got them ended without saving them (a crash, a drive pulled out). What is known of the pieces it had
+    /// then, a bitfield if anything: a reason to read them, no more. None: it is not behind. `BitV::catch_up`
+    /// ends that. Blocks.
+    fn load_behind(&self, _hash: Id20) -> Option<Vec<u8>> {
+        None
+    }
     /// The session ends: returns when every bitfield sent to the disk so far is there.
     async fn finish_flushing(&self) {}
 }

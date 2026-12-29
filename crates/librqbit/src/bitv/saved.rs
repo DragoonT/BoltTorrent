@@ -24,6 +24,14 @@ pub(crate) fn part_filename(bitv: &Path) -> PathBuf {
     bitv.with_extension("part")
 }
 
+/// `<hash>.behind`, next to `<hash>.bitv` (issue #190): there from the first piece that is not saved yet until a
+/// pause, the end of the download or of the program has saved the last one. Found at a start, it says that the files
+/// may hold more than the saved pieces tell. It is empty, or has the pieces as they were when the data could not be
+/// flushed, or not soon: nobody vouches for those, and nothing is waited for when they are written.
+pub(crate) fn behind_filename(bitv: &Path) -> PathBuf {
+    bitv.with_extension("behind")
+}
+
 /// The pieces as they are saved.
 pub(super) struct Saved {
     part: bool,
@@ -49,6 +57,14 @@ impl Saved {
         bytes.extend_from_slice(here.as_raw_slice());
         bytes.extend_from_slice(missing.as_raw_slice());
         Self { part: true, bytes }
+    }
+
+    /// The pieces that are here, as a bitfield.
+    pub(super) fn here(&self) -> &[u8] {
+        match self.bytes.strip_prefix(PART_HEADER) {
+            Some(bits) if self.part => &bits[..bits.len() / 2],
+            _ => &self.bytes,
+        }
     }
 }
 

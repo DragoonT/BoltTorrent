@@ -582,7 +582,8 @@ impl DiskLayout {
     }
 
     /// A handle of its own to flush the file with, so that reads, writes and a pause do not wait
-    /// for the disk. None when the file is gone: the next check finds that.
+    /// for the disk. None when the file is gone: the next check finds that. An error when its drive is (issue
+    /// #190): what was written to it did not reach it, and the pieces must not be saved.
     fn flush_handle(&self, index: usize) -> anyhow::Result<Option<File>> {
         if let Some(slots) = self.open.lock().upgrade()
             && let Some(slot) = slots.get(index)
@@ -595,16 +596,16 @@ impl DiskLayout {
         }
         // Flushing any handle flushes all the cached data of the file.
         let places = self.places.lock();
-        let Some(path) = places
-            .get(index)
-            .and_then(Option::as_ref)
-            .and_then(Place::on_disk)
-        else {
-            return Ok(None);
+        let Some(place) = places.get(index).and_then(Option::as_ref) else { return Ok(None) };
+        let gone = || {
+            self.ensure_drive(&places)?;
+            ensure_reachable(&place.full())?;
+            Ok(None)
         };
+        let Some(path) = place.on_disk() else { return gone() };
         match OpenOptions::new().write(true).open(&path) {
             Ok(file) => Ok(Some(file)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => gone(),
             Err(e) => Err(e).with_context(|| format!("Could not open {}", path.display())),
         }
     }

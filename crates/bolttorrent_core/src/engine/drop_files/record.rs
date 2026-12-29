@@ -349,7 +349,7 @@ pub(in crate::engine) fn forget_hashed(data: &Path, id: librqbit::dht::Id20) -> 
 pub(in crate::engine) fn forget_pieces(data: &Path, id: librqbit::dht::Id20) -> std::io::Result<()> {
     forget_hashed(data, id)?;
     let saved = pieces_path(data, id);
-    for path in [saved.with_extension("border"), saved.with_extension("part"), saved] {
+    for path in [saved.with_extension("border"), saved.with_extension("part"), saved.with_extension("behind"), saved] {
         match std::fs::remove_file(path) {
             Err(e) if !paths::is_absent(&e) => return Err(e),
             _ => {}
