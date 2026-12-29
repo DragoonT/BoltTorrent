@@ -202,6 +202,10 @@ fn check(template: &str, v: &Values) -> Result<Option<(String, Vec<String>)>, St
 /// Refuses a program that is a file of a torrent in the list. Asked only where the line says %D:
 /// torrents put their files there, and one named "tools" may bring a "tools\done.exe".
 fn not_brought(engine: &bolttorrent_core::Engine, program: &str) -> Result<(), String> {
+    // Windows starts "done.bat.exe" for "done.bat", if there is one, and "done.exe" for "done".
+    if cfg!(windows) && !program.to_ascii_lowercase().ends_with(".exe") {
+        not_brought(engine, &format!("{program}.exe"))?;
+    }
     match engine.brought_by(std::path::Path::new(program)) {
         Ok(None) => Ok(()),
         Ok(Some(by)) => {
@@ -341,6 +345,9 @@ mod tests {
             events.iter().filter(|e| e.kind == EventKind::TorrentError && e.text.contains(what)).count()
         };
         assert_eq!((told("came with a torrent"), told("%N, %F, %R and %T")), (1, 1));
+        // Windows takes "done" for "done.exe", and "done.bat" for "done.bat.exe" if there is one.
+        assert_eq!(refuses("\"%D/tools/done\" %H"), cfg!(windows));
+        assert!(!refuses("\"%D/mine/done\" %H"));
     }
 
     /// "%L.exe" is fine until the category is called as a shell is.
