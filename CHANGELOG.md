@@ -55,6 +55,8 @@ items into the signed update file. -->
   for torrents of several files too. A program that came with a torrent in your list is not started. The journal says the reason once.
 - Installing and updating search plugins never asks a plain `http://` address, also when an `https://` link redirects to one on its way. Until now such a request was sent
   first and refused after, or not noticed when the way ended at `https://` again.
+- When a source of **Search** didn't answer, a click on the yellow line at the bottom opens **Where to search** with that source first, marked, and says why. Until now it
+  opened the plain list, and only the tooltip gave the names.
 
 ## 2.9.2 — 2026-12-28
 

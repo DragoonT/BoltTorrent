@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use bolttorrent_services::archive_on;
+use bolttorrent_services::{ARCHIVE, archive_on};
 use gpui_kit::component::input::{Escape, InputEvent, Textarea, TextareaState};
 use gpui_kit::{
     AnyElement, AppContext as _, ClickEvent, Context, Div, Focusable as _, FontWeight,
@@ -24,7 +24,7 @@ use crate::{
             Btn, Frame, Size, btn, dialog, field_err, glyph_el, hint, input_frame, tinted, wait,
         },
         popup::{self, Item},
-        rss::{empty_state, ibtn, is_web, open_web},
+        rss::{empty_state, ibtn, is_web, open_web, source_error},
         search::PYTHON_DOWNLOAD,
         settings::ui::switch_at,
     },
@@ -83,6 +83,13 @@ impl PluginsDialog {
             v.python.state == PythonState::Ok && v.plugins.iter().any(|p| p.enabled && p.error.is_none())
         });
         runs || self.indexers.iter().flatten().any(|i| i.enabled)
+    }
+
+    /// What a source is told by when it left the search unanswered that this was opened from.
+    pub(in crate::views) fn silent(&self, name: &str, cx: &Context<Self>) -> Option<String> {
+        let silent = &self.model.read(cx).dialogs.plugins_silent;
+        let (_, why) = silent.iter().find(|(who, _)| who == name)?;
+        Some(Lf!("Didn't answer the last search: {why}", "Нет ответа на последний поиск: {why}", why = source_error(why)))
     }
 
     fn row(
@@ -170,11 +177,13 @@ impl PluginsDialog {
         // ---- built in
         let others = self.others_on();
         let on = archive_on(v.settings.archive, others);
+        let silent = self.silent(ARCHIVE, cx);
         let archive = Source {
             id: "src-archive".into(),
             name: L("Internet Archive", "Архив Интернета").into(),
             on,
-            line: {
+            broken: silent.is_some(),
+            line: silent.unwrap_or_else(|| {
                 let what = L(
                     "Old films, music, books and programs. Nothing to install.",
                     "Старое кино, музыка, книги и программы. Ставить ничего не нужно.",
@@ -188,8 +197,7 @@ impl PluginsDialog {
                     Some(_) => "",
                 };
                 format!("{what}{when}")
-            },
-            broken: false,
+            }),
         };
         let row = self.row(archive, window, p, cx, move |this, cx| {
             let Some(s) = this.view.as_ref().map(|v| v.settings.clone()) else { return };
@@ -211,7 +219,10 @@ impl PluginsDialog {
             rows.push(self.no_python(v, p, cx).into_any_element());
         }
         let going = self.going.as_ref().map(|(g, _)| g.id.clone());
-        for (i, x) in v.plugins.iter().enumerate() {
+        // Those that did not answer first: in a long list they would stand out of sight.
+        let mut plugins: Vec<_> = v.plugins.iter().enumerate().map(|(i, x)| (i, x, self.silent(x.display_name(), cx))).collect();
+        plugins.sort_by_key(|(_, _, silent)| silent.is_none());
+        for (i, x, silent) in plugins {
             // Removed a moment ago: gone from the list while «Вернуть» is offered.
             if going.as_ref() == Some(&x.id) {
                 continue;
@@ -227,15 +238,16 @@ impl PluginsDialog {
                 id: format!("src-p-{i}").into(),
                 name: x.display_name().to_owned(),
                 on,
-                line: match &x.error {
-                    Some(_) => L(
+                broken: x.error.is_some() || silent.is_some(),
+                line: match (&x.error, silent) {
+                    (Some(_), _) => L(
                         "Its plugin doesn't start. Look for a newer one.",
                         "Его плагин не запускается. Поищите версию новее.",
                     )
                     .to_owned(),
-                    None => facts.join(" \u{b7} "),
+                    (None, Some(silent)) => silent,
+                    (None, None) => facts.join(" \u{b7} "),
                 },
-                broken: x.error.is_some(),
             };
             let row = self
                 .row(s, window, p, cx, move |this, cx| this.set_enabled(id.clone(), !on, cx))
@@ -296,14 +308,16 @@ impl PluginsDialog {
         // ---- Jackett and Prowlarr
         let list = self.indexers.clone().unwrap_or_default();
         let mut rows = Vec::new();
-        for (i, x) in list.iter().enumerate() {
+        let mut own: Vec<_> = list.iter().enumerate().map(|(i, x)| (i, x, self.silent(&x.name, cx))).collect();
+        own.sort_by_key(|(_, _, silent)| silent.is_none());
+        for (i, x, silent) in own {
             let on = x.enabled;
             let s = Source {
                 id: format!("src-i-{i}").into(),
                 name: x.name.clone(),
                 on,
-                line: host(&x.url).to_owned(),
-                broken: false,
+                broken: silent.is_some(),
+                line: silent.unwrap_or_else(|| host(&x.url).to_owned()),
             };
             rows.push(self.row(s, window, p, cx, move |this, cx| this.set_indexer(i, !on, cx)).into_any_element());
         }

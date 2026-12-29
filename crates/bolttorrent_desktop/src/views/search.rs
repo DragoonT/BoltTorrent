@@ -461,7 +461,9 @@ impl SearchView {
     }
 
     fn open_plugins(&mut self, cx: &mut Context<Self>) {
-        self.model.update(cx, |m, cx| m.open_plugins(true, cx));
+        let errors = self.tabs.get(self.current).map_or(&[][..], |t| &t.errors);
+        let silent = errors.iter().map(|e| (e.indexer.clone(), e.error.clone())).collect();
+        self.model.update(cx, |m, cx| m.open_plugins_after(silent, cx));
     }
 
     fn enabled_indexers(&self) -> Vec<String> {

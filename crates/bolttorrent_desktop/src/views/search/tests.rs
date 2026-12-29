@@ -180,6 +180,34 @@ mod ui {
         assert_eq!((left, busy), (n, false), "what came stays");
     }
 
+    /// Issue #185: the line about those that didn't answer opens «Where to search» with them marked, and why. Opened
+    /// from elsewhere it marks nobody.
+    #[gpui_kit::test]
+    fn who_did_not_answer_is_marked_where_the_line_leads(cx: &mut TestAppContext) {
+        let (ui, view) = open_search(cx);
+        ui.act(cx, |_, cx| view.update(cx, |v, cx| v.run(Some("ubuntu fail".into()), cx)));
+        ui.wait_engine(cx, 2500);
+        let errors = view.read_with(cx, |v, _| v.tabs[v.current].errors.clone());
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let mut vcx = gpui_kit::VisualTestContext::from_window(ui.window, cx);
+        let line = vcx.debug_bounds("sx-failed").expect("the line in the footer");
+        vcx.simulate_click(line.center(), Default::default());
+        let model = ui.model(cx);
+        let (open, silent) = model.read_with(cx, |m, _| (m.dialogs.plugins_open, m.dialogs.plugins_silent.clone()));
+        assert!(open);
+        assert_eq!(silent, [(errors[0].indexer.clone(), errors[0].error.clone())]);
+        let plugins = ui.h.read_with(cx, |h, _| h.plugins.clone());
+        let said = ui.act(cx, |_, cx| plugins.update(cx, |d, cx| d.silent(&errors[0].indexer, cx)));
+        assert_eq!(said.as_deref(), Some("Didn't answer the last search: could not connect to the server"));
+        ui.act(cx, |_, cx| {
+            model.update(cx, |m, cx| {
+                m.open_plugins(false, cx);
+                m.open_plugins(true, cx);
+            })
+        });
+        assert!(model.read_with(cx, |m, _| m.dialogs.plugins_silent.is_empty()));
+    }
+
     /// No engine that is on knows the category: the tab says so instead of "Nothing found",
     /// and the Torznab indexers are not asked for everything under that name.
     #[gpui_kit::test]

@@ -22,6 +22,8 @@ pub struct Dialogs {
     pub create_open: bool,
     /// The search plugins dialog (qBittorrent's "Search plugins…").
     pub plugins_open: bool,
+    /// Who did not answer the search it was opened from, and why: marked in it (issue #185).
+    pub plugins_silent: Vec<(String, String)>,
     pub add_peers_for: Option<String>,
     /// qBittorrent's Statistics: the session's numbers (`dialogs::session_stats`).
     pub session_stats_open: bool,
@@ -227,8 +229,18 @@ impl AppModel {
 
     /// The search plugins dialog, over the search window or on its own.
     pub fn open_plugins(&mut self, open: bool, cx: &mut Context<Self>) {
+        // Closed, it keeps its marks while it goes.
+        if open {
+            self.dialogs.plugins_silent.clear();
+        }
         self.dialogs.plugins_open = open;
         cx.notify();
+    }
+
+    /// The same from a search that some did not answer: their names as the search has them, and why.
+    pub fn open_plugins_after(&mut self, silent: Vec<(String, String)>, cx: &mut Context<Self>) {
+        self.open_plugins(true, cx);
+        self.dialogs.plugins_silent = silent;
     }
 
     pub fn open_create(&mut self, open: bool, cx: &mut Context<Self>) {
