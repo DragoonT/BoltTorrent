@@ -107,7 +107,7 @@ pub(crate) fn are_parts_known(folder: &Path, drive: Option<&Path>, hash: &str, f
 
 /// One thing at a time is done with such a folder: made, tried or removed. Held for a moment, never over a copy; another
 /// folder, on a drive that does not answer say, has a lock of its own.
-fn with_folder<T>(folder: &Path, work: impl FnOnce() -> T) -> T {
+pub(crate) fn with_folder<T>(folder: &Path, work: impl FnOnce() -> T) -> T {
     static LOCKS: Mutex<BTreeMap<PathBuf, Weak<Mutex<()>>>> = Mutex::new(BTreeMap::new());
     let lock = {
         let mut locks = LOCKS.lock();

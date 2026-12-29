@@ -613,6 +613,37 @@ async fn a_part_that_cannot_be_read_stays_in_the_list() {
     case.w.close().await;
 }
 
+/// The folder of a download that goes into its session is on a drive that takes its time: the rest of the program goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn going_into_the_session_holds_up_nobody() {
+    let mut case = new_download().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    fs::remove_dir_all(&case.folder).unwrap();
+    let (held, is_held) = std::sync::mpsc::channel();
+    let (release, is_over) = std::sync::mpsc::channel::<()>();
+    let folder = case.folder.clone();
+    // It answers after 8 seconds by itself: with the only worker waiting for it no timer runs either.
+    let slow = std::thread::spawn(move || {
+        crate::disk::with_folder(&folder, || {
+            held.send(()).unwrap();
+            is_over.recv_timeout(Duration::from_secs(8)).is_ok()
+        })
+    });
+    is_held.recv().unwrap();
+    let (sh, hash) = (case.sh().clone(), case.w.hash.clone());
+    let comes = tokio::spawn(async move { sh.attach_anew(&hash).await });
+    for _ in 0..15 {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::spawn(async {}).await.unwrap();
+    }
+    let is_waiting = !comes.is_finished();
+    let _ = release.send(());
+    assert!(slow.join().unwrap(), "nothing went on before the drive answered");
+    assert!(comes.await.unwrap() && is_waiting);
+    case.w.close().await;
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

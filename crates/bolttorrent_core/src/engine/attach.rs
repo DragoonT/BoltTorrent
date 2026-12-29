@@ -575,7 +575,8 @@ impl Shared {
                     .get(&seed.info_hash)
                     .is_some_and(|folder| *folder == seed.folder),
             absent_files: absent.as_ref().map(|a| a.files.clone()),
-            no_place_for: self.no_place_for(seed),
+            // It asks the drive, and may make a folder on it.
+            no_place_for: off_workers(|| self.no_place_for(seed)),
             verify_on_upload,
             saved_bitfield_unchecked: hand_made,
             // One that has to be read whole after all goes back into the line of checks (issue #62).
