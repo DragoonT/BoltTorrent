@@ -214,6 +214,42 @@ mod tests {
         assert_eq!(numbers(&at), max.bounds, "and goes back to that size");
     }
 
+    /// The right display is at 150%, the main one at 100%. In logical pixels the
+    /// centre of the window lies on both, so its saved display decides where it opens.
+    #[test]
+    fn overlapping_logical_bounds_keep_the_saved_display() {
+        let screens = [
+            screen(1, "main", [0., 0., 3440., 1440.], 0.),
+            screen(2, "right", [3440. / 1.5, -526. / 1.5, 1600. / 1.5, 2560. / 1.5], 48.),
+        ];
+        let saved = place([2293., 481., 1068., 830.], false, "right");
+        let (id, at) = opens_at(Some(&saved), &screens, FIRST, LEAST);
+        assert!(screens.iter().all(|s| s.all.contains(&at.get_bounds().center())));
+        assert_eq!(id, Some(screens[1].id));
+        assert_eq!(numbers(&at), saved.bounds);
+    }
+
+    /// A tray reopen starts from the saved logical size each time. The Windows
+    /// backend needs the same device pixels at creation and at final placement.
+    #[test]
+    fn repeated_restores_preserve_the_size_at_150_percent() {
+        let scale = 1.5;
+        let screens = [
+            screen(1, "main", [0., 0., 3440., 1440.], 0.),
+            screen(2, "right", [3440. / scale, -526. / scale, 1600. / scale, 2560. / scale], 48.),
+        ];
+        let mut saved = place([2293., 481., 1068., 830.], false, "right");
+        for _ in 0..3 {
+            let (id, at) = opens_at(Some(&saved), &screens, FIRST, LEAST);
+            assert_eq!(id, Some(screens[1].id));
+            let size = at.get_bounds().to_device_pixels(scale).size;
+            assert_eq!((size.width.0, size.height.0), (1602, 1245));
+            let logical = size.to_pixels(scale);
+            saved.bounds[2] = logical.width.as_f32();
+            saved.bounds[3] = logical.height.as_f32();
+        }
+    }
+
     #[test]
     fn a_screen_that_is_gone_leaves_the_size() {
         let only = &two()[..1];
