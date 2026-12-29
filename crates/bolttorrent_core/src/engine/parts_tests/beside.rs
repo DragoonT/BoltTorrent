@@ -644,6 +644,82 @@ async fn going_into_the_session_holds_up_nobody() {
     case.w.close().await;
 }
 
+/// A download stops with an error of its drive.
+async fn stop_with_an_error(case: &Case) {
+    let handle = case.w.settle().await;
+    for _ in 0..200 {
+        if let Some(live) = handle.live() {
+            let _ = live.on_fatal_error(anyhow!("error writing: device not configured"));
+            break;
+        }
+        case.w.tick().await;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    for _ in 0..200 {
+        if matches!(handle.stats().state, TorrentStatsState::Error) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("it did not stop");
+}
+
+/// The folder things are saved in is a link to another drive, and that drive is away: the link leads nowhere. That is no
+/// folder somebody deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_save_folder_behind_a_link_to_a_drive_that_is_away() {
+    let mut case = new_download().await;
+    case.w.close().await;
+    let (dl, usb, away) = (case.w.root().join("dl"), case.w.root().join("usb"), case.w.root().join("usb-away"));
+    fs::rename(&dl, &usb).unwrap();
+    crate::disk::link_folder(&dl, &usb);
+    case.w.open().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    stop_with_an_error(&case).await;
+    fs::rename(&usb, &away).unwrap();
+    for _ in 0..2 {
+        case.sh().parts_round().await;
+        case.sh().leave_beside(&case.w.hash).await;
+    }
+    assert_eq!(case.told(), Some(case.folder.clone()));
+    case.w.close().await;
+    fs::rename(&away, &usb).unwrap();
+    case.w.open().await;
+    case.round().await;
+    assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+    case.whole().await;
+    case.w.close().await;
+}
+
+/// The same when the link leads to where the drive is mounted: that folder is there without it, and empty.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_save_folder_that_is_a_link_to_a_mount() {
+    let mut case = new_download().await;
+    case.w.close().await;
+    let (dl, usb) = (case.w.root().join("dl"), case.w.root().canonicalize().unwrap().join("usb"));
+    fs::rename(&dl, &usb).unwrap();
+    crate::disk::link_folder(&dl, &usb);
+    let drive = Drive::on(usb);
+    case.w.open().await;
+    case.put_beside().await;
+    case.w.reopen().await;
+    stop_with_an_error(&case).await;
+    drive.unplug();
+    for _ in 0..2 {
+        case.sh().parts_round().await;
+        case.sh().leave_beside(&case.w.hash).await;
+    }
+    assert_eq!(case.told(), Some(case.folder.clone()));
+    case.w.close().await;
+    drive.plug_in();
+    case.w.open().await;
+    case.round().await;
+    case.whole().await;
+    case.w.close().await;
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -255,7 +255,8 @@ impl Shared {
             return;
         }
         self.parts_come(&seed.info_hash, &folder);
-        let (drive, own) = (drive_under(seed, &folder), disk::is_own_folder(&folder));
+        let drive = drive_under(seed, &folder).or_else(|| disk::drive_behind(&folder));
+        let own = disk::is_own_folder(&folder);
         seed.parts = Some(Parts { folder, files, drive, own });
     }
 
@@ -683,7 +684,7 @@ impl Shared {
             let bytes = std::fs::read(&seed.torrent_file).ok()?;
             Metainfo::parse_with(&bytes, seed.name_rules()).ok()
         });
-        let drive = off_workers(|| crate::disk::mounted_root(target));
+        let drive = off_workers(|| disk::drive_behind(target));
         self.edit_seed(hash, |s| {
             let mut parts = s.parts.take().filter(|p| p.folder == target).unwrap_or_default();
             (parts.folder, parts.drive) = (target.to_owned(), drive);

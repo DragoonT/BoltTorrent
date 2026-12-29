@@ -73,11 +73,18 @@ pub(crate) enum Standing {
     Absent,
     /// Something else has its name (`is_name_taken`).
     Taken,
-    /// Its drive is not mounted, it is a link that leads nowhere, or it cannot be asked: nothing can be said of it.
+    /// Its drive is not mounted, it is a link that leads nowhere or behind one, or it cannot be asked: nothing can be
+    /// said of it.
     Away,
 }
 
-/// `drive`: the one it was on (`mounted_root`).
+/// The drive that can go a folder for parts is on (`mounted_root`), also when the way to it leads through a link.
+pub(crate) fn drive_behind(folder: &Path) -> Option<PathBuf> {
+    let real = || folder.ancestors().find_map(|dir| dir.canonicalize().ok());
+    mounted_root(folder).or_else(|| mounted_root(&real()?))
+}
+
+/// `drive`: the one it was on (`drive_behind`).
 pub(crate) fn standing_of(folder: &Path, drive: Option<&Path>) -> Standing {
     if drive.is_some_and(|d| !is_mounted(d)) || !volume_is_there(&volume_root(folder)) {
         return Standing::Away;
@@ -86,22 +93,29 @@ pub(crate) fn standing_of(folder: &Path, drive: Option<&Path>) -> Standing {
         Ok(m) if m.is_dir() => Standing::Here,
         Ok(m) if m.is_file() || std::fs::metadata(folder).is_ok() => Standing::Taken,
         Ok(_) => Standing::Away,
-        Err(e) if is_absent(&e) => Standing::Absent,
+        Err(e) if is_gone(folder, &e) => Standing::Absent,
         Err(_) => Standing::Away,
     }
 }
 
-/// It is not there: another answer than that it cannot be read.
-fn is_absent(e: &std::io::Error) -> bool {
-    matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory)
+/// `e` says that `path` is not there, and the folders above it answer: the nearest one that is there is no link to a drive
+/// that is away (as `ensure_reachable` asks for a file).
+fn is_gone(path: &Path, e: &std::io::Error) -> bool {
+    let is_absent = |e: &std::io::Error| matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory);
+    let answers = |dir: &Path| match std::fs::symlink_metadata(dir) {
+        Ok(m) => Some(!m.file_type().is_symlink() || std::fs::metadata(dir).is_ok()),
+        Err(e) if is_absent(&e) => None,
+        Err(_) => Some(false),
+    };
+    is_absent(e) && path.ancestors().skip(1).find_map(answers).unwrap_or(false)
 }
 
 /// Every small file of the torrent in the folder can be read now, or is known not to be there.
 pub(crate) fn are_parts_known(folder: &Path, drive: Option<&Path>, hash: &str, files: impl IntoIterator<Item = usize>) -> bool {
     standing_of(folder, drive) != Standing::Away
-        && files.into_iter().all(|index| match File::open(part_path(folder, hash, index)) {
+        && files.into_iter().map(|index| part_path(folder, hash, index)).all(|part| match File::open(&part) {
             Ok(_) => true,
-            Err(e) => is_absent(&e),
+            Err(e) => is_gone(&part, &e),
         })
 }
 
