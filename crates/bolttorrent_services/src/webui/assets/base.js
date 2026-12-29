@@ -266,13 +266,17 @@ async function act(fn) {
 // ---- colours: the themes and the accent chosen in the program's window ----------------------------------
 
 const PALETTES = {
-  classic: { dark: ["classic-dark", "fjord", "oled", "classic-contrast"], light: ["classic-light", "frost", "parchment"] },
+  classic: { dark: ["classic-dark", "classic-blue", "fjord", "oled", "classic-contrast"], light: ["classic-light", "classic-blue-light", "frost", "parchment"] },
   tablo: { dark: ["night", "graphite", "midnight", "contrast"], light: ["paper", "sand", "chalk"] },
 };
 // What was chosen on this page, for this browser: a phone and a computer want different ones. "" is as in BoltTorrent, and for
 // `mode` as on the device. `font` is "device" or "name:Verdana".
 const mine = Object.fromEntries(["mode", "size", "font", ...Object.entries(PALETTES).flatMap(([look, modes]) => Object.keys(modes).map((m) => `${look}_${m}`))].map((k) => [k, kept(k) || ""]));
 function prefer(k, v) { mine[k] = v; kept(k, v); }
+// Classic's table and details lie on a darker ground as sheets, and «General» opens on a summary, unless the program's window
+// has them as they were before. A phone shows one thing at a time and has no need of either.
+const sheets = () => S.look === "classic" && !phone.matches && S.theme.classic_sheets !== false;
+const summary = () => S.theme.classic_general !== "figures";
 const isNight = () => (["dark", "light"].includes(mine.mode) ? mine.mode === "dark" : dark.matches);
 // The theme of the look for dark or light: the one chosen here, else the one of the program's window, else the program's first.
 const themeOf = (mode) => { const k = `${S.look}_${mode}`, list = PALETTES[S.look][mode]; return [mine[k], S.theme[k]].find((p) => list.includes(p)) || list[0]; };
@@ -339,6 +343,7 @@ function paint() {
   // Nothing fades from one theme into the other: a hundred colours would each do it by itself.
   d.dataset.still = "";
   d.dataset.look = S.look;
+  d.toggleAttribute("data-sheets", sheets());
   d.dataset.palette = themeOf(mode);
   d.toggleAttribute("data-light", mode === "light");
   for (const k of ["--accent", "--accent-ink"]) d.style.removeProperty(k);
@@ -350,6 +355,6 @@ function paint() {
   d.style.setProperty("--k", String(scale())); d.style.setProperty("--kw", String(Math.max(1, roomy)));
   for (const k of Object.keys(HIGH)) d.style.setProperty(`--${k}`, `${high(k)}px`);
   fit();
-  $('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(d).getPropertyValue(S.look === "classic" ? "--bg-2" : "--bg").trim());
+  $('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(d).getPropertyValue(sheets() ? "--ground" : S.look === "classic" ? "--bg-2" : "--bg").trim());
   requestAnimationFrame(() => requestAnimationFrame(() => { delete d.dataset.still; }));
 }

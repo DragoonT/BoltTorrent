@@ -686,7 +686,7 @@ const checks = {
     p.server.down = true;
     await p.tick();
     assert.match(said(), /^BoltTorrent doesn't answer/);
-    assert.equal(p.rows().Runs.dlspeed, "—", "a speed from before would look like a live one");
+    assert.equal(p.rows().Runs.dlspeed, "", "a speed from before would look like a live one");
     assert.ok(p.button("Add torrent").disabled && p.button("Pause").disabled);
     p.server.down = false;
     await p.click("Check now");
@@ -725,14 +725,14 @@ const checks = {
     }, { prefs: { locale: "ru" } });
     await p.settle();
     const told = (q, name) => { const r = q.rows()[name]; return [r.progress, r.state, r.eta]; };
-    assert.deepEqual(told(p, "Waits"), ["—", "Ждёт проверки", "—"], "no time left while it waits");
-    assert.deepEqual(told(p, "Read"), ["37,5 %", "Проверка", "—"]);
+    assert.deepEqual(told(p, "Waits"), ["", "Ждёт проверки", ""], "no time left while it waits");
+    assert.deepEqual(told(p, "Read"), ["37,5 %", "Проверка", ""]);
     const bar = (name) => p.body.querySelectorAll("tr").find((r) => r.of && r.of.name === name).querySelector(".line").className;
     assert.match(bar("Read"), /check/);
     assert.doesNotMatch(bar("Here"), /check/);
     assert.deepEqual(told(p, "Here"), ["50,0 %", "Ждёт пиров", "10 мин"]);
     // its check paused midway: no 0 %, it says so
-    assert.deepEqual(told(p, "Cut"), ["—", "Проверка на паузе", "—"]);
+    assert.deepEqual(told(p, "Cut"), ["", "Проверка на паузе", ""]);
     // one that downloads what is missing while the rest waits for its check says both, and what
     // is here for sure (issue #32)
     const part = { progress: 0.2, eta: 600, bolttorrent_unchecked: 5 * 1024 * 1024 };
@@ -893,7 +893,7 @@ const checks = {
     await p.settle();
     const cells = (name) => { const r = p.rows()[name]; return [r.progress, r.state]; };
     assert.deepEqual(cells("Done, not open"), ["100 %", "Ещё не открыт"]);
-    assert.deepEqual(cells("Half, not open"), ["—", "Ещё не открыт"]);
+    assert.deepEqual(cells("Half, not open"), ["", "Ещё не открыт"]);
     const state = cells("Half, not open")[1], side = p.side();
     assert.deepEqual([side["Завершены"], side["Проверяются"]], ["1", "3"]);
     p.js("S.filter = 'completed'; render(true)");
@@ -938,6 +938,21 @@ const checks = {
     // Lemon does not read on a light ground: it goes on a dark button, as in the window.
     assert.deepEqual(of(await at({ light: true, stored: { "bt-look": "tablo" } })), ["tablo", "chalk", "#161a22", "#e4f21a"]);
     assert.deepEqual(of(await at({ look: { tablo_dark: "no such" }, stored: { "bt-look": "tablo" } })), ["tablo", "night", undefined, undefined]);
+  },
+
+  // Classic is drawn as the window draws it: on sheets, where nothing stands for nothing, or as it was before.
+  async "Classic is on sheets, or as before where the window is"() {
+    const at = async (more) => { const p = page(three(), more); await p.settle(); return p; }, on = (p) => "data-sheets" in p.html.attrs;
+    const bare = (p) => p.app.querySelectorAll(".trow").map((r) => r.querySelector(".line").classList.contains("bare")), dashes = (p) => p.app.querySelector(".trow").parentNode.textContent.includes("—");
+    const now = await at({});
+    assert.deepEqual([on(now), dashes(now), bare(now).includes(true)], [true, false, true], "what is whole has no bar");
+    await now.click("Tablo");
+    assert.equal(on(now), false, "Tablo has tiles of its own");
+    const before = await at({ look: { classic_dark: "classic-blue", classic_sheets: false, classic_general: "figures" } });
+    assert.deepEqual([on(before), dashes(before), bare(before).includes(true), before.html.attrs["data-palette"]], [false, true, false, "classic-blue"]);
+    const general = async (p) => { p.choose("h1"); p.js("S.open = true; render(true)"); await p.settle(); return [!!p.app.querySelector(".sumup"), !!p.app.querySelector(".have"), p.app.querySelectorAll(".facts .kv").length > 8]; };
+    assert.deepEqual(await general(await at({})), [true, false, true]);
+    assert.deepEqual(await general(before), [false, true, true], "every figure stands in both");
   },
 
   // Issue #70: so are the size and the font of the text.

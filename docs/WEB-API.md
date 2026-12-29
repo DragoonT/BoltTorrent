@@ -266,7 +266,8 @@ whether that would show other people your usual address (`exposes`). A way has a
 Two calls are for the page itself. `GET transfer/speedHistory` returns the last half hour of the speed chart: `down` and `up`,
 oldest first, each number the average of `step` seconds in bytes a second. `GET app/windowLook` returns the themes and the
 accents chosen in the program's window (`classic_dark`, `classic_light`, `tablo_dark`, `tablo_light`, `classic_accent`,
-`tablo_accent`), only those that were chosen.
+`tablo_accent`), only those that were chosen, and with **Classic as before** also `classic_sheets: false` and
+`classic_general: "figures"`.
 
 ## The local HTTP API
 

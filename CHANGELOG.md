@@ -20,6 +20,7 @@ items into the signed update file. -->
   order
 - Prefer it as it was? **View → Classic as before** brings back the old window, its order and its colours in one press, and the same press returns the new
   one. The blue and green colours are also a theme of their own in **Settings → Appearance**
+- The page you open in a browser follows: its Classic has the same sheets, colours and summary, and is as before where your window is
 
 ## 2.9.3 — 2026-12-29
 

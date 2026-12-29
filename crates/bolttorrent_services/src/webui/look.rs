@@ -18,19 +18,26 @@ const KEPT: [&str; 6] = [
     "classic_accent",
 ];
 
-/// `app/windowLook`: which theme each of the window's looks has, dark and light, and its accent.
-/// Empty when there is no window (a server) or its file does not read: the page then takes the
-/// themes the program begins with.
+/// `app/windowLook`: which theme each of the window's looks has, dark and light, and its accent; and what of
+/// Classic is as it was before (`ClassicLayout::sheets`, `general`). Empty when there is no window (a server)
+/// or its file does not read: the page then takes what the program begins with.
 pub(crate) fn window_look(data_dir: &Path) -> Map<String, Value> {
     let saved = std::fs::read(data_dir.join("window.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-    let Some(a) = saved.as_ref().and_then(|v| v.get("appearance")) else {
-        return Map::new();
-    };
-    KEPT.into_iter()
-        .filter_map(|k| Some((k.to_owned(), Value::from(a.get(k)?.as_str().filter(|s| plain(s))?))))
-        .collect()
+    let of = |path: &str| saved.as_ref().and_then(|v| v.pointer(path));
+    let themes = KEPT.into_iter().filter_map(|k| {
+        let name = of(&format!("/appearance/{k}"))?.as_str().filter(|s| plain(s))?;
+        Some((k.to_owned(), Value::from(name)))
+    });
+    let mut told: Map<String, Value> = themes.collect();
+    if of("/layout/classic/sheets").and_then(Value::as_bool) == Some(false) {
+        told.insert("classic_sheets".to_owned(), Value::from(false));
+    }
+    if of("/layout/classic/general").and_then(Value::as_str) == Some("figures") {
+        told.insert("classic_general".to_owned(), Value::from("figures"));
+    }
+    told
 }
 
 /// The name of a theme or a colour, and nothing a style sheet could take for more.
@@ -79,6 +86,15 @@ mod tests {
             Value::Object(window_look(dir.path())),
             json!({ "tablo_dark": "graphite", "tablo_accent": "#e4f21a" })
         );
+        // Classic as it was before is told; as the program begins it is not.
+        let of = |classic: &str| {
+            std::fs::write(&file, format!(r#"{{"layout": {{"classic": {classic}}}}}"#)).unwrap();
+            Value::Object(window_look(dir.path()))
+        };
+        let before = json!({ "classic_sheets": false, "classic_general": "figures" });
+        assert_eq!(of(r#"{"sheets": false, "general": "figures", "side_w": 214}"#), before);
+        assert_eq!(of(r#"{"sheets": true, "general": "summary"}"#), json!({}));
+        assert_eq!(of(r#"{"sheets": "no", "general": 7}"#), json!({}));
     }
 
     #[test]

@@ -86,7 +86,8 @@ function told(x) {
       moves ? `↓${NB}${speed(x.dlspeed)}` : "—", { live: moves, short: own ? word : [time, all].filter(Boolean).join(" · ") });
   }
   const g = goal(x.ratio || 0), moves = x.upspeed > 0 && !lost;
-  return say("circle-arrow-up-fill", moves || (!lost && S.look === "classic") ? "up" : "dim", [sent, t("toRatio", { ratio: `${g}×`, size: size((g - (x.ratio || 0)) * x.size) }), !lost && peersOf(x) > 0 && count("peersAre", peersOf(x))].filter(Boolean).join(" · "),
+  // On sheets a seed that gives to nobody now is quiet.
+  return say("circle-arrow-up-fill", moves || (!lost && S.look === "classic" && !sheets()) ? "up" : "dim", [sent, t("toRatio", { ratio: `${g}×`, size: size((g - (x.ratio || 0)) * x.size) }), !lost && peersOf(x) > 0 && count("peersAre", peersOf(x))].filter(Boolean).join(" · "),
     moves ? `↑${NB}${speed(x.upspeed)}` : "—", { live: moves, short: sent });
 }
 
@@ -679,7 +680,7 @@ function order(force) {
   L.list.forEach((x, i) => L.at.push(L.at[i] + tall(x)));
 }
 function box() {
-  const kind = !S.all.length ? "empty" : !L.list.length ? `none ${S.query}` : grid() ? `table ${S.sort} ${S.back} ${cols().length}` : "rows";
+  const kind = !S.all.length ? "empty" : !L.list.length ? `none ${S.query}` : grid() ? `table ${S.sort} ${S.back} ${cols().map((c) => c[3])}` : "rows";
   if (kind === L.kind && (!L.box || L.box.isConnected)) return;
   L.kind = kind; L.nodes.clear();
   const top = L.box ? L.box.scrollTop : 0;
@@ -742,13 +743,16 @@ function patch(r, x) {
 }
 
 // Classic's table. The name keeps its room: on a narrow window the columns that are looked at least go first.
-const COLS = [["name", "name", "l", 0], ["size", "size", "", 84], ["progress", "progress", "l", 162], ["state", "state", "l", 194], ["dlspeed", "down", "", 98], ["upspeed", "up", "", 98], ["eta", "eta", "", 112], ["ratio", "ratio", "", 80], ["category", "category", "l", 104], ["added_on", "added", "", 100]];
+const COLS = [["name", "name", "l", 0], ["size", "size", "", 84], ["progress", "progress", "l", 162], ["state", "state", "l", 194], ["dlspeed", "down", "dn", 98], ["upspeed", "up", "ul", 98], ["eta", "eta", "", 112], ["ratio", "ratio", "", 80], ["category", "category", "l", 104], ["added_on", "added", "", 100]];
 const LAST = ["added_on", "category", "ratio", "size", "eta"];
 function cols() {
   const l = COLS.slice();
   let need = 210 + l.reduce((n, c) => n + c[3], 0);
+  // On sheets the bars take of what the name has to spare; with nothing to download there are none, and the name takes theirs.
+  const bars = sheets() && l.findIndex((c) => c[0] === "progress"), some = S.all.some((x) => x.progress < 1);
   // Large text in a small window: the name goes before the speeds too.
   for (const k of roomy > 1 ? [...LAST, "upspeed", "dlspeed"] : LAST) { if (need * roomy <= V.list.clientWidth) break; const i = l.findIndex((c) => c[0] === k); need -= l[i][3]; l.splice(i, 1); }
+  if (bars !== false) { const i = l.findIndex((c) => c[0] === "progress"), c = l[i]; l[i] = [c[0], c[1], c[2], some ? c[3] + Math.round(Math.max(0, Math.min(78, V.list.clientWidth / roomy - need - 150))) : 96]; }
   return l;
 }
 function table() {
@@ -760,7 +764,7 @@ function table() {
 function trow() {
   const r = el("tr"), p = r.p = {};
   for (const [k, , c] of COLS) { p[k] = el("td", { class: c, role: "gridcell" }); if (L.cols.some((o) => o[0] === k)) r.append(p[k]); }
-  p.nm = el("span", { class: "cut nm1" }); p.air = el("span", { class: "tagl air" }); p.name.append(el("div", { class: "n" }, p.nm, p.air));
+  p.nm = el("span", { class: "cut nm1" }); p.air = sheets() ? el("span", { class: "onair", title: t("air"), "aria-label": t("air"), role: "img" }, icon("radio-tower", 15)) : el("span", { class: "tagl air" }); p.name.append(el("div", { class: "n" }, p.nm, p.air));
   p.line = line(0); p.pc = el("span", { class: "pc num" }); p.progress.append(el("div", { class: "pr" }, p.line, p.pc));
   p.st = el("span"); p.word = el("span", { class: "cut" }); p.state.append(el("div", { class: "s" }, p.st, p.word));
   return r;
@@ -769,11 +773,13 @@ function tpatch(r, x) {
   const p = r.p, s = told(x), sel = S.sel.has(x.hash), lost = !!S.trouble, waits = CHECKING.includes(x.state) || isStopped(x) || bad(x) || lost || x.progress >= 1;
   mark(r, `trow ${sel ? "sel" : ""} ${bad(x) ? "err" : ""}`); set(r, "aria-selected", String(sel)); mark(p.st, `st ${s.cls}`);
   if (p.st.dataset.of !== s.icon) { p.st.dataset.of = s.icon; p.st.replaceChildren(icon(s.icon, 17)); }
-  put(p.nm, x.name); set(p.nm, "title", x.name); put(p.air, x.bolttorrent_kind === "air" ? t("air") : ""); put(p.word, s.word); set(p.word, "title", s.hint || s.word);
+  // What there is nothing to say of is a dash; on sheets nothing at all, and what is whole has no bar.
+  const plain1 = sheets(), nothing = plain1 ? "" : "—", bare = plain1 && (bad(x) || have(x) === null || x.progress >= 1);
+  put(p.nm, x.name); set(p.nm, "title", x.name); if (plain1) p.air.hidden = x.bolttorrent_kind !== "air"; else put(p.air, x.bolttorrent_kind === "air" ? t("air") : ""); put(p.word, s.word); set(p.word, "title", s.hint || s.word);
   const [v, kind] = part(x);
-  mark(p.line, `line ${kind}`); slide(p.line, v); put(p.pc, shareWord(x, 1));
-  const cell = (k, text) => { put(p[k], text || "—"); p[k].classList.toggle("no", !text); };
-  cell("size", x.size > 0 ? size(x.size) : ""); cell("dlspeed", !lost && x.dlspeed > 0 ? speed(x.dlspeed) : ""); cell("upspeed", !lost && x.upspeed > 0 ? speed(x.upspeed) : ""); cell("eta", waits ? "" : eta(x.eta)); cell("ratio", num(x.ratio || 0, 2)); put(p.category, x.category || ""); set(p.category, "title", x.category || ""); cell("added_on", date(x.added_on, true)); set(p.added_on, "title", date(x.added_on));
+  mark(p.line, `line ${kind} ${bare ? "bare" : ""}`); slide(p.line, v); put(p.pc, plain1 && (bad(x) || have(x) === null) ? "" : shareWord(x, 1)); p.pc.classList.toggle("no", bare);
+  const cell = (k, text) => { put(p[k], text || nothing); p[k].classList.toggle("no", !text); };
+  cell("size", x.size > 0 ? size(x.size) : ""); cell("dlspeed", !lost && x.dlspeed > 0 ? speed(x.dlspeed) : ""); cell("upspeed", !lost && x.upspeed > 0 ? speed(x.upspeed) : ""); cell("eta", waits || (plain1 && !(x.eta > 0 && x.eta < NEVER)) ? "" : eta(x.eta)); cell("ratio", num(x.ratio || 0, 2)); put(p.category, x.category || ""); set(p.category, "title", x.category || ""); cell("added_on", date(x.added_on, true)); set(p.added_on, "title", date(x.added_on));
 }
 
 // ---- choosing ----------------------------------------------------------------------------------------------
@@ -913,7 +919,9 @@ const PANES = {
     const give = [kv(t("seeds"), T1(() => of(x.num_seeds, x.num_complete))), kv(t("leechers"), T1(() => of(x.num_leechs, x.num_incomplete))), kv(t("downloadedT"), T1(() => size(p().total_downloaded ?? x.downloaded))), kv(t("uploaded"), T1(() => size(p().total_uploaded ?? x.uploaded))), kv(t("ratio"), T1(() => num(x.ratio || 0, 2)))];
     const about = [kv(t("category"), x.category || "—"), kv(t("tags"), x.tags || "—"), kv(t("added"), date(x.added_on)), kv(t("created"), T1(() => date(p().creation_date) || "—")), p().comment && kv(t("comment"), p().comment)];
     if (!grid()) return [el("h3", {}, t("onDisk")), el("dl", {}, where), el("h3", {}, t("exchange")), el("dl", {}, give), el("h3", {}, t("about")), el("dl", {}, about)];
-    return [el("div", { class: "have" }, el("span", {}, t("progress")), shareNode(x), T1(() => shareWord(x, 1), "span", { class: "num" })), el("div", { class: "facts" }, el("dl", {}, give), el("dl", {}, where), el("dl", {}, about))];
+    const facts = el("div", { class: "facts" }, el("dl", {}, give), el("dl", {}, where), el("dl", {}, about));
+    if (summary()) return el("div", { class: "sumup" }, sumOf(x), facts);
+    return [el("div", { class: "have" }, el("span", {}, t("progress")), shareNode(x), T1(() => shareWord(x, 1), "span", { class: "num" })), facts];
   },
   files: (x) => {
     const l = D.data.files || [], to = (f, v) => act(async () => { await api("torrents/filePrio", { hash: x.hash, id: String(f.index), priority: v }); f.priority = Number(v); panel(true); }), name = (f) => renameFileDialog(x.hash, f.name), now = (f) => (f.priority >= 6 ? "6" : f.priority > 0 ? "1" : "0");
@@ -940,6 +948,13 @@ const PANES = {
       !own(r) && rowBtn(`m${r.url}`, "ellipsis", t("trackerMore", { url: address(r) }), (e) => menu(e.currentTarget, address(r), (close) => [mi(t("changeAddress"), "pencil", () => { close(); change(r); }), mi(t("remove"), "trash", () => { close(); drop(r); }, { red: true })], byKey(e))))), foot];
   },
 };
+// What one looks for first: the state, how much is here in large figures, and the bar under them.
+function sumOf(x) {
+  const now = told(x), known = have(x), left = () => (loads(x) && x.dlspeed > 0 && x.eta > 0 && x.eta < NEVER && !S.trouble ? ` · ${t("timeLeft", { time: eta(x.eta) })}` : "");
+  const figure = () => { const v = have(x); return v === null ? "—" : v >= 1 ? "100" : num(Math.min(99.9, v * 100), 1); };
+  return el("div", { class: "sum" }, el("div", { class: `now2 ${bad(x) ? "red" : ""}` }, el("span", { class: `st ${now.cls}` }, icon(now.icon, 17)), T1(() => now.word + left(), "span", { title: now.hint || now.word })),
+    el("div", { class: "big2" }, T1(figure, "b"), known !== null && el("small", {}, "%"), T1(() => t("ofSize", { done: size(x.size * x.progress), total: size(x.size) }), "span", { class: "cut" })), shareNode(x));
+}
 function shareNode(x) { const [v, k] = part(x), l = line(v, k); live.panel.push(() => { const [w, c] = part(x); mark(l, `line ${c}`); slide(l, w); }); return l; }
 
 function dockFor() {
