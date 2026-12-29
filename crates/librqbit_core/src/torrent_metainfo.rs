@@ -1,4 +1,4 @@
-use bencode::WithRawBytes;
+use bencode::{BencodeValue, WithRawBytes};
 use buffers::{ByteBuf, ByteBufOwned, StaticBytes};
 use bytes::Bytes;
 use clone_to_owned::CloneToOwned;
@@ -30,11 +30,14 @@ pub struct ParsedTorrent<BufType> {
 }
 
 /// Parse torrent metainfo from bytes (includes info_hash).
+///
+/// Read as libtorrent does: what a download can do without (trackers, dates, remarks) is passed over when it has another
+/// type than it should, and the torrent ends where its dictionary does, whatever a site sent after it.
 #[cfg(any(feature = "sha1-ring", feature = "sha1-crypto-hash"))]
 pub fn torrent_from_bytes<'de>(
     buf: &'de [u8],
 ) -> Result<TorrentMetaV1<ByteBuf<'de>>, bencode::DeserializeError> {
-    let mut t: TorrentMetaV1<ByteBuf<'_>> = bencode::from_bytes(buf)
+    let (mut t, _after): (TorrentMetaV1<ByteBuf<'_>>, _) = bencode::from_bytes_with_rest(buf)
         .inspect_err(|e| tracing::trace!("error deserializing torrent: {e:#}"))
         .map_err(|e| e.into_kind())?;
 
@@ -66,16 +69,27 @@ fn is_false(b: &bool) -> bool {
     deserialize = "BufType: serde::Deserialize<'de> + Default"
 ))]
 pub struct TorrentMetaV1<BufType> {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub announce: Option<BufType>,
+    /// Tiers of trackers, those with nothing in them left out. Empty where the file has something else here:
+    /// then `announce` counts.
     #[serde(
         rename = "announce-list",
         default = "Vec::new",
-        skip_serializing_if = "Vec::is_empty"
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_announce_list"
     )]
     pub announce_list: Vec<Vec<BufType>>,
     pub info: WithRawBytes<TorrentMetaV1Info<BufType>, BufType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub comment: Option<BufType>,
     /// `comment.utf-8`: the comment in UTF-8 beside one in another encoding (uTorrent, Tixati).
     #[serde(
@@ -85,7 +99,12 @@ pub struct TorrentMetaV1<BufType> {
         deserialize_with = "deserialize_lenient_bytes"
     )]
     pub comment_utf8: Option<BufType>,
-    #[serde(rename = "created by", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "created by",
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub created_by: Option<BufType>,
     /// `created by.utf-8`, as `comment_utf8`.
     #[serde(
@@ -95,13 +114,31 @@ pub struct TorrentMetaV1<BufType> {
         deserialize_with = "deserialize_lenient_bytes"
     )]
     pub created_by_utf8: Option<BufType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub encoding: Option<BufType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub publisher: Option<BufType>,
-    #[serde(rename = "publisher-url", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "publisher-url",
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub publisher_url: Option<BufType>,
-    #[serde(rename = "creation date", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "creation date",
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_date"
+    )]
     pub creation_date: Option<usize>,
     /// BEP 19 web seeds. In a .torrent file `url-list` is either one string or a list of
     /// strings; anything else in it is ignored rather than failing the whole file.
@@ -239,6 +276,49 @@ where
     d.deserialize_any(PathVisitor(std::marker::PhantomData))
 }
 
+/// `announce-list`: a list of tiers, each a list of trackers. What is not that is passed over, as libtorrent does:
+/// aidoru-online.me writes one string with commas here (issue #186).
+fn deserialize_announce_list<'de, D, B>(d: D) -> Result<Vec<Vec<B>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    B: serde::Deserialize<'de>,
+{
+    let BencodeValue::List(tiers) = <BencodeValue<ByteBuf<'de>> as serde::Deserialize>::deserialize(d)? else {
+        return Ok(Vec::new());
+    };
+    let tracker = |value| match value {
+        BencodeValue::Bytes(ByteBuf(b)) => {
+            B::deserialize(serde::de::value::BorrowedBytesDeserializer::<'de, D::Error>::new(b)).ok()
+        }
+        _ => None,
+    };
+    Ok(tiers
+        .into_iter()
+        .filter_map(|tier| match tier {
+            BencodeValue::List(urls) => Some(urls.into_iter().filter_map(tracker).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .filter(|tier| !tier.is_empty())
+        .collect())
+}
+
+/// A whole number, or None when the value has another type.
+fn deserialize_lenient_int<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    Ok(match <BencodeValue<ByteBuf<'de>> as serde::Deserialize>::deserialize(d)? {
+        BencodeValue::Integer(n) => Some(n),
+        _ => None,
+    })
+}
+
+fn deserialize_lenient_date<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<usize>, D::Error> {
+    Ok(deserialize_lenient_int(d)?.and_then(|n| usize::try_from(n).ok()))
+}
+
+/// `private` (BEP 27): any number but 0 is a yes.
+fn deserialize_private<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(deserialize_lenient_int(d)?.is_some_and(|n| n != 0))
+}
+
 fn deserialize_url_list<'de, D, B>(d: D) -> Result<Vec<B>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -310,9 +390,17 @@ pub struct TorrentMetaV1Info<BufType> {
     // Single-file mode
     #[serde(skip_serializing_if = "Option::is_none")]
     pub length: Option<u64>,
-    #[serde(default = "none", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub attr: Option<BufType>,
-    #[serde(default = "none", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub sha1: Option<BufType>,
     #[serde(
         default = "none",
@@ -321,14 +409,18 @@ pub struct TorrentMetaV1Info<BufType> {
     )]
     pub symlink_path: Option<Vec<BufType>>,
 
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub md5sum: Option<BufType>,
 
     // Multi-file mode
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<TorrentMetaV1File<BufType>>>,
 
-    #[serde(skip_serializing_if = "is_false", default)]
+    #[serde(skip_serializing_if = "is_false", default, deserialize_with = "deserialize_private")]
     pub private: bool,
 
     /// BEP 52 `meta version` (2 for v2 and hybrid torrents).
@@ -348,7 +440,11 @@ pub struct TorrentMetaV1Info<BufType> {
     pub file_tree: Option<V2FileTree<BufType>>,
 
     /// `source`: set by torrent creators for private trackers (it changes the info hash).
-    #[serde(default = "none", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub source: Option<BufType>,
 }
 
@@ -1171,9 +1267,17 @@ pub struct TorrentMetaV1File<BufType> {
     )]
     pub path_utf8: Option<Vec<BufType>>,
 
-    #[serde(default = "none", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub attr: Option<BufType>,
-    #[serde(default = "none", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default = "none",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_lenient_bytes"
+    )]
     pub sha1: Option<BufType>,
     #[serde(
         default = "none",
@@ -1257,7 +1361,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use bencode::{BencodeValue, from_bytes};
+    use bencode::from_bytes;
 
     use super::*;
 
@@ -1707,6 +1811,102 @@ mod tests {
         let mut out = Vec::new();
         bencode::bencode_serialize_to_writer(&parsed, &mut out).unwrap();
         assert_eq!(out, info, "written back byte for byte");
+    }
+
+    /// Issue #186: aidoru-online.me writes `announce-list` as one string with commas. It is passed over, as
+    /// libtorrent does, and `announce` counts.
+    #[test]
+    #[cfg(any(feature = "sha1-ring", feature = "sha1-crypto-hash"))]
+    fn test_announce_list_of_another_shape() {
+        let info = info_named(b"t", None, &[(&[b"a"], None)]);
+        let read = |list: Vec<u8>| {
+            let top = bdict(&[
+                (b"announce".as_slice(), bstr(b"http://a/key")),
+                (b"announce-list".as_slice(), list),
+                (b"info".as_slice(), info.clone()),
+            ]);
+            let t = torrent_from_bytes(&top).unwrap();
+            assert_eq!(t.info_hash, torrent_from_bytes(&bdict(&[(b"info".as_slice(), info.clone())])).unwrap().info_hash);
+            let all: Vec<_> = t.iter_announce().map(|a| String::from_utf8(a.0.to_vec()).unwrap()).collect();
+            (t.announce_list.len(), all.join(" "))
+        };
+        let alone = (0, "http://a/key".to_owned());
+        assert_eq!(read(bstr(b"http://a/key,http://b/key")), alone);
+        assert_eq!(read(bint(0)), alone);
+        assert_eq!(read(b"de".to_vec()), alone);
+        assert_eq!(read(b"le".to_vec()), alone);
+        assert_eq!(read(b"llee".to_vec()), alone, "a tier with nothing in it");
+        assert_eq!(read(blist(&[b"http://b/", b"http://c/"])), alone, "trackers without tiers");
+        // What is right in it stays.
+        let mut mixed = b"l".to_vec();
+        mixed.extend(blist(&[b"http://b/", b"http://c/"]));
+        mixed.extend(bstr(b"http://d/"));
+        mixed.extend([b"l".to_vec(), bint(1), bstr(b"http://e/"), b"ee".to_vec()].concat());
+        assert_eq!(read(mixed), (2, "http://b/ http://c/ http://e/".to_owned()));
+    }
+
+    /// What a download can do without never refuses the file: a field of another type is as good as none.
+    #[test]
+    #[cfg(any(feature = "sha1-ring", feature = "sha1-crypto-hash"))]
+    fn test_fields_of_another_type_are_passed_over() {
+        let wrong = [bint(1), blist(&[b"x"]), b"de".to_vec()];
+        for key in ["announce", "comment", "created by", "encoding", "publisher", "publisher-url"] {
+            for value in &wrong {
+                let top = bdict(&[(key.as_bytes(), value.clone()), (b"info".as_slice(), issue15())]);
+                let t = torrent_from_bytes(&top).unwrap_or_else(|e| panic!("{key}: {e}"));
+                assert!(t.announce.is_none() && t.comment.is_none() && t.created_by.is_none());
+                assert!(t.encoding.is_none() && t.publisher.is_none() && t.publisher_url.is_none());
+            }
+        }
+        for (value, date) in [
+            (bstr(b"1700000000"), None),
+            (bstr(b""), None),
+            (bint(-1), None),
+            (b"de".to_vec(), None),
+            (bint(1_700_000_000), Some(1_700_000_000)),
+        ] {
+            let top = bdict(&[(b"creation date".as_slice(), value), (b"info".as_slice(), issue15())]);
+            assert_eq!(torrent_from_bytes(&top).unwrap().creation_date, date);
+        }
+        // The same inside of the info dict, whose hash is that of its bytes as they came.
+        for key in ["attr", "md5sum", "sha1", "source"] {
+            for value in &wrong {
+                let mut info = issue15();
+                info.pop();
+                info.extend([bstr(key.as_bytes()), value.clone(), b"e".to_vec()].concat());
+                let top = bdict(&[(b"info".as_slice(), info.clone())]);
+                let t = torrent_from_bytes(&top).unwrap_or_else(|e| panic!("{key}: {e}"));
+                assert_eq!(t.info.raw_bytes.as_ref(), &info[..]);
+                t.info.data.validate().unwrap();
+            }
+        }
+        for (value, private) in [
+            (bint(0), false),
+            (bint(1), true),
+            (bint(2), true),
+            (bint(-1), true),
+            (bstr(b""), false),
+            (b"le".to_vec(), false),
+        ] {
+            let mut info = issue15();
+            info.pop();
+            info.extend([bstr(b"private"), value, b"e".to_vec()].concat());
+            let top = bdict(&[(b"info".as_slice(), info)]);
+            assert_eq!(torrent_from_bytes(&top).unwrap().info.data.private, private);
+        }
+    }
+
+    /// Some sites send a line break or more after the torrent: it ends where its dictionary does.
+    #[test]
+    #[cfg(any(feature = "sha1-ring", feature = "sha1-crypto-hash"))]
+    fn test_bytes_after_the_torrent() {
+        let whole = torrent_from_bytes(TORRENT_BYTES).unwrap().info_hash;
+        for tail in ["\n", "\r\n\r\n", "<!-- 0.02 s -->"] {
+            let bytes = [TORRENT_BYTES, tail.as_bytes()].concat();
+            assert_eq!(torrent_from_bytes(&bytes).unwrap().info_hash, whole);
+        }
+        assert!(torrent_from_bytes(&TORRENT_BYTES[..TORRENT_BYTES.len() - 1]).is_err(), "one that breaks off");
+        assert!(torrent_from_bytes(b"<html></html>").is_err());
     }
 
     fn bstr(b: &[u8]) -> Vec<u8> {

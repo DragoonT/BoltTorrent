@@ -9,6 +9,11 @@ commit that makes the change; tools/release.ps1 gives it the version and the dat
 its cover and a link to its story (docs/releases), then the items under "###" headings. bolttorrent-sign puts the
 items into the signed update file. -->
 
+## Next
+
+- `.torrent` files that some sites write a little wrong open now, those from aidoru-online.me among them. BoltTorrent called them damaged because of
+  something it does not need, such as a list of trackers in the wrong form. It passes over that now and takes the main tracker
+
 ## 2.9.3 — 2026-12-29
 
 ![BoltTorrent 2.9.3: every file in its place](docs/media/releases/2.9.3/cover.png)

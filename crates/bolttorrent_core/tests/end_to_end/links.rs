@@ -98,3 +98,41 @@ async fn a_link_that_redirects_to_a_magnet_is_that_magnet() {
     assert!(format!("{e:#}").contains("Invalid magnet link"), "{e:#}");
     engine.shutdown().await;
 }
+
+/// Issue #186: a site that writes its list of trackers as one string, and a line break after the torrent. It was
+/// "not a .torrent file, or damaged"; it downloads from its main tracker, and is there after a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_torrent_a_site_wrote_a_little_wrong_downloads() {
+    init_logs();
+    let tmp = tempfile::tempdir().unwrap();
+    let tracker = FakeTracker::start().await;
+    let one = make_single(tmp.path(), 1, &tracker).await;
+    let _seed = serve(&one, &tracker).await;
+    let (url, right) = (tracker.url(), std::fs::read(&one.torrent_file).unwrap());
+    let list = format!("13:announce-listll{}:{url}ee", url.len());
+    let at = right.windows(list.len()).position(|w| w == list.as_bytes()).unwrap();
+    let string = format!("{url},{url}");
+    let wrong = format!("13:announce-list{}:{string}", string.len());
+    let bytes = [&right[..at], wrong.as_bytes(), &right[at + list.len()..], b"\r\n"].concat();
+    let file = tmp.path().join("site.torrent");
+    std::fs::write(&file, bytes).unwrap();
+
+    let cfg = test_config(tmp.path());
+    let engine = Engine::start(cfg.clone(), FakeProbe::new(&cfg.interface, true), Handle::current()).unwrap();
+    wait_until("downloads are up", 20, || engine.snapshot().intake_link.is_up()).await;
+    let folder = tmp.path().join("dl");
+    let hash = engine.add_request(intake(Source::File(file), folder.clone())).await.unwrap();
+    assert_eq!(hash, one.hash);
+    let trackers = |engine: &Engine| engine.trackers(&hash).unwrap().into_iter().map(|t| t.url).collect::<Vec<_>>();
+    wait_until("it is downloaded", 30, || row(&engine, &hash).finished).await;
+    assert_eq!(trackers(&engine), vec![url.clone()]);
+    assert!(std::fs::read(folder.join("payload-1.bin")).unwrap() == std::fs::read(&one.source_file).unwrap());
+    engine.shutdown().await;
+
+    let engine = Engine::start(cfg.clone(), FakeProbe::new(&cfg.interface, true), Handle::current()).unwrap();
+    wait_until("downloads are up again", 20, || engine.snapshot().intake_link.is_up()).await;
+    wait_until("it is there again", 20, || engine.trackers(&hash).is_ok_and(|t| !t.is_empty())).await;
+    assert_eq!(trackers(&engine), [url]);
+    wait_until("and whole", 20, || row(&engine, &hash).finished).await;
+    engine.shutdown().await;
+}

@@ -39,7 +39,7 @@ pub(crate) fn torrent_bytes_with_piece_layers(
     info_bytes: &[u8],
     layers: &[([u8; 32], Vec<u8>)],
 ) -> anyhow::Result<Bytes> {
-    let top = bencode::dyn_from_bytes::<ByteBuf>(torrent_bytes)
+    let (top, _after) = bencode::from_bytes_with_rest::<bencode::BencodeValue<ByteBuf>>(torrent_bytes)
         .map_err(|e| anyhow::anyhow!("error decoding the torrent: {e}"))?;
     let bencode::BencodeValue::Dict(top) = top else {
         anyhow::bail!("a .torrent file must be a dictionary");
@@ -113,5 +113,8 @@ mod tests {
         let again = torrent_bytes_with_piece_layers(&stripped, info, &layers).unwrap();
         assert_eq!(&again[..], orig);
         assert_eq!(torrent_from_bytes(&again).unwrap().info_hash, t.info_hash);
+        // A line break after the torrent is none of it (issue #186).
+        let tailed = torrent_bytes_with_piece_layers(&[orig, b"\n"].concat(), info, &layers).unwrap();
+        assert_eq!(&tailed[..], orig);
     }
 }
