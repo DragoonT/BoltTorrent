@@ -48,6 +48,13 @@ pub(crate) fn is_parts_name(name: &str) -> bool {
     as_a_drive_reads(name) == PARTS_FOLDER
 }
 
+/// The path goes into the folder for the small files of a torrent, `.bolttorrent-parts/<info hash>/`.
+pub(crate) fn is_among_parts(path: &Path) -> bool {
+    let names: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+    let is_hash = |name: &str| name.len() == 40 && name.bytes().all(|b| b.is_ascii_hexdigit());
+    names.windows(3).any(|n| is_ours(&n[0]) && is_hash(&as_a_drive_reads(&n[1])))
+}
+
 fn as_a_drive_reads(name: &str) -> String {
     let unseen = |c: &char| {
         matches!(c, '\u{ad}' | '\u{34f}' | '\u{180b}'..='\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'

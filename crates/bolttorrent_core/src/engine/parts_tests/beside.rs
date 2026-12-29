@@ -930,6 +930,40 @@ async fn folders_that_are_behind_keep_their_turn() {
     case.w.close().await;
 }
 
+/// Nor does a file of it have the very path of a small one, in a torrent without a folder of its own. Other names of ours
+/// stay as they were in the copy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_has_no_file_in_the_place_of_a_small_one() {
+    let mut case = new_download().await;
+    let there = tempfile::tempdir().unwrap();
+    let engine = offline(there.path());
+    let odd = ".bolttorrent-partz";
+    for (inner, is_taken) in [(case.w.hash.as_str(), false), ("notes", true)] {
+        let source = case.w.root().join(format!("evil-{is_taken}")).join("Evil");
+        fs::create_dir_all(source.join(odd).join(inner)).unwrap();
+        fs::write(source.join(odd).join(inner).join("1.part"), vec![9; 20_000]).unwrap();
+        fs::write(source.join("z.bin"), vec![8; 20_000]).unwrap();
+        let options = librqbit::CreateTorrentOptions { piece_length: Some(16384), ..Default::default() };
+        let made = librqbit::create_torrent(&source, options, &BlockingSpawner::new(2)).await.unwrap();
+        let mut bytes = made.as_bytes().unwrap().to_vec();
+        let at = bytes.windows(odd.len()).position(|w| w == odd.as_bytes()).unwrap();
+        bytes[at..at + odd.len()].copy_from_slice(HIDDEN.as_bytes());
+        let seed = Seed {
+            info_hash: Metainfo::parse(&bytes).unwrap().info_hash,
+            name: "Evil".into(),
+            folder: there.path().join(format!("dl-{is_taken}")),
+            root: Some(crate::adding::Root::None),
+            parts: None,
+            only_files: None,
+            ..case.w.seed()
+        };
+        let done = engine.restore(vec![carry::Returning::new(seed, bytes).unwrap()]).await.unwrap();
+        assert_eq!((done.added.len(), done.failed.len()), if is_taken { (1, 0) } else { (0, 1) }, "{done:?}");
+    }
+    engine.shutdown().await;
+    case.w.close().await;
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

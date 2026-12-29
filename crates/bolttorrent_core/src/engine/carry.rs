@@ -796,6 +796,11 @@ impl Shared {
             // The folder of its own may have such a name from before that was looked at (`relocate.rs`).
             let base = beside.parent().unwrap_or(&one.seed.folder);
             self.ensure_off_parts(base, &one.seed.folder, &one.meta)?;
+            // Other names of ours in it stay: it may be in the list from before they were looked at.
+            let of = |f: &PreviewFile| one.seed.folder.join(f.path.iter().collect::<PathBuf>());
+            if let Some(path) = one.meta.files.iter().map(of).find(|path| crate::disk::is_among_parts(path)) {
+                bail!("BoltTorrent keeps files of its own in {}. Choose another folder", path.display());
+            }
             if let Some(target) = &one.seed.final_folder {
                 self.ensure_off_parts(target, target, &one.meta)?;
             }
