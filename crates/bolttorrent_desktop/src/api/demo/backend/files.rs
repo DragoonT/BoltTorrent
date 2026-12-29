@@ -34,7 +34,7 @@ impl State {
 
 impl FilesApi for DemoCalls {
     fn rows(&self, hash: &str) -> Call<Vec<FileRow>> {
-        self.now(|s| s.files(hash))
+        Self::held(self.now(|s| s.files(hash)))
     }
 
     fn haves(&self, hash: &str) -> Call<Haves> {

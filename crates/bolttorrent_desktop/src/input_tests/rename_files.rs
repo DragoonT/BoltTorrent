@@ -621,3 +621,23 @@ fn a_pasted_line_break_is_a_space(cx: &mut TestAppContext) {
         assert_eq!(w.season_names()[long], format!("Season 1/{name}"));
     }
 }
+
+/// Closed while it asks for the names, it says all the same that nothing came of it.
+#[gpui_kit::test]
+fn what_was_not_renamed_is_told_after_it_was_closed(cx: &mut TestAppContext) {
+    let mut w = renaming(cx, Look::Tablo);
+    w.answer_all();
+    let hash = w.download("Keeper");
+    let files = w.read(|m| m.backend()).files();
+    block_on(files.rename_path(&hash, vec!["Season 1".into()], "Season 3".into())).unwrap();
+    let before = w.season_names();
+    let (answer, later) = futures::channel::oneshot::channel();
+    crate::api::demo::ANSWER_LATER.set(Some(later));
+    w.press_there("rf-go");
+    w.press_there("rf-cancel");
+    assert!(!w.renaming_open());
+    answer.send(()).unwrap();
+    w.settle();
+    assert_eq!(w.toast(), "The files were not renamed: their names had changed meanwhile");
+    assert_eq!(w.season_names(), before);
+}

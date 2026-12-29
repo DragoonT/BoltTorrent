@@ -670,10 +670,19 @@ impl RenameFilesView {
             model.update(cx, |m, cx| {
                 if went {
                     m.files_renamed(&ask.hash, renamed, cx);
-                } else if !heard.unwrap_or(false)
-                    && let Err(e) = &done
-                {
-                    m.names_refused(L("Couldn't rename the files", "Не удалось переименовать файлы"), e, cx);
+                } else if !heard.unwrap_or(false) {
+                    match &done {
+                        Err(e) => {
+                            m.names_refused(L("Couldn't rename the files", "Не удалось переименовать файлы"), e, cx)
+                        }
+                        Ok(_) => {
+                            let text = L(
+                                "The files were not renamed: their names had changed meanwhile",
+                                "Файлы не переименованы: их имена за это время изменились",
+                            );
+                            m.say(text, ToastTone::Error, cx);
+                        }
+                    }
                 }
             });
         })
