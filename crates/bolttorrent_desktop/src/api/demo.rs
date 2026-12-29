@@ -220,6 +220,9 @@ struct State {
     sess_down: f64,
     log_lines: Vec<LogLine>,
     creating: Option<(u64, u64)>,
+    /// What a test says the disk does.
+    #[cfg(test)]
+    test_jobs: disk_jobs::TestJobs,
     /// `cancel_create` was asked for while the made-up creation runs.
     create_cancelled: bool,
     lost_since: Option<u64>,

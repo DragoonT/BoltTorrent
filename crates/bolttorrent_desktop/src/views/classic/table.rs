@@ -1064,7 +1064,10 @@ impl ClassicView {
             let mut texts: Vec<(String, f32)> = m
                 .list_torrents()
                 .into_iter()
-                .map(|t| cell_text_of(&self.numbers, c, t, &ui::state_text(t, &look_of(t, &p)), m.time_left()))
+                .map(|t| {
+                    let status = ui::state_text(t, &look_of(t, &p), m.disk.places.get(&t.info_hash));
+                    cell_text_of(&self.numbers, c, t, &status, m.time_left())
+                })
                 .collect();
             // The widest is among the longest: thousands of rows are not measured for it.
             texts.sort_by_key(|x| std::cmp::Reverse(x.0.chars().count()));
@@ -1527,14 +1530,18 @@ impl ClassicView {
                         // full under the pointer, like the name.
                         // What follows the word ("Downloading · 1.9 GB waiting for check") shows
                         // where it fits whole.
-                        let text = ui::state_text(t, &lk);
+                        let place = self.model.read(cx).disk.places.get(&t.info_hash).filter(|at| at.holds(t)).cloned();
+                        let text = ui::state_text(t, &lk, place.as_ref());
                         let room = w - 16. - 6.;
                         let cut = if text == lk.word {
                             name_cut(&text, room, window)
                         } else {
                             ui::figures_w(window, &text, theme::fs(12.5).as_f32()) > room
                         };
-                        let shown = if cut { lk.word.to_owned() } else { text.clone() };
+                        // Its place in few letters says more than the word again: the icon has the state.
+                        let short = place.filter(|_| cut).map(|at| at.short());
+                        let short = short.filter(|s| ui::figures_w(window, s, theme::fs(12.5).as_f32()) <= room);
+                        let shown = if cut { short.unwrap_or_else(|| lk.word.to_owned()) } else { text.clone() };
                         div()
                             .id(id("state"))
                             .debug_selector(|| format!("cl-state-{h}"))

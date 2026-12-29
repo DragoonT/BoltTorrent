@@ -273,6 +273,8 @@ struct Frame<'a> {
     /// The chips of the header (`chip_list`).
     chips: Rc<[(Filter, usize)]>,
     queue: Rc<HashMap<String, u32>>,
+    /// Who waits for the disk (issue #181).
+    places: Rc<HashMap<String, crate::present::Place>>,
     /// Downloads, seeds or both: what the headings of the rows speak of.
     holds: facts::Holds,
     now: u64,
@@ -643,6 +645,7 @@ impl ListView {
             cats,
             chips: Rc::new([]),
             queue: Rc::default(),
+            places: m.disk.places.clone(),
             holds: facts::Holds::default(),
             now: unix_now(),
         };

@@ -32,6 +32,7 @@ pub mod add_window;
 pub mod classic;
 pub mod details;
 pub mod dialogs;
+pub mod disk;
 pub mod drag;
 pub mod drop_halves;
 pub mod explain;

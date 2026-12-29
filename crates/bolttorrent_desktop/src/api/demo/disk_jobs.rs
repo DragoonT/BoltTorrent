@@ -48,19 +48,55 @@ pub(super) fn seeds() -> Vec<Seed> {
     ]
 }
 
+/// `--scenario moves` and `movestands`: one goes to another drive, three finished ones go there after it.
+pub(super) fn moves() -> Vec<Seed> {
+    use ContentHint::*;
+    use StateName as S;
+    let of = |name, size: f64, content, queue, state| Seed {
+        ratio: Some(2.0),
+        queue: Some(queue),
+        state: Some(state),
+        ..Seed::new(name, Kind::Intake, size * GB, content, 1.0)
+    };
+    vec![
+        of("Blender Open Movies 4K", 60.0, Video, 0, S::Moving),
+        Seed { down: Some(4.4 * MB), peers: Some(22), amount: 0.64, ..of("Arch Linux 2026.12.01", 1.3, Disk, 1, S::Downloading) },
+        of("Sintel 4K", 4.4, Video, 2, S::Seeding),
+        of("Godot 4.5 — demo projects", 1.7, Archive, 3, S::Seeding),
+        of("Big Buck Bunny 60fps", 0.9, Video, 4, S::Seeding),
+        Seed { pause: Some(PauseReason::Manual), ..of("Freesound — nature sounds", 0.9, Audio, 5, S::Paused) },
+    ]
+}
+
 /// The first of the checks reads, the others wait for it.
 pub(super) fn set(st: &mut State) {
     let mut checks = 0;
     for t in &mut st.torrents {
         t.t.check_fraction = match t.t.state {
             StateName::Reserving => Some(0.34),
-            StateName::Moving => Some(0.58),
+            StateName::Moving => Some(if st.opts.scenario == Scenario::Jobs { 0.58 } else { 0.39 }),
             StateName::Checking => {
                 checks += 1;
                 (checks == 1).then_some(0.21)
             }
             _ => t.t.check_fraction,
         };
+    }
+}
+
+/// A test's own jobs in place of the demo's, and how often the window asked.
+#[cfg(test)]
+#[derive(Default)]
+pub struct TestJobs {
+    pub list: Option<Vec<DiskJob>>,
+    pub asked: usize,
+    pub counted: usize,
+}
+
+#[cfg(test)]
+impl super::DemoBackend {
+    pub fn test_jobs<R>(&self, f: impl FnOnce(&mut TestJobs) -> R) -> R {
+        f(&mut self.state.lock().test_jobs)
     }
 }
 
@@ -88,6 +124,10 @@ fn job(kind: JobKind, state: JobState, t: &Torrent) -> DiskJob {
 
 impl State {
     pub(super) fn disk_jobs(&self) -> Vec<DiskJob> {
+        #[cfg(test)]
+        if let Some(list) = &self.test_jobs.list {
+            return list.clone();
+        }
         let (mut running, mut queued) = (Vec::new(), Vec::new());
         for t in self.torrents.iter().map(|t| &t.t) {
             let kind = match t.state {
@@ -112,6 +152,9 @@ impl State {
                 ..job(kind, JobState::Running, t)
             });
         }
+        if matches!(self.opts.scenario, Scenario::Moves | Scenario::MoveStands) {
+            self.one_after_another(&mut running, &mut queued);
+        }
         if let Some((done, total)) = self.creating {
             running.push(creating(done, total));
         }
@@ -121,6 +164,25 @@ impl State {
         running.sort_by_key(|j| (j.since.is_none(), j.since));
         running.append(&mut queued);
         running
+    }
+
+    /// The move goes at 140 MB/s, or has stood for four minutes, and those seeds wait for it.
+    fn one_after_another(&self, running: &mut [DiskJob], queued: &mut Vec<DiskJob>) {
+        let away = |name: &str| Some(Path::new("E:\\Films").join(name));
+        for j in running.iter_mut().filter(|j| j.kind == JobKind::Moving) {
+            j.to = away("Blender Open Movies 4K");
+            j.file = Some("Tears of Steel 2160p.mkv".into());
+            if self.opts.scenario == Scenario::MoveStands {
+                (j.since, j.moved) = (ago(900), ago(250));
+            } else {
+                j.since = ago(170);
+                j.done = (j.done + (START.elapsed().as_secs_f64() * 140.0 * MB) as u64).min(j.total);
+            }
+        }
+        for t in self.torrents.iter().map(|t| &t.t).filter(|t| t.state == StateName::Seeding) {
+            let place = queued.len() as u32 + 1;
+            queued.push(DiskJob { to: away(&t.name), since: ago(150), ..job(JobKind::Moving, JobState::Queued { place }, t) });
+        }
     }
 
     /// What no torrent's state tells of. A torrent somebody took off the list has no job here any more.

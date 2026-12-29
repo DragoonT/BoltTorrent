@@ -32,7 +32,7 @@ use crate::{
     format::{NB, TimeLeft, bytes, duration, percent, ratio, speed_parts, when},
     i18n::{L, Lf, Lang, lang},
     layout::{self, Column, GroupBy, ListTable},
-    present::{check_paused, copies, engine_text, error_brief, rest_words, share_unknown, state_word},
+    present::{Place, check_paused, copies, engine_text, error_brief, rest_words, share_unknown, state_word},
     stops::{self, Stop},
     theme::{self, KeyStop as _, Palette, glyph},
     views::{
@@ -138,7 +138,7 @@ pub(super) struct State {
     /// What the list has to show, and the state of the engine, the tab and the language it was
     /// looked through for: a frame without news does not go through the list.
     has: Rc<Has>,
-    has_for: Option<(Arc<Snapshot>, Option<Kind>, Lang)>,
+    has_for: Option<(Arc<Snapshot>, Option<Kind>, Lang, Places)>,
     /// The longest name of the list, and the order and font it was measured for.
     name: f32,
     name_for: u64,
@@ -166,17 +166,20 @@ fn text_key(text: &str, size: f32, weight: FontWeight, room: f32) -> u64 {
     ))
 }
 
+/// Who waits for the disk.
+type Places = Rc<HashMap<String, Place>>;
+
 impl State {
     fn has(&mut self, f: &Frame, snap: Option<&Arc<Snapshot>>) -> Rc<Has> {
         let same = match (&self.has_for, snap) {
-            (Some((of, scope, l)), Some(snap)) => {
-                Arc::ptr_eq(of, snap) && *scope == f.scope && *l == lang()
+            (Some((of, scope, l, places)), Some(snap)) => {
+                Arc::ptr_eq(of, snap) && *scope == f.scope && *l == lang() && Rc::ptr_eq(places, &f.places)
             }
             _ => false,
         };
         if !same {
             self.has = Rc::new(Has::of(f));
-            self.has_for = snap.map(|s| (s.clone(), f.scope, lang()));
+            self.has_for = snap.map(|s| (s.clone(), f.scope, lang(), f.places.clone()));
         }
         self.has.clone()
     }
@@ -262,8 +265,12 @@ enum Ink {
 }
 
 /// The words of the column «Состояние»; none where the icon says it all.
-fn words(t: &Torrent, queue: Option<u32>, left: TimeLeft) -> Option<(String, Ink)> {
+fn words(t: &Torrent, queue: Option<u32>, place: Option<&Place>, left: TimeLeft) -> Option<(String, Ink)> {
     let quiet = |s: &str| Some((s.to_owned(), Ink::Quiet));
+    // Issue #181: its place among those that wait for the disk; the icon has the state.
+    if let Some(at) = place.filter(|at| at.holds(t)) {
+        return quiet(&at.words());
+    }
     match t.state {
         StateName::Error => Some((
             t.error
@@ -371,7 +378,7 @@ impl Has {
                 s => {
                     let quiet = t.forced || t.peers_connected == 0;
                     if seen.insert((s as u8, quiet, Stop::of(t), check_paused(t)))
-                        && let Some((w, _)) = words(t, None, TimeLeft::default())
+                        && let Some((w, _)) = words(t, None, None, TimeLeft::default())
                     {
                         h.words.push(w);
                     }
@@ -391,8 +398,11 @@ impl Has {
             }
         }
         if let Some((t, q)) = last {
-            h.words.extend(words(t, Some(q), TimeLeft::default()).map(|w| w.0));
+            h.words.extend(words(t, Some(q), None, TimeLeft::default()).map(|w| w.0));
         }
+        // The last places of the lines are the longest.
+        let longest = |check: bool| f.places.values().filter(|at| at.check == check).max_by_key(|at| (at.to.len(), at.n));
+        h.words.extend([true, false].into_iter().filter_map(longest).map(Place::words));
         (h.category, h.host, h.folder) = (category.into(), host.into(), folder.into());
         h
     }
@@ -962,7 +972,7 @@ impl ListView {
         match c {
             Column::Status => {
                 let queue = f.queue.get(&t.info_hash).copied();
-                let (s, ink) = words(t, queue, look.left)?;
+                let (s, ink) = words(t, queue, f.places.get(&t.info_hash), look.left)?;
                 text(
                     s,
                     match ink {
@@ -1531,7 +1541,7 @@ mod tests {
     use crate::views::list::sort::tests::torrent;
 
     fn words(t: &Torrent, queue: Option<u32>) -> Option<(String, Ink)> {
-        super::words(t, queue, TimeLeft::default())
+        super::words(t, queue, None, TimeLeft::default())
     }
 
     fn cell_hint(c: Column, t: &Torrent, now: u64) -> Option<String> {

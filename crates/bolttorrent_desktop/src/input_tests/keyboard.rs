@@ -14,7 +14,7 @@ use crate::{
 
 impl Win {
     /// One Tab; where the control it reached stands (None for a list, which shows its row).
-    fn tab(&mut self) -> Option<Bounds<Pixels>> {
+    pub(super) fn tab(&mut self) -> Option<Bounds<Pixels>> {
         key_spot_take();
         self.press("tab");
         key_spot_take()

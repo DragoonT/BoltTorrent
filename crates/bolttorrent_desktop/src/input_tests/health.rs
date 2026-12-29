@@ -71,6 +71,9 @@ fn it_opens_from_airs_network_and_esc_closes_it(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn classic_opens_it_from_the_status_bar_and_the_menu(cx: &mut TestAppContext) {
     let mut w = unwell(cx, Look::Classic, Kind::Intake);
+    // The disk is busy there and its line takes room in the bar: the adapter comes back in a wider window.
+    w.cx.simulate_resize(gpui_kit::size(px(1500.), px(820.)));
+    w.frames(2);
     w.press_on("cl-sb-vpn");
     assert!(w.read(|m| m.dialogs.health_open));
     w.keys("escape");

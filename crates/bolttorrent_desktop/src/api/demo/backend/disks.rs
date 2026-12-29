@@ -5,11 +5,19 @@ use crate::api::Shown;
 
 impl DisksApi for DemoCalls {
     fn disk_jobs(&self) -> Call<Vec<DiskJob>> {
-        self.now(|s| Ok(s.disk_jobs()))
+        self.now(|s| {
+            #[cfg(test)]
+            (s.test_jobs.asked += 1);
+            Ok(s.disk_jobs())
+        })
     }
 
     fn disk_job_counts(&self) -> Call<JobCounts> {
-        self.now(|s| Ok(JobCounts::of(s.disk_jobs().iter().map(|j| j.state))))
+        self.now(|s| {
+            #[cfg(test)]
+            (s.test_jobs.counted += 1);
+            Ok(JobCounts::of(s.disk_jobs().iter().map(|j| j.state)))
+        })
     }
 
     fn free_space(&self, path: &str) -> Call<Option<u64>> {

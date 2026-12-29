@@ -26,7 +26,12 @@ const OPENS: [&str; 9] = ["open", "section", "tab", "pick", "mode", "rss", "q", 
 /// What no command line opens, only a press in a scene (`Glass::press_all`): a question over the
 /// files of a torrent, a dialog of the remote page. The presses go one after another: a name of
 /// `debug_selector`, or `=` and the English words (or the name) on screen; `^` is the right button.
-const PRESSED: [&str; 94] = [
+const PRESSED: [&str; 98] = [
+    // Issue #181: what the disk is doing, folded and whole, with everything there can be, and standing.
+    "mode=intake&scenario=jobs&open=disk",
+    "mode=intake&scenario=moves&open=disk",
+    "mode=intake&scenario=movestands&open=disk",
+    "mode=intake&scenario=waking&open=disk",
     // Issue #170: "Rename files", its questions, both lists, the rule by hand, a mistake in it, what it offers of discs.
     "mode=intake&scenario=season&open=renamefiles&pick=Keeper&press=rf-ready",
     "mode=intake&scenario=season&open=renamefiles&pick=Keeper&press=rf-short+rf-rest",

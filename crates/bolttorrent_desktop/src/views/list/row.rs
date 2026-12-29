@@ -160,8 +160,9 @@ impl ListView {
         let (shown, above, below) = self.steps.part(&self.scroll, window);
         self.ask_lately(&f.rows[shown.clone()], cx);
         let told: Vec<Told> = {
-            let given = self.model.read(cx).charts.given.clone();
-            f.rows[shown.clone()].iter().map(|t| self.tell(t, f, &given)).collect()
+            let m = self.model.read(cx);
+            let (given, places) = (m.charts.given.clone(), m.disk.places.clone());
+            f.rows[shown.clone()].iter().map(|t| self.tell(t, f, &given, places.get(&t.info_hash))).collect()
         };
         // One plan for every row, so the figures stand in columns.
         self.plan = self.plan_rows(f, &told, window, cx);
@@ -242,14 +243,14 @@ impl ListView {
     }
 
     /// What a row says of its torrent now.
-    fn tell(&self, t: &Torrent, f: &Frame, given: &crate::api::GivenBy) -> Told {
+    fn tell(&self, t: &Torrent, f: &Frame, given: &crate::api::GivenBy, disk: Option<&crate::present::Place>) -> Told {
         let week = given.days[1].by.get(&t.info_hash).copied().unwrap_or(0);
         let place = f.queue.get(&t.info_hash).copied();
         // One heading over all of them means one thing: only a list of downloads has minutes there.
         let half_hour = f.holds == Holds::Downloads;
         let day = if comes(t) { self.lately.came(t, half_hour) } else { &t.up_hours };
         Told {
-            second: Second::of(t),
+            second: Second::of(t, disk),
             now: Now::of(t, place, self.lately.last(t, f.now)),
             total: facts::total(t),
             total_hint: facts::total_hint(t, week),

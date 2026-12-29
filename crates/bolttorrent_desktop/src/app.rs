@@ -56,6 +56,7 @@ use crate::{
         list::{ListOver, ListView},
         mini,
         drop_halves::{DropHalves, Over},
+        disk::DiskView,
         fixes::FixesView,
         palette::PaletteView,
         popout,
@@ -218,6 +219,8 @@ pub struct AppView {
     picker: Entity<LookPicker>,
     /// The list «Что починить» under its badge.
     fixes: Entity<FixesView>,
+    /// The list «Что делает диск» over its line in the status bar.
+    disk: Entity<DiskView>,
     /// Files dragged over the window: the two halves (`views::drop_halves`).
     dropping: DropHalves,
     /// A question before quitting or checking, and the lock over everything.
@@ -332,6 +335,7 @@ impl AppView {
             classic: cx.new(|cx| ClassicView::new(m.clone(), d, s, cx)),
             picker: cx.new(|cx| LookPicker::new(m.clone(), cx)),
             fixes: cx.new(|cx| FixesView::new(m.clone(), cx)),
+            disk: cx.new(|cx| DiskView::new(m.clone(), cx)),
             dropping: DropHalves::default(),
             confirm: cx.new(|cx| crate::views::dialogs::confirm::ConfirmView::new(m.clone(), cx)),
             lock: cx.new(|cx| crate::views::dialogs::lock::LockView::new(m.clone(), cx)),
@@ -1218,6 +1222,7 @@ impl Render for AppView {
                 |this| this.child(self.details.clone()),
             )
             .child(self.fixes.clone())
+            .child(self.disk.clone())
             .child(self.remove.clone())
             .child(self.add_peers.clone())
             .child(self.replace_trackers.clone())

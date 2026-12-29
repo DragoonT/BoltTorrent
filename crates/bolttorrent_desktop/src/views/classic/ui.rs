@@ -294,8 +294,11 @@ pub fn look_of(t: &Torrent, p: &Palette) -> Look {
 }
 
 /// The words of the Status column: the state's, and after them what a download says of its files
-/// on the disk that are not checked yet (issue #32).
-pub fn state_text(t: &Torrent, look: &Look) -> String {
+/// on the disk that are not checked yet (issue #32), or its place among those that wait for the disk (#181).
+pub fn state_text(t: &Torrent, look: &Look, place: Option<&crate::present::Place>) -> String {
+    if let Some(at) = place.filter(|at| at.holds(t)) {
+        return format!("{} · {}", look.word, at.words());
+    }
     match crate::present::rest_words(t) {
         Some(unread) if t.state == StateName::Downloading => format!("{} · {unread}", look.word),
         _ => look.word.to_owned(),

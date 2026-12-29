@@ -376,6 +376,8 @@ pub struct ClassicView {
     session: Option<SessionStats>,
     /// The folder new downloads go to and the free bytes of its disk.
     free: Option<(String, u64)>,
+    /// What the disk is doing, as the status bar says it.
+    disk: Option<crate::views::disk::Line>,
     /// «Освободить место» is open: once it closes the disk is asked again.
     freeing: bool,
     focus_taken: bool,
@@ -432,6 +434,18 @@ impl ClassicView {
                 this._polls[1] = status::poll_free(&model, cx);
             }
             cx.notify();
+        })
+        .detach();
+        let now = model.read(cx).disk.now.clone();
+        cx.observe(&now, |this, now, cx| {
+            let line = crate::views::disk::line(&now.read(cx).jobs);
+            if this.disk != line {
+                this.disk = line;
+                // In Tablo it only remembers it.
+                if this.model.read(cx).look() == Look::Classic {
+                    cx.notify();
+                }
+            }
         })
         .detach();
         let mode = model.read(cx).mode;
@@ -498,6 +512,7 @@ impl ClassicView {
             update: Default::default(),
             session: None,
             free: None,
+            disk: None,
             freeing: false,
             focus_taken: false,
             modal_was: false,
