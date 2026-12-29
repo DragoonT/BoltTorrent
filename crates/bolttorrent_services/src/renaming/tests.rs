@@ -125,7 +125,7 @@ fn names_as_they_are_met() {
 #[test]
 fn torrents_as_they_are_met() {
     let mut wrong = Vec::new();
-    for (name, files) in met::MET {
+    for (name, files) in met_tests::MET {
         let torrent = of(name, &files.iter().map(|(file, _)| *file).collect::<Vec<_>>());
         let lines = torrent.plan(&Choice::default()).unwrap();
         for (((file, want), told), line) in files.iter().zip(told(&lines)).zip(&lines) {

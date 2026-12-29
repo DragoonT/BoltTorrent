@@ -22,7 +22,7 @@ use super::{
 use crate::theme::Words as _;
 use crate::{
     format::bytes,
-    i18n::{L, Lf, plural},
+    i18n::{L, Lf, count, plural},
     theme::{self, Palette},
     views::dialogs::input_frame,
 };
@@ -92,10 +92,17 @@ impl RenameFilesView {
         };
         let more = (out.more > 0).then(|| {
             small(
-                Lf!(
-                    "{n} more without a number keep their names. They are in the list below.",
-                    "Ещё без номера: {n}. Их имена останутся прежними, они в\u{a0}списке ниже.",
-                    n = out.more,
+                count(
+                    out.more as u64,
+                    [
+                        "more file has no number and keeps its name. It is in the list below.",
+                        "more files have no number and keep their names. They are in the list below.",
+                    ],
+                    [
+                        "файл без номера останется при своём имени. Он в\u{a0}списке ниже.",
+                        "файла без номера останутся при своих именах. Они в\u{a0}списке ниже.",
+                        "файлов без номера останутся при своих именах. Они в\u{a0}списке ниже.",
+                    ],
                 ),
                 p,
             )

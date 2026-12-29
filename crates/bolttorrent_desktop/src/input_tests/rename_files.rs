@@ -204,7 +204,7 @@ fn a_corrected_example_changes_the_others(cx: &mut TestAppContext) {
     }
 }
 
-/// "Former name" and "Suggest", and the kinds that are ready.
+/// "Old name" and "Suggest", and the kinds that are ready.
 #[gpui_kit::test]
 fn the_example_goes_back_and_forth(cx: &mut TestAppContext) {
     let mut w = renaming(cx, Look::Classic);

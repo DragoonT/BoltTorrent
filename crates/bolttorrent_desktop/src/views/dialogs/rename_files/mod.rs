@@ -515,7 +515,7 @@ impl RenameFilesView {
         });
     }
 
-    /// "Former name": the old one stands in the box, to be changed by hand.
+    /// "Old name": the one of today stands in the box, to be changed by hand.
     fn former(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(job) = &mut self.job else { return };
         let Some(r) = &job.reading else { return };

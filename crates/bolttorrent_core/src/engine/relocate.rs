@@ -540,7 +540,7 @@ impl Shared {
                 let had = |f: &PreviewFile| before.iter().flat_map(|m| &m.files).any(|b| b.index == f.index && b.path == f.path);
                 ensure!(
                     crate::names::off_ours(&meta).keys().all(|i| meta.files.iter().any(|f| f.index == *i && had(f))),
-                    "BoltTorrent keeps files of its own under a name its files have in {}",
+                    "One of its files in {} has a name BoltTorrent keeps for files of its own",
                     folder.display()
                 );
             }

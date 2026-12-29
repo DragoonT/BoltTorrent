@@ -812,6 +812,6 @@ fn is_song(file: &FileOf, video: &FileOf) -> bool {
 }
 
 #[cfg(test)]
-mod met;
+mod met_tests;
 #[cfg(test)]
 mod tests;

@@ -408,7 +408,7 @@ const SAYS: &[(&str, &str)] = &[
         "В {} BoltTorrent хранит свои файлы. Выберите другую папку",
     ),
     (
-        "BoltTorrent keeps files of its own under a name its files have in {}",
+        "One of its files in {} has a name BoltTorrent keeps for files of its own",
         "Имя одного из её файлов в {} BoltTorrent держит для своих файлов",
     ),
     (

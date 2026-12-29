@@ -321,7 +321,7 @@ impl RenameFilesView {
                             .on_click(cx.listener(|this, _, _, cx| this.suggest(cx))),
                     )
                     .child(
-                        quiet("rf-former", "undo-2", L("Former name", "Прежнее имя"), p)
+                        quiet("rf-former", "undo-2", L("Old name", "Прежнее имя"), p)
                             .tooltip(tip(L(
                                 "Put the name of today into the box, to correct it by hand",
                                 "Поставить в поле нынешнее имя, чтобы поправить его самому",
