@@ -204,6 +204,11 @@ impl Palette {
         self.words_in(self.down())
     }
 
+    /// `c` for words on a picked row of Classic (`sel`), moved toward the text only as far as they need.
+    pub fn on_picked(&self, c: Hsla) -> Hsla {
+        readable(c, self.sel, 4.5, self.text)
+    }
+
     fn words_in(&self, c: Hsla) -> Hsla {
         let tinted = [self.bg, self.bg_2, self.surface, self.card].map(|g| {
             let g = picked_over(self, g);

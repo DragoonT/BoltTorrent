@@ -208,7 +208,8 @@ pub const CLASSIC_LIGHT: Tokens = Tokens {
     faint: 0x8e8e97ff,
     green: 0x626d00ff,
     green_ink: 0xffffffff,
-    blue: 0x2563ebff,
+    // Reads as words on a picked row too.
+    blue: 0x1f5ce0ff,
     blue_ink: 0xffffffff,
     red: 0xc22219ff,
     amber: 0x9c5a00ff,

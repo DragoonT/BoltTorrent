@@ -1615,7 +1615,7 @@ impl ClassicView {
                 Col::Down | Col::Up => {
                     let bps = if c == Col::Down { t.down_bps } else { t.up_bps };
                     let live = if c == Col::Down { p.blue_text } else { p.green };
-                    let live = sheets.then_some(live);
+                    let live = sheets.then(|| if highlighted { p.on_picked(live) } else { live });
                     self.amount((c, &h), speed(if running { bps } else { 0 }), live, w, p, window)
                 }
                 Col::Eta => match eta(t) {

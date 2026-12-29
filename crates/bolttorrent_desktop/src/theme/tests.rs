@@ -198,6 +198,11 @@ fn text_reads_on_every_ground() {
             let r = contrast(pal.blue_text, hsla(under));
             assert!(r >= 4.5, "{k}: blue text on {g}: {r:.2}");
         }
+        // The speeds of a picked row in Classic.
+        for (name, c) in [("down", pal.blue_text), ("up", pal.green)] {
+            let r = contrast(pal.on_picked(c), pal.sel);
+            assert!(p.look == Look::Tablo || r >= 4.5, "{k}: {name} on a picked row: {r:.2}");
+        }
         // Words in the tab's colour: on the grounds, on a picked row, and in a dark theme on
         // a tinted button in it.
         for (g, under) in grounds {
