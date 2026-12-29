@@ -191,3 +191,41 @@ fn a_peer_is_found_in_classic(cx: &mut TestAppContext) {
 fn a_peer_is_found_in_tablo(cx: &mut TestAppContext) {
     finds(cx, Look::Tablo);
 }
+
+/// The menu says to the end what it was opened for: a picked peer that comes back into the list meanwhile makes no other
+/// menu of it under the pointer.
+#[gpui_kit::test]
+fn an_open_menu_stays_what_it_was(cx: &mut TestAppContext) {
+    let b = Arc::new(DemoBackend::without_clock(DemoOptions::default()));
+    let hash = b.big_torrent(3, 12);
+    let live = || {
+        let all = futures::executor::block_on(crate::api::Backend::swarm(&*b).peers(&hash)).unwrap();
+        all.into_iter().filter(|x| x.state == "live").map(|x| x.addr).collect::<Vec<_>>()
+    };
+    let all = live();
+    let mut w = open_on(cx, Look::Classic, b.clone(), Prefs::default(), StartOptions::default());
+    w.update_model(|m, cx| {
+        m.set_mode(Kind::Intake, cx);
+        m.open_details(Some(hash.clone()), Some(DetailsTab::Peers), cx);
+    });
+    w.frames(4);
+    b.change(&hash, |t| t.peers_connected = 11);
+    let left = live();
+    b.change(&hash, |t| t.peers_connected = 12);
+    let line = |a: &String| -> &'static str { format!("pane-peer-{a}").leak() };
+    let stays = line(all.iter().find(|a| left.contains(a)).unwrap());
+    let goes = line(all.iter().find(|a| !left.contains(a)).unwrap());
+    let ctrl = w.cx.update(|_, cx| Modifiers::secondary_key(cx));
+    click(&mut w, stays, Modifiers::none());
+    click(&mut w, goes, ctrl);
+    b.change(&hash, |t| t.peers_connected = 11);
+    w.tick_until("one goes", |w| !w.drawn(goes));
+    right_click(&mut w, stays);
+    assert!(w.drawn("peer-menu-log"));
+    b.change(&hash, |t| t.peers_connected = 12);
+    w.tick_until("it is back", |w| w.drawn(goes));
+    assert!(w.drawn("peer-menu-log"), "it is about the one still");
+    w.keys("escape");
+    right_click(&mut w, stays);
+    assert!(!w.drawn("peer-menu-log"), "and the next one about both");
+}
