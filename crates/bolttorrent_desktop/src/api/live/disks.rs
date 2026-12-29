@@ -68,4 +68,9 @@ impl DisksApi for LiveCalls {
         let (hash, folder) = (hash.to_owned(), PathBuf::from(folder));
         self.call(async move |s| s.reveal_torrent(hash, folder).await)
     }
+
+    fn reveal_file(&self, hash: &str, file: u32) -> Call<Shown> {
+        let hash = hash.to_owned();
+        self.call(async move |s| s.reveal_file(hash, file as usize).await)
+    }
 }

@@ -336,6 +336,28 @@ impl DetailsView {
             )));
         }
         if let Some(disk) = menu.disk.clone() {
+            let label = if menu.folder {
+                L("Open folder", "Открыть папку")
+            } else {
+                L("Show in folder", "Показать в папке")
+            };
+            let (hash, disk) = (t.info_hash.clone(), disk.display().to_string());
+            let one = menu.files.first().copied().filter(|_| !menu.folder);
+            // Its files may be kept apart for a while, all together.
+            let disk = match menu.path.as_ref().filter(|_| menu.folder).zip(self.folder_apart(&menu.files)) {
+                Some((path, folder)) => super::copy_path::disk_path(folder, path).display().to_string(),
+                None => disk,
+            };
+            card = card.child(item("file-menu-show", label).on_click(cx.listener(move |this, _, _, cx| {
+                this.close_file_menu(cx);
+                let disk = disk.clone();
+                this.model.update(cx, |m, cx| match one {
+                    Some(file) => m.show_file(&hash, file, disk, cx),
+                    None => m.open_path(disk, cx),
+                });
+            })));
+        }
+        if let Some(disk) = menu.disk.clone() {
             card = card.child(item("file-menu-copy", L("Copy path", "Скопировать путь")).on_click(
                 cx.listener(move |this, _, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(disk.display().to_string()));
@@ -419,6 +441,15 @@ impl DetailsView {
             this.close_file_menu(cx);
         };
         Some(ui::menu_at("file-menu", menu, card, Self::esc_file_menu, close, window, cx))
+    }
+
+    /// The folder all of `files` are in when it is not the torrent's own.
+    fn folder_apart(&self, files: &[u32]) -> Option<&str> {
+        let of: HashSet<u32> = files.iter().copied().collect();
+        let mut folders =
+            self.files.iter().flatten().filter(|f| of.contains(&f.index)).map(|f| f.folder.as_deref());
+        let first = folders.next()??;
+        folders.all(|f| f == Some(first)).then_some(first)
     }
 
     /// Files unticked now, not applied yet, with data on the disk: the bar with Apply asks about them.

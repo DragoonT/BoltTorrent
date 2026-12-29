@@ -27,6 +27,8 @@ items into the signed update file. -->
   BoltTorrent says so and offers to mark them. Files of which only the parts in the hidden folder are kept are no longer counted
 - The percentage of a check counts only what is really read. A torrent with one file of many on the disk stood at 1.6% while that file was at 36%,
   and then jumped to the end. The same goes for the check of chosen files, of a folder you point at, and for the list of what the disk does
+- The menu of a file on the Files tab has **Show in folder**: the file manager opens with that file selected, also while it still has the ending of an
+  unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so
 
 ## 2.9.3 — 2026-12-29
 
