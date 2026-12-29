@@ -285,7 +285,8 @@ impl AppModel {
             }
             news
         });
-        if news {
+        // None: they may have been let go of while the window was hidden (`set_shown`).
+        if news || self.disk.places.is_empty() {
             let places = self.disk.now.read(cx).places();
             if *self.disk.places != places {
                 self.disk.places = Rc::new(places);

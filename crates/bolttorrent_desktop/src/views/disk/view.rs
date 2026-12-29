@@ -80,6 +80,12 @@ pub(super) enum Do {
     Again,
 }
 
+/// The id of a part of a job: by the job, not by its number. A job that ends gives its number to the next one, and
+/// the keys would go with it.
+fn id_of(part: &str, j: &Job) -> SharedString {
+    format!("disk-{part}-{}", j.id).into()
+}
+
 impl Do {
     pub fn of(j: &Job) -> Option<Do> {
         if !j.listed || j.hash.is_none() {
@@ -265,7 +271,8 @@ impl DiskView {
         let hover = if main { theme::mix(p.k, bright, 0.88) } else { p.raise_3 };
         let press = press_shade(bg, hover, p);
         div()
-            .named(format!("disk-do-{i}"))
+            .id(id_of("do", j))
+            .debug_selector(move || format!("disk-do-{i}"))
             .relative()
             .flex_shrink_0()
             .min_h(px(28.))
@@ -293,7 +300,7 @@ impl DiskView {
     fn small_button(&self, i: usize, j: &Job, what: Do, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let hash = j.hash.clone().unwrap_or_default();
         let face = theme::svg_icon_inherit(what.icon(), 16.);
-        icon_button(format!("disk-do-{i}"), face, 20., 28., 6., p.text_3, p.text, p)
+        icon_button(id_of("do", j), face, 20., 28., 6., p.text_3, p.text, p)
             .debug_selector(move || format!("disk-do-{i}"))
             .tooltip(tip(what.name()))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -310,7 +317,8 @@ impl DiskView {
         let hover = p.raise_2;
         // Its size on the line is that of its letters; the light under the pointer reaches past them.
         div()
-            .named(format!("disk-name-{i}"))
+            .id(id_of("name", j))
+            .debug_selector(move || format!("disk-name-{i}"))
             .relative()
             .min_w_0()
             .mx(px(-5.))
@@ -398,7 +406,8 @@ impl DiskView {
         let whole = whole.into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
         let filled = matches!(j.state, State::Running) || hurt;
         div()
-            .named(format!("disk-card-{i}"))
+            .id(id_of("card", j))
+            .debug_selector(move || format!("disk-card-{i}"))
             .flex()
             .gap(px(ICON_GAP))
             .px(px(PAD))
@@ -413,7 +422,7 @@ impl DiskView {
                 div()
                     .rest()
                     .child(first)
-                    .child(second.id(SharedString::from(format!("disk-facts-{i}"))).when(!whole.is_empty(), |d| d.tooltip(tip(whole))))
+                    .child(second.id(id_of("facts", j)).when(!whole.is_empty(), |d| d.tooltip(tip(whole))))
                     .children(file.map(|f| small_print(f).truncate()))
                     .children(why.map(small_print))
                     .children(bar)
@@ -423,7 +432,7 @@ impl DiskView {
 
     /// One that waits: its place, its name, how big it is.
     fn row(&self, i: usize, j: &Job, places: f32, acts: bool, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
-        let group = SharedString::from(format!("disk-row-{i}"));
+        let group = id_of("row", j);
         let size = || {
             let known = self.model.read(cx).torrent(j.hash.as_deref()?).map(|t| t.selected_bytes);
             known.filter(|_| j.listed).filter(|n| *n > 0).map(bytes)
@@ -442,7 +451,8 @@ impl DiskView {
             self.small_button(i, j, w, p, cx).opacity(0.).group_hover(group.clone(), |s| s.opacity(1.)).focus(|s| s.opacity(1.))
         });
         div()
-            .named(format!("disk-row-{i}"))
+            .id(group.clone())
+            .debug_selector(move || format!("disk-row-{i}"))
             .group(group)
             .h(px(row_h()))
             .px(px(PAD))

@@ -283,3 +283,47 @@ fn nothing_is_asked_while_nobody_can_see_it(cx: &mut TestAppContext) {
     w.update_model(|m, cx| m.set_shown(true, cx));
     assert!(asked().1 > was.1, "at once when it is back");
 }
+
+/// A job that ends takes its button with it: the keys are not on that of the next torrent then.
+#[gpui_kit::test]
+fn the_keys_do_not_slip_to_the_next_job(cx: &mut TestAppContext) {
+    for look in LOOKS {
+        let (mut w, demo) = on(cx, look, vec![]);
+        let hashes = w.read(|m| m.snap.as_ref().unwrap().torrents.iter().map(|t| t.info_hash.clone()).take(3).collect::<Vec<_>>());
+        let job = |(i, hash): (usize, &String)| DiskJob {
+            info_hash: Some(hash.clone()),
+            listed: true,
+            ..job(i, JobKind::Checking, JobState::Running)
+        };
+        let all: Vec<DiskJob> = hashes.iter().enumerate().map(job).collect();
+        let paused = |w: &mut Win| {
+            // The window takes a snapshot a second.
+            std::thread::sleep(Duration::from_millis(1100));
+            w.cx.executor().advance_clock(Duration::from_secs(2));
+            w.settle();
+            let hashes = hashes.clone();
+            w.read(move |m| hashes.iter().map(|h| m.torrent(h).unwrap().state == StateName::Paused).collect::<Vec<_>>())
+        };
+        demo.test_jobs(|t| t.list = Some(all.clone()));
+        w.tick_until("the three are told of", |w| w.drawn("disk-line"));
+        w.click_at("disk-line");
+        w.tab_to("disk-do-0");
+        demo.test_jobs(|t| t.list = Some(all[1..].to_vec()));
+        w.tick_until("the first is over", |w| !w.drawn("disk-card-2"));
+        w.press("enter");
+        assert_eq!(paused(&mut w), [false; 3], "{look:?}");
+        w.tab_to("disk-do-0");
+        w.press("enter");
+        assert_eq!(paused(&mut w), [false, true, false], "{look:?}: the one the button stands at");
+    }
+}
+
+/// A details window of its own is looked at while the main one is hidden: it says no place nobody asks about.
+#[gpui_kit::test]
+fn a_hidden_window_leaves_no_old_places(cx: &mut TestAppContext) {
+    let mut w = window(cx, Look::Tablo, Scenario::Moves);
+    w.update_model(|m, cx| m.set_shown(false, cx));
+    assert!(w.read(|m| m.disk.places.is_empty()));
+    w.update_model(|m, cx| m.set_shown(true, cx));
+    w.tick_until("they are known again", |w| w.read(|m| m.disk.places.len() >= 3));
+}

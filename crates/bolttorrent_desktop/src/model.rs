@@ -617,6 +617,10 @@ impl AppModel {
                 // Nothing was asked meanwhile.
                 self.watch_disk(cx);
                 cx.notify();
+            } else if !self.disk.places.is_empty() {
+                // Nobody asks from now on, and a details window of its own would go on saying them.
+                self.disk.places = Default::default();
+                cx.notify();
             }
         }
     }
