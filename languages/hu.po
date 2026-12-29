@@ -11528,7 +11528,7 @@ msgstr "A fájlok nem lettek átnevezve: a nevük közben megváltozott"
 #. Russian: №
 #: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
 msgid "No."
-msgstr "Szám"
+msgstr "Sz."
 
 #. Russian: Переименовано: {files}
 #: crates/bolttorrent_desktop/src/views/dialogs/rename_files/mod.rs
