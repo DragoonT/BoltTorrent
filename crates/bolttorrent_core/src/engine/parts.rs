@@ -14,7 +14,8 @@
 //! `Seed::parts` tells: a new one names the folder beside it from the start, also with every file chosen. When its
 //! files move, the parts go along at the end of the move (`parts_go_along`); whatever way it got to another place,
 //! the look every few seconds sees that its parts are not beside it and brings them (`Shared::aim`). Where the
-//! folder cannot be made or its name is taken, the parts are among the files (`leave_beside`).
+//! folder cannot be made or its name is taken, the parts are among the files (`leave_beside`). While a drive is away
+//! nothing is decided about what is on it (`disk::Standing::Away`): a part that cannot be read now stays in the list.
 //!
 //! `Seed::parts` says which files' parts are there, and in which folder. It is the record that
 //! counts: a download whose record names another folder than the settings do is brought in line
