@@ -550,7 +550,7 @@ impl Shared {
         let (sh, look) = (self.clone(), seed.clone());
         let looked = tokio::task::spawn_blocking(move || {
             let is_there = match is_beside(&aim.folder) {
-                true => standing_of(&aim.folder, look.drive.as_deref()) != Standing::Away,
+                true => standing_of(&aim.folder, look.drive.as_deref(), || has_files(&look)) != Standing::Away,
                 false => aim.folder.is_dir(),
             };
             if !is_there || is_away(&look) {
@@ -777,11 +777,23 @@ fn drive_of_parts(seed: &Seed) -> Option<PathBuf> {
     parts.drive.clone().or_else(|| drive_under(seed, &parts.folder))
 }
 
+/// A file of the download is where the list has it.
+fn has_files(seed: &Seed) -> bool {
+    let Ok((_, meta)) = read_seed_metainfo(seed) else { return false };
+    meta.files.iter().filter(|f| f.length > 0).any(|f| {
+        let own = seed.file_folder(f.index).join(f.path.iter().collect::<PathBuf>());
+        disk::names_of(&own, &meta.endings).iter().any(|p| p.is_file())
+    })
+}
+
 /// Its parts are in a folder beside downloads that nothing can be said of now (`Standing::Away`): they stay in the list. That
 /// a folder of the person's own is away stops nobody who named another one.
 fn is_away(seed: &Seed) -> bool {
     let parts = seed.parts.as_ref().filter(|p| !p.files.is_empty() && is_beside(&p.folder));
-    parts.is_some_and(|p| standing_of(&p.folder, drive_of_parts(seed).as_deref()) == Standing::Away)
+    parts.is_some_and(|p| {
+        let has_parts = || p.folder.join(&seed.info_hash).is_dir();
+        standing_of(&p.folder, drive_of_parts(seed).as_deref(), has_parts) == Standing::Away
+    })
 }
 
 /// Its parts are where it was once, not beside it.

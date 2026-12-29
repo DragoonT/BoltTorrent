@@ -80,7 +80,7 @@ impl Shared {
         }
         if is_to_come() {
             // Somebody deleted it, or it is a record from elsewhere. Not where a drive is away: that is no place of ours.
-            if standing_of(&parts.folder, drive_of_parts(seed).as_deref()) != Standing::Away
+            if standing_of(&parts.folder, drive_of_parts(seed).as_deref(), || has_files(seed)) != Standing::Away
                 && parts.folder.parent().is_some_and(Path::is_dir)
                 && let Err(e) = make_parts_folder(&parts.folder)
             {
@@ -114,7 +114,10 @@ impl Shared {
         let ask = move |f: &Path| {
             let hashes = of.get(f).into_iter().flatten();
             let theirs = hashes.filter(|hash| f.join(hash).is_dir()).cloned().collect::<HashSet<_>>();
-            let place = if is_beside(f) { standing_of(f, drives.get(f).map(PathBuf::as_path)) } else { Standing::Here };
+            let place = match is_beside(f) {
+                true => standing_of(f, drives.get(f).map(PathBuf::as_path), || !theirs.is_empty()),
+                false => Standing::Here,
+            };
             // A link that leads nowhere is in the way of all of them.
             (f.is_dir(), theirs, place, is_name_taken(f))
         };
@@ -248,8 +251,10 @@ impl Shared {
             let is_left = |hash: &&String| refused.contains(*hash) && self.seed(hash).is_ok_and(|s| is_stray(&s));
             folders.iter().map(|f| (f.clone(), used[f].iter().filter(is_left).cloned().collect())).collect()
         };
+        let of: HashMap<PathBuf, Vec<String>> = folders.iter().map(|f| (f.clone(), used[f].clone())).collect();
         let ask = move |f: &Path| {
-            let place = standing_of(f, drives.get(f).map(PathBuf::as_path));
+            let has_parts = || of[f].iter().any(|hash| f.join(hash).is_dir());
+            let place = standing_of(f, drives.get(f).map(PathBuf::as_path), has_parts);
             let is_gone = |hash: &&String| {
                 std::fs::symlink_metadata(f.join(hash)).is_err_and(|e| super::paths::is_absent(&e))
             };
@@ -284,7 +289,7 @@ impl Shared {
         let known = |seed: Seed| {
             let Some(parts) = &seed.parts else { return false };
             are_parts_known(&parts.folder, drive_of_parts(&seed).as_deref(), &seed.info_hash, parts.files.keys().copied())
-                && standing_of(&seed.folder, seed.drive.as_deref()) != Standing::Away
+                && standing_of(&seed.folder, seed.drive.as_deref(), || has_files(&seed)) != Standing::Away
         };
         let Ok(seed) = self.seed(hash) else { return };
         if !tokio::task::spawn_blocking(move || known(seed)).await.unwrap_or(false) {

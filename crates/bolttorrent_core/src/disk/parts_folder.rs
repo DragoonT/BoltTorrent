@@ -84,9 +84,11 @@ pub(crate) fn drive_behind(folder: &Path) -> Option<PathBuf> {
     mounted_root(folder).or_else(|| mounted_root(&real()?))
 }
 
-/// `drive`: the one it was on (`drive_behind`).
-pub(crate) fn standing_of(folder: &Path, drive: Option<&Path>) -> Standing {
-    if drive.is_some_and(|d| !is_mounted(d)) || !volume_is_there(&volume_root(folder)) {
+/// `drive`: the one it was on (`drive_behind`). `has_files`: something of the download's is there, which says more than what
+/// is mounted, as for its files (`ensure_drive`): what a drive was mounted on may be a plain folder by now.
+pub(crate) fn standing_of(folder: &Path, drive: Option<&Path>, has_files: impl FnOnce() -> bool) -> Standing {
+    let is_mounted = drive.is_none_or(is_mounted) && volume_is_there(&volume_root(folder));
+    if !is_mounted && !has_files() {
         return Standing::Away;
     }
     match std::fs::symlink_metadata(folder) {
@@ -112,7 +114,7 @@ fn is_gone(path: &Path, e: &std::io::Error) -> bool {
 
 /// Every small file of the torrent in the folder can be read now, or is known not to be there.
 pub(crate) fn are_parts_known(folder: &Path, drive: Option<&Path>, hash: &str, files: impl IntoIterator<Item = usize>) -> bool {
-    standing_of(folder, drive) != Standing::Away
+    standing_of(folder, drive, || folder.join(hash).is_dir()) != Standing::Away
         && files.into_iter().map(|index| part_path(folder, hash, index)).all(|part| match File::open(&part) {
             Ok(_) => true,
             Err(e) => is_gone(&part, &e),

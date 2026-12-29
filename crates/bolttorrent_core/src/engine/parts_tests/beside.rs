@@ -720,6 +720,39 @@ async fn a_save_folder_that_is_a_link_to_a_mount() {
     case.w.close().await;
 }
 
+/// What a drive was mounted on is a plain folder now, with everything in it: a dataset became a folder, or the disk was
+/// copied. Its files say that it is there, whatever is mounted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mount_that_is_a_plain_folder_now() {
+    for among_the_files in [false, true] {
+        let mut case = new_download().await;
+        let drive = Drive::on(case.w.root().join("dl"));
+        if !among_the_files {
+            case.put_beside().await;
+        }
+        case.w.reopen().await;
+        assert_eq!(case.w.seed().drive.as_deref(), Some(&*drive.at));
+        case.w.close().await;
+        drive.is_there(false);
+        case.w.open().await;
+        if among_the_files {
+            // They are brought in line there too.
+            case.put_beside().await;
+            case.whole().await;
+        }
+        let old = case.folder.clone();
+        let to = case.w.root().join("elsewhere");
+        case.folder = to.join(HIDDEN);
+        case.w.engine().move_storage(&case.w.hash, to).await.unwrap();
+        case.round().await;
+        assert_eq!(case.told(), Some(case.folder.clone()));
+        assert_eq!(fs::read(case.part()).unwrap(), case.ends());
+        assert!(!old.exists() && case.sh().parts_gone().is_none());
+        case.whole().await;
+        case.w.close().await;
+    }
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
