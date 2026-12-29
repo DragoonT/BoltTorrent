@@ -630,10 +630,20 @@ impl Shared {
     ) -> anyhow::Result<(Record, Vec<Option<PathBuf>>)> {
         let hash = seed.info_hash.as_str();
         for _ in 0..5 {
-            let spots = match layout {
+            let mut spots = match layout {
                 Some(layout) => layout.hold(|held| spots_of(held, changes))?,
                 None => Vec::new(),
             };
+            // One that is left out may have been deleted by hand: nobody misses it, and it is noted as gone.
+            for (spot, change) in spots.iter_mut().zip(changes) {
+                if is_left_out(seed, change.index)
+                    && matches!(&*spot, Spot::At(at) if !is_there(at))
+                    && let Some(layout) = layout
+                    && layout.look_on_disk(change.index)?.is_none()
+                {
+                    *spot = Spot::Nowhere;
+                }
+            }
             let steps = self.steps(seed, endings, &spots, changes, &is_whole)?;
             let mut at: Vec<Option<PathBuf>> = steps.iter().map(|s| Some(s.from.clone())).collect();
             let record = Record { hash: hash.to_owned(), files: steps, removed: None };
@@ -725,7 +735,9 @@ impl Shared {
                 _ => disk::names_there(&old, endings),
             };
             ensure!(
-                !names.is_empty() || !matches!(spot, Spot::At(_)) && !is_whole(change.index),
+                !names.is_empty()
+                    || is_left_out(seed, change.index)
+                    || !matches!(spot, Spot::At(_)) && !is_whole(change.index),
                 "{} is gone from the disk. Check the files again to download it once more",
                 old.display()
             );
@@ -1057,6 +1069,11 @@ impl Shared {
             wrong
         })
     }
+}
+
+/// The file is not chosen for download.
+fn is_left_out(seed: &Seed, index: usize) -> bool {
+    seed.only_files.as_ref().is_some_and(|chosen| !chosen.contains(&index))
 }
 
 /// What the layout knows of the files of `changes`, in their order.

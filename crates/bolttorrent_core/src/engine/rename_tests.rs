@@ -1082,3 +1082,25 @@ async fn a_rename_is_a_job_while_it_lasts() {
     assert_eq!(w.engine().disk_jobs(), []);
     w.close().await;
 }
+
+/// A file that is left out and was deleted by hand is missed by nobody: it stops no rename, and gets its new
+/// name for when it is wanted again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_left_out_and_deleted_by_hand_stops_no_rename() {
+    let mut w = World::new(SEASON).await;
+    w.engine().set_only_files(&w.hash, vec![0, 1, 2]).await.unwrap();
+    w.settle().await;
+    fs::remove_file(w.home().join("s2/note.txt")).unwrap();
+    w.engine().rename_files(&w.hash, names([(0, "S01E01.mkv"), (3, "n.txt")])).await.unwrap();
+    assert_eq!(on_disk(&w), ["S01E01.mkv", "ep 2.mkv", "s2/ep 1.mkv"]);
+    assert_eq!(listed(&w), ["S01E01.mkv", "ep 2.mkv", "s2/ep 1.mkv", "s2/n.txt"]);
+    no_record(&w);
+    let layout = w.sh().layouts.lock().get(&w.hash).cloned().unwrap();
+    assert_eq!(layout.hold(|held| held.spot(3)).unwrap(), disk::Spot::Nowhere);
+    w.engine().restore_names(&w.hash).await.unwrap();
+    assert_eq!(listed(&w), ALL);
+    // One that is wanted is missed.
+    fs::remove_file(w.home().join("ep 2.mkv")).unwrap();
+    assert!(refused(&w, names([(0, "x"), (1, "y")])).await.contains("is gone from the disk"));
+    w.close().await;
+}
