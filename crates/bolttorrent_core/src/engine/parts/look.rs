@@ -6,6 +6,17 @@ use super::*;
 /// How long the answer of a drive is waited for. One that is asleep takes seconds; a share whose server is gone, minutes.
 const ANSWER: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 15 });
 
+/// What a look is about (`Shared::ask_drives`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Ask {
+    /// Whether the folder for all downloads is there.
+    Own,
+    /// Whether the folders in use are there (`watch_folders`).
+    Folders,
+    /// Whether parts can be beside the downloads (`cannot_be_beside`).
+    Beside,
+}
+
 /// Drives that are being asked, by their roots. One that has not answered yet is not asked anew.
 pub(super) type Asked = Mutex<HashSet<PathBuf>>;
 
@@ -23,35 +34,58 @@ impl Drop for Asking {
 pub(super) static SILENT: Mutex<Vec<(PathBuf, Arc<Mutex<()>>)>> = Mutex::new(Vec::new());
 
 impl Shared {
-    /// Asks `ask` of each folder, the drives side by side. The answers that come in time.
+    /// Asks `ask` of each folder, the drives side by side. The answers that come in time: the next look of this kind
+    /// begins with the rest.
     pub(super) async fn ask_drives<T: Send + 'static>(
         &self,
+        about: Ask,
         folders: impl IntoIterator<Item = PathBuf>,
         ask: impl Fn(&Path) -> T + Send + Sync + 'static,
     ) -> Vec<(PathBuf, T)> {
+        let folders: Vec<PathBuf> = {
+            let mut new: HashSet<PathBuf> = folders.into_iter().collect();
+            let mut behind = self.parts.behind.lock().remove(&about).unwrap_or_default();
+            behind.retain(|folder| new.remove(folder));
+            behind.into_iter().chain(new).collect()
+        };
         let mut drives: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
-        for folder in folders {
-            drives.entry(crate::disk::volume_root(&folder)).or_default().push(folder);
+        for folder in &folders {
+            drives.entry(crate::disk::volume_root(folder)).or_default().push(folder.clone());
         }
+        let answers: Arc<Mutex<Vec<(PathBuf, T)>>> = Arc::default();
         let ask = Arc::new(ask);
         let looks = drives.into_iter().filter_map(|(root, folders)| {
             if !self.parts.asked.lock().insert(root.clone()) {
                 return None;
             }
-            let (asking, ask) = (Asking(self.parts.asked.clone(), root), ask.clone());
+            let (asking, ask, answers) = (Asking(self.parts.asked.clone(), root), ask.clone(), answers.clone());
             let look = tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 {
                     let wait = SILENT.lock().iter().find(|(d, _)| *d == asking.1).map(|(_, wait)| wait.clone());
                     let _answers = wait.as_ref().map(|wait| wait.lock());
                 }
-                let answers = folders.into_iter().map(|f| (ask(&f), f)).map(|(t, f)| (f, t)).collect::<Vec<_>>();
+                // A drive that is slow and answers stops by itself, a little before nobody listens any more.
+                let began = Instant::now();
+                for folder in folders {
+                    if began.elapsed() > ANSWER.mul_f32(0.8) {
+                        break;
+                    }
+                    let answer = ask(&folder);
+                    answers.lock().push((folder, answer));
+                }
                 drop(asking);
-                answers
             });
-            Some(async move { tokio::time::timeout(ANSWER, look).await.ok().and_then(Result::ok).unwrap_or_default() })
+            Some(tokio::time::timeout(ANSWER, look))
         });
-        futures::future::join_all(looks.collect::<Vec<_>>()).await.into_iter().flatten().collect()
+        futures::future::join_all(looks.collect::<Vec<_>>()).await;
+        let answers = std::mem::take(&mut *answers.lock());
+        let known: HashSet<&PathBuf> = answers.iter().map(|(folder, _)| folder).collect();
+        let rest: Vec<PathBuf> = folders.into_iter().filter(|folder| !known.contains(folder)).collect();
+        if !rest.is_empty() {
+            self.parts.behind.lock().insert(about, rest);
+        }
+        answers
     }
 
     /// The drive of the folder has not answered: nothing that waits for it is begun.
@@ -120,7 +154,7 @@ impl Shared {
             // A link that leads nowhere is in the way of all of them.
             (f.is_dir(), theirs, place, is_name_taken(f))
         };
-        let now = self.ask_drives(folders, ask).await;
+        let now = self.ask_drives(Ask::Folders, folders, ask).await;
         let known = self.parts_gone();
         // What was said of a folder that was not asked now, or whose drive says nothing, stands.
         let is_open = |k: &PartsGone| used.contains_key(&k.folder) && !now.iter().any(|(f, _)| *f == k.folder);
@@ -264,7 +298,7 @@ impl Shared {
             (place, is_tried, is_unfit, gone)
         };
         let mut hashes = Vec::new();
-        for (folder, (place, is_tried, is_unfit, gone)) in self.ask_drives(folders, ask).await {
+        for (folder, (place, is_tried, is_unfit, gone)) in self.ask_drives(Ask::Beside, folders, ask).await {
             if place == Standing::Away {
                 continue;
             }

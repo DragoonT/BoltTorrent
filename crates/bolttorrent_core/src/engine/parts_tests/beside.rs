@@ -778,6 +778,38 @@ async fn a_renamed_save_folder_is_not_made_again() {
     case.w.close().await;
 }
 
+/// A slow drive with many folders: what it answered in time counts, and the next look begins with the rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_drive_with_many_folders_is_asked_in_turns() {
+    let mut case = new_download().await;
+    let many = case.w.root().join("many");
+    crate::disk::MORE_DRIVES.lock().push(many.clone());
+    let folders: Vec<PathBuf> = (0..60).map(|i| many.join(i.to_string())).collect();
+    let mut seen = HashSet::new();
+    for _ in 0..6 {
+        let slow = |_: &Path| std::thread::sleep(Duration::from_millis(100));
+        let got = case.sh().ask_drives(look::Ask::Folders, folders.clone(), slow).await;
+        assert!(!got.is_empty() && got.len() < 60, "{} answers", got.len());
+        assert!(!case.sh().is_silent(&many), "it answers");
+        seen.extend(got.into_iter().map(|(folder, ())| folder));
+    }
+    assert_eq!(seen.len(), 60);
+    // One that hangs after some answers: those count too.
+    let asked = AtomicU32::new(0);
+    let (release, is_over) = std::sync::mpsc::channel::<()>();
+    let is_over = Mutex::new(is_over);
+    let ask = move |_: &Path| {
+        if asked.fetch_add(1, Ordering::Relaxed) == 7 {
+            let _ = is_over.lock().recv();
+        }
+    };
+    assert_eq!(case.sh().ask_drives(look::Ask::Beside, folders, ask).await.len(), 7);
+    assert!(case.sh().is_silent(&many));
+    drop(release);
+    crate::disk::MORE_DRIVES.lock().retain(|d| *d != many);
+    case.w.close().await;
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

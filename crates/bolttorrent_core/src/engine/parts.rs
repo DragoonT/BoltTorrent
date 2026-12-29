@@ -84,6 +84,8 @@ pub(super) struct PartsState {
     last: Mutex<Option<Instant>>,
     rounds: AtomicU32,
     asked: Arc<look::Asked>,
+    /// The folders each kind of look had no answer about in time: the next one begins with them.
+    behind: Mutex<HashMap<look::Ask, Vec<PathBuf>>>,
     /// Whether each folder was there when its downloads went into their session.
     here: Mutex<HashMap<PathBuf, bool>>,
     /// Downloads to put into their session anew, a folder being back or gone.
@@ -371,7 +373,7 @@ impl Shared {
         let due: Vec<String> = self.parts.due.lock().iter().filter_map(is_time).collect();
         if let Some(own) = own.filter(|_| !due.is_empty()) {
             // One that is away is asked for once, not by each download that waits for it.
-            if !self.ask_drives([own.clone()], Path::is_dir).await.iter().any(|(_, is_here)| *is_here) {
+            if !self.ask_drives(look::Ask::Own, [own.clone()], Path::is_dir).await.iter().any(|(_, is_here)| *is_here) {
                 return;
             }
             self.name_folder_as(&own, None).await;
