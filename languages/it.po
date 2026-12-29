@@ -6222,6 +6222,11 @@ msgstr "Impossibile cambiare la selezione dei file"
 msgid "Discard"
 msgstr "Scarta"
 
+#. Russian: Ничего не отмечено: раздача остановится, а файлы останутся на диске
+#: crates/bolttorrent_desktop/src/views/details/files/bar.rs
+msgid "Nothing ticked: the torrent will stop, and its files stay on the disk"
+msgstr ""
+
 #. Russian: Выбрано {n}, {s}
 #: crates/bolttorrent_desktop/src/views/details/files/bar.rs
 #, python-brace-format
@@ -10691,7 +10696,6 @@ msgstr "Usa questa cartella"
 
 #. Russian: Не удалось сменить папку для частей файлов
 #: crates/bolttorrent_desktop/src/views/dialogs/mod.rs
-#: crates/bolttorrent_desktop/src/views/settings/disk.rs
 msgid "Couldn't change the folder for parts of files"
 msgstr "Impossibile cambiare la cartella per le parti dei file"
 
@@ -19708,22 +19712,6 @@ msgstr "Sposta i file completati nella loro cartella uno a uno"
 msgid "Each file moves from the folder for unfinished downloads as soon as it's complete and checked; the rest keeps downloading there."
 msgstr "Ogni file lascia la cartella dei download incompleti appena è completo e verificato; il resto continua a scaricarsi lì."
 
-#. Russian: Папка для частей невыбранных файлов
-#: crates/bolttorrent_desktop/src/views/settings/disk.rs
-#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
-msgid "Folder for parts of unchosen files"
-msgstr "Cartella per le parti dei file non scelti"
-
-#. Russian: На стыке выбранного и невыбранного файла качается немного от обоих. Лишнее лежит здесь, а в папке раздачи только ваши файлы
-#: crates/bolttorrent_desktop/src/views/settings/disk.rs
-msgid "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need stays here, and the torrent's folder has only your files."
-msgstr "Dove un file scelto confina con uno non scelto, si scarica un po' di entrambi. La parte che non ti serve resta qui e nella cartella del torrent ci sono solo i tuoi file."
-
-#. Russian: Выключено: такие файлы появляются в папке раздачи, почти пустые
-#: crates/bolttorrent_desktop/src/views/settings/disk.rs
-msgid "Off: such files appear in the torrent's folder, nearly empty."
-msgstr "Disattivato: questi file compaiono nella cartella del torrent, quasi vuoti."
-
 #. Russian: Окончание у недокачанных файлов
 #: crates/bolttorrent_desktop/src/views/settings/disk.rs
 #: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
@@ -19746,6 +19734,64 @@ msgstr "Riserva su disco lo spazio per i file interi"
 #: crates/bolttorrent_desktop/src/views/settings/disk.rs
 msgid "Each file you download takes its full size on the disk at once, so the disk can't run out halfway. Skipped files take nothing."
 msgstr "Ogni file che scarichi occupa subito su disco la sua intera dimensione, così il disco non può riempirsi a metà. I file saltati non occupano nulla."
+
+#. Russian: На стыке выбранного и невыбранного файла качается немного от обоих. Лишнее лежит в скрытой папке рядом с загрузкой, на том же диске, а в папке раздачи только ваши файлы
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+msgid "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need lies in a hidden folder beside the download, on the same drive, and the torrent's folder has only your files."
+msgstr ""
+
+#. Russian: На стыке выбранного и невыбранного файла качается немного от обоих. Лишнее лежит в одной папке для всех загрузок, а в папке раздачи только ваши файлы
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+#, fuzzy
+#| msgid "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need stays here, and the torrent's folder has only your files."
+msgid "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need lies in one folder for all downloads, and the torrent's folder has only your files."
+msgstr "Dove un file scelto confina con uno non scelto, si scarica un po' di entrambi. La parte che non ti serve resta qui e nella cartella del torrent ci sono solo i tuoi file."
+
+#. Russian: На стыке выбранного и невыбранного файла качается немного от обоих. Невыбранный тоже появляется в папке раздачи, почти пустой
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+#, fuzzy
+#| msgid "Where a file you chose meets one you didn't, both are downloaded a little. The part you don't need stays here, and the torrent's folder has only your files."
+msgid "Where a file you chose meets one you didn't, both are downloaded a little. The one you didn't choose appears in the torrent's folder too, nearly empty."
+msgstr "Dove un file scelto confina con uno non scelto, si scarica un po' di entrambi. La parte che non ti serve resta qui e nella cartella del torrent ci sono solo i tuoi file."
+
+#. Russian: Рядом с загрузкой
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "Beside the download"
+msgstr ""
+
+#. Russian: В папке
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+msgid "In a folder"
+msgstr ""
+
+#. Russian: Среди файлов раздачи
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "Among the torrent's files"
+msgstr ""
+
+#. Russian: Части невыбранных файлов
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "Parts of unchosen files"
+msgstr ""
+
+#. Russian: Папка для частей невыбранных файлов
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+#: crates/bolttorrent_desktop/src/views/dialogs/settings_file/names.rs
+msgid "Folder for parts of unchosen files"
+msgstr "Cartella per le parti dei file non scelti"
+
+#. Russian: Одна на все загрузки. Если её сменить, части переедут
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+msgid "One for all downloads. When you change it, the parts move there."
+msgstr ""
+
+#. Russian: Не удалось сменить место для частей файлов
+#: crates/bolttorrent_desktop/src/views/settings/disk.rs
+msgid "Couldn't change where parts of files are kept"
+msgstr ""
 
 #. Russian: Какое окончание добавлять
 #: crates/bolttorrent_desktop/src/views/settings/disk.rs
@@ -29929,6 +29975,11 @@ msgstr "Un nome non può contenere nessuno di \\/:*?\"<>|"
 msgid "A name cannot contain control characters"
 msgstr "Un nome non può contenere caratteri di controllo"
 
+#. Russian: Под таким именем BoltTorrent хранит свои файлы. Выберите другое
+#: crates/bolttorrent_desktop/src/present/errors.rs
+msgid "BoltTorrent keeps files of its own under this name. Choose another one"
+msgstr ""
+
 #. Russian: Имя не может кончаться точкой или пробелом
 #: crates/bolttorrent_desktop/src/present/errors.rs
 msgid "A name cannot end with a dot or a space"
@@ -32654,6 +32705,11 @@ msgstr "Il BoltTorrent già aperto non ha accettato questo:\n\n{what}\n\nAggiung
 msgid "The open BoltTorrent did not answer. Try again, or use its window."
 msgstr "Il BoltTorrent già aperto non ha risposto. Riprova, o usa la sua finestra."
 
+#. Russian: %N, %F, %R и %T нельзя ставить в путь самой программы: их значения приходят из торрента, и его автор выбирал бы, что запустить. Укажите путь к программе целиком; в аргументах их можно оставить
+#: crates/bolttorrent_services/src/notify.rs
+msgid "%N, %F, %R and %T cannot stand in the path of the program itself: they come from the torrent, so its author would choose what is started. Write the path of your program in full; in its arguments they may stay"
+msgstr ""
+
 #. Russian: BoltTorrent не запускает эту программу: она прочла бы название раздачи как команды. Укажите приложение или файл скрипта; он получит значения в аргументах и в переменных BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY и BOLTTORRENT_TAGS
 #: crates/bolttorrent_services/src/notify.rs
 msgid "BoltTorrent does not start this program for you: it would read the torrent's name as commands. Point it at an app or a script file instead; that file gets the values as arguments and as BOLTTORRENT_NAME, BOLTTORRENT_FOLDER, BOLTTORRENT_HASH, BOLTTORRENT_CONTENT, BOLTTORRENT_CATEGORY and BOLTTORRENT_TAGS"
@@ -32748,6 +32804,16 @@ msgstr "Download completato"
 #: crates/bolttorrent_services/src/programs.rs
 msgid "The program set in Settings was not started"
 msgstr "Il programma impostato nelle Impostazioni non è stato avviato"
+
+#. Russian: папка этой раздачи неизвестна
+#: crates/bolttorrent_services/src/programs.rs
+msgid "the folder of this torrent is not known"
+msgstr ""
+
+#. Russian: этот файл пришёл с раздачей, и BoltTorrent его не запускает. Держите свою программу вне папок с загрузками
+#: crates/bolttorrent_services/src/programs.rs
+msgid "this file came with a torrent, so BoltTorrent does not start it. Keep your program outside the folders of downloads"
+msgstr ""
 
 #. Russian: Кухня - S01E05 - Kuhnya - 2012.avi = 4
 #: crates/bolttorrent_services/src/renaming/met.rs
@@ -33120,6 +33186,11 @@ msgstr "Questo download è già nell'elenco"
 msgid "Choose a folder for the download"
 msgstr "Scegli una cartella per il download"
 
+#. Russian: Так BoltTorrent называет свои скрытые папки рядом с загрузками. Выберите папку с другим именем
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "BoltTorrent gives this name to its own hidden folders beside downloads. Choose a folder with another name"
+msgstr ""
+
 #. Russian: Файл нельзя назвать «{}»
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
@@ -33275,11 +33346,6 @@ msgstr "Impossibile cancellare i dati salvati della verifica delle parti"
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "File selection is available only for downloads"
 msgstr "La selezione dei file è disponibile solo per i download"
-
-#. Russian: Хотя бы один файл должен качаться. Чтобы остановить всё, поставьте загрузку на паузу
-#: crates/bolttorrent_desktop/src/engine_ru.rs
-msgid "At least one file must be downloaded. To stop the whole download, pause it"
-msgstr "Bisogna scaricare almeno un file. Per fermare l'intero download, mettilo in pausa"
 
 #. Russian: Важность файлов задаётся только у загрузок. Эфир раздаёт все свои файлы
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -33618,6 +33684,23 @@ msgstr "Impossibile fermare il torrent per verificare la cartella. Riprova"
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Could not clear the saved piece data of its folder"
 msgstr "Impossibile cancellare i dati salvati sulle parti della sua cartella"
+
+#. Russian: В {} BoltTorrent хранит свои файлы. Выберите другую папку
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "BoltTorrent keeps files of its own in {}. Choose another folder"
+msgstr ""
+
+#. Russian: Имя одного из её файлов в {} BoltTorrent держит для своих файлов
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+#, python-brace-format
+msgid "BoltTorrent keeps files of its own under a name its files have in {}"
+msgstr ""
+
+#. Russian: В этой раздаче есть имя, под которым BoltTorrent хранит свои файлы. Чтобы скачать её, добавьте её вручную
+#: crates/bolttorrent_desktop/src/engine_ru.rs
+msgid "BoltTorrent keeps files of its own under a name this torrent has. Add it by hand to download it"
+msgstr ""
 
 #. Russian: {} — это не путь к папке
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -36252,6 +36335,12 @@ msgstr "I torrent aspettano e riprendono da soli. Niente passa fuori dalla VPN"
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Wrong user name or password"
 msgstr "Nome utente o password errati"
+
+#~ msgid "Off: such files appear in the torrent's folder, nearly empty."
+#~ msgstr "Disattivato: questi file compaiono nella cartella del torrent, quasi vuoti."
+
+#~ msgid "At least one file must be downloaded. To stop the whole download, pause it"
+#~ msgstr "Bisogna scaricare almeno un file. Per fermare l'intero download, mettilo in pausa"
 
 #~ msgid "Downloads with saved check data start seeding without reading their files. Each piece is checked before it is first sent; a damaged one is never sent, and its torrent is checked again in full. Applies from the next start."
 #~ msgstr "I download con dati di verifica salvati vanno in seeding senza leggere i file. Ogni parte viene verificata prima del primo invio; una parte danneggiata non viene mai inviata e il suo torrent viene riverificato per intero. Vale dal prossimo avvio."
