@@ -506,6 +506,14 @@ impl Shared {
             listed.drive.clone_from(&noted.drive);
         }
         let seed = noted.as_ref().unwrap_or(seed);
+        let on = intake.then(|| off_workers(|| parts::drive_now(seed))).flatten();
+        let noted = on.and_then(|drive| Some(Seed { parts: Some(crate::store::Parts { drive, ..seed.parts.clone()? }), ..seed.clone() }));
+        if let Some(noted) = &noted
+            && let Some(listed) = self.store.lock().find_mut(&seed.info_hash)
+        {
+            listed.parts.clone_from(&noted.parts);
+        }
+        let seed = noted.as_ref().unwrap_or(seed);
         let layout = intake.then(|| self.disk_layout(seed, &meta));
         if let Some(layout) = &layout
             && !found.is_empty()

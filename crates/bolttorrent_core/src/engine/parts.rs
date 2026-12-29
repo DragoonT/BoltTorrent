@@ -802,6 +802,16 @@ fn has_files(seed: &Seed) -> bool {
     })
 }
 
+/// The drive the folder beside it is on now, when the record says another one: a link was replaced, say. As long as nothing
+/// of the download is there the one noted stays, for it may be away.
+pub(super) fn drive_now(seed: &Seed) -> Option<Option<PathBuf>> {
+    let parts = seed.parts.as_ref().filter(|p| is_beside(&p.folder))?;
+    let now = disk::drive_behind(&parts.folder);
+    let is_there =
+        || parts.folder.join(&seed.info_hash).is_dir() || is_beside_it(seed, &parts.folder) && has_files(seed);
+    (now != parts.drive && (parts.drive.is_none() || is_there())).then_some(now)
+}
+
 /// The drive its files are on: the one noted for the folder beside them knows what is behind a link, `Seed::drive` only
 /// what the path says.
 fn drive_of_files(seed: &Seed) -> Option<PathBuf> {

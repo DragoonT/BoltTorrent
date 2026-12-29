@@ -964,6 +964,43 @@ async fn a_copy_has_no_file_in_the_place_of_a_small_one() {
     case.w.close().await;
 }
 
+/// The link to a drive became a real folder with everything in it, and the drive is gone for good. The next start sees
+/// where the download is now, also when the hidden folder did not come along.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_that_became_a_folder() {
+    for with_parts in [true, false] {
+        let mut case = new_download().await;
+        case.w.close().await;
+        let (dl, usb) = (case.w.root().join("dl"), case.w.root().canonicalize().unwrap().join("usb"));
+        fs::rename(&dl, &usb).unwrap();
+        crate::disk::link_folder(&dl, &usb);
+        let drive = Drive::on(usb.clone());
+        case.w.open().await;
+        case.put_beside().await;
+        assert_eq!(case.w.seed().parts.unwrap().drive, Some(usb.clone()));
+        case.w.close().await;
+        if cfg!(windows) { fs::remove_dir(&dl) } else { fs::remove_file(&dl) }.unwrap();
+        fs::rename(&usb, &dl).unwrap();
+        if !with_parts {
+            fs::remove_dir_all(&case.folder).unwrap();
+        }
+        drive.is_there(false);
+        case.w.open().await;
+        case.round().await;
+        assert_ne!(case.w.seed().parts.unwrap().drive, Some(usb));
+        let have = if with_parts { HAVE } else { [false, false, false, true] };
+        assert_eq!(case.w.have().await, have);
+        let to = case.w.root().join("elsewhere");
+        case.folder = to.join(HIDDEN);
+        case.w.engine().move_storage(&case.w.hash, to).await.unwrap();
+        case.round().await;
+        assert_eq!((case.told(), case.sh().parts_gone()), (Some(case.folder.clone()), None));
+        assert!(case.sh().no_place_for(&case.w.seed()).is_empty());
+        assert_eq!(case.w.have().await, have);
+        case.w.close().await;
+    }
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
