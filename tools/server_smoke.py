@@ -451,7 +451,9 @@ def main() -> int:
         check(api.login(password), "sign-in")
         code, text = api.add_torrent("transfer.torrent", torrent, downloads)
         check(code == 200, f"torrents/add ({code} {text})")
-        until(lambda: api.torrents().get(info_hash, {}).get("progress") == 1, 60)
+        # While it is checked the progress is the check's, and that of nothing is over at once.
+        is_here = lambda t: t.get("progress") == 1 and not t.get("state", "").startswith("checking")
+        until(lambda: is_here(api.torrents().get(info_hash, {})), 60)
         got = api.torrents().get(info_hash, {})
         check(got.get("progress") == 1, f"it is downloaded: {got.get('progress')}, {got.get('state')}")
         # the last of it may be on its way to the disk, or be looked through under another name yet
