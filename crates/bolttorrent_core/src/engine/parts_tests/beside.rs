@@ -906,6 +906,30 @@ async fn the_drive_with_the_link_goes() {
     case.w.close().await;
 }
 
+/// Between two looks at every folder there are eleven at next to none: what is behind waits for its turn all the same, as
+/// long as it is in use.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn folders_that_are_behind_keep_their_turn() {
+    let mut case = new_download().await;
+    let many = case.w.root().join("many");
+    crate::disk::MORE_DRIVES.lock().push(many.clone());
+    let folders: Vec<PathBuf> = (0..100).map(|i| many.join(i.to_string())).collect();
+    let mut seen = HashSet::new();
+    for _ in 0..7 {
+        let slow = |_: &Path| std::thread::sleep(Duration::from_millis(100));
+        seen.extend(case.sh().ask_drives(look::Ask::Folders, folders.clone(), slow).await.into_iter().map(|(f, ())| f));
+        // It has its answer then, and gives its turn to the others.
+        let one = case.sh().ask_drives(look::Ask::Folders, [folders[0].clone()], |_| ()).await;
+        seen.extend(one.into_iter().map(|(f, ())| f));
+    }
+    assert_eq!(seen.len(), 100);
+    assert!(!case.sh().parts.behind.lock().is_empty());
+    case.sh().parts_round().await;
+    assert!(case.sh().parts.behind.lock().values().all(Vec::is_empty), "nobody uses them");
+    crate::disk::MORE_DRIVES.lock().retain(|d| *d != many);
+    case.w.close().await;
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

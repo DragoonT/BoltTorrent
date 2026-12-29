@@ -342,6 +342,9 @@ impl Shared {
             PartsIn::Folder(folder) => Some(folder.clone()),
             _ => None,
         };
+        for behind in self.parts.behind.lock().values_mut() {
+            behind.retain(|folder| used.contains_key(folder) || own.as_ref() == Some(folder));
+        }
         if let Some(target) = own.clone().filter(|t| !used.contains_key(t)) {
             // Nobody misses anything in it: named in a copy of the settings, or never used.
             let made = tokio::task::spawn_blocking(move || std::fs::create_dir_all(target)).await;

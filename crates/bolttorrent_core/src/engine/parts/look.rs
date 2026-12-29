@@ -42,11 +42,12 @@ impl Shared {
         folders: impl IntoIterator<Item = PathBuf>,
         ask: impl Fn(&Path) -> T + Send + Sync + 'static,
     ) -> Vec<(PathBuf, T)> {
-        let folders: Vec<PathBuf> = {
+        // Those behind that this look is not about keep their turn (`parts_round` drops the ones out of use).
+        let (folders, mut behind) = {
             let mut new: HashSet<PathBuf> = folders.into_iter().collect();
-            let mut behind = self.parts.behind.lock().remove(&about).unwrap_or_default();
-            behind.retain(|folder| new.remove(folder));
-            behind.into_iter().chain(new).collect()
+            let behind = self.parts.behind.lock().remove(&about).unwrap_or_default();
+            let (first, later): (Vec<_>, Vec<_>) = behind.into_iter().partition(|folder| new.remove(folder));
+            (first.into_iter().chain(new).collect::<Vec<_>>(), later)
         };
         let mut drives: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
         for folder in &folders {
@@ -81,9 +82,9 @@ impl Shared {
         futures::future::join_all(looks.collect::<Vec<_>>()).await;
         let answers = std::mem::take(&mut *answers.lock());
         let known: HashSet<&PathBuf> = answers.iter().map(|(folder, _)| folder).collect();
-        let rest: Vec<PathBuf> = folders.into_iter().filter(|folder| !known.contains(folder)).collect();
-        if !rest.is_empty() {
-            self.parts.behind.lock().insert(about, rest);
+        behind.extend(folders.into_iter().filter(|folder| !known.contains(folder)));
+        if !behind.is_empty() {
+            self.parts.behind.lock().insert(about, behind);
         }
         answers
     }
