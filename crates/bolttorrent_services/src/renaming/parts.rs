@@ -19,48 +19,48 @@ use crate::release::{
 /// what comes first: «Метод 2 серия 5» is its episode 2. The rules people have made for RSS stand on that.
 static WORD_FIRST: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"(?i){L}({EPISODES}[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?(?:v\d)?){R}"
+        r"(?i){L}({EPISODES}[^\p{{L}}\p{{N}}]{{0,3}}([0-9]{{1,4}})(?:\s?-\s?([0-9]{{1,4}}))?(?:v[0-9])?){R}"
     ))
 });
 /// «5 серия», "5-6 episodes".
 static NUMBER_FIRST: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"(?i){L}((\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?((?:-?[яй])?)\s{EPISODES}){R}"
+        r"(?i){L}(([0-9]{{1,4}})(?:\s?-\s?([0-9]{{1,4}}))?((?:-?[яй])?)\s{EPISODES}){R}"
     ))
 });
 /// More episodes behind the first one: "S01E09+E10", "S09E23-S09E24".
 static MORE: LazyLock<Regex> = LazyLock::new(|| {
-    re(&format!(r"(?i)^(?:\s?[+&,]\s?|[ ._-]{{1,3}}s(\d{{1,4}}))e(\d{{1,4}}){R}"))
+    re(&format!(r"(?i)^(?:\s?[+&,]\s?|[ ._-]{{1,3}}s([0-9]{{1,4}}))e([0-9]{{1,4}}){R}"))
 });
 /// Behind the season: "S02 - 06", "Season 2, 08 - Title", "S01-07".
 static AFTER_SEASON: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"^(?:\s?[-–—]\s?|\s?,\s?)(\d{2,3})(?:v\d)?(?:\s*$|\s*[\[(]|\s+[-–—]\s)")
+    re(r"^(?:\s?[-–—]\s?|\s?,\s?)([0-9]{2,3})(?:v[0-9])?(?:\s*$|\s*[\[(]|\s+[-–—]\s)")
 });
 /// "24-03-05", "05.03.24": a date when it can be one.
 static SHORT_DATE: LazyLock<Regex> = LazyLock::new(|| {
-    re(&format!(r"{L}((\d\d)(?:-(\d\d)-|\.(\d\d)\.)(\d\d)){R}"))
+    re(&format!(r"{L}(([0-9][0-9])(?:-([0-9][0-9])-|\.([0-9][0-9])\.)([0-9][0-9])){R}"))
 });
 /// "Name - 1 - Title", "Name 001 - Title", behind the show's own name only.
 static BEHIND_SHOW: LazyLock<Regex> =
-    LazyLock::new(|| re(r"^(?:\s+[-–—]\s(\d)|\s(\d{2,4}))\s[-–—]\s"));
+    LazyLock::new(|| re(r"^(?:\s+[-–—]\s([0-9])|\s([0-9]{2,4}))\s[-–—]\s"));
 /// The year of a film, right behind its title.
-static FILM: LazyLock<Regex> = LazyLock::new(|| re(r"\p{L}[^()\[\]]*\((?:19|20)\d\d\)"));
+static FILM: LazyLock<Regex> = LazyLock::new(|| re(r"\p{L}[^()\[\]]*\((?:19|20)[0-9][0-9]\)"));
 /// The folder of a season as the British name it.
-static SERIES: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}(series[ ._-]?(\d{{1,2}}))\s*$")));
+static SERIES: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}(series[ ._-]?([0-9]{{1,2}}))\s*$")));
 
 /// «23 серия 2 сезона», «2 сезона 5 серия»: beside an episode only. «2 сезона» alone is how many there are.
 static OF_SEASON: LazyLock<Regex> =
-    LazyLock::new(|| re(&format!(r"(?i){L}((\d{{1,2}})(?:-?го)?\sсезона){R}")));
+    LazyLock::new(|| re(&format!(r"(?i){L}(([0-9]{{1,2}})(?:-?го)?\sсезона){R}")));
 static BEHIND_EPISODE: LazyLock<Regex> = LazyLock::new(|| {
-    re(&format!(r"(?i){L}{EPISODES}[^\p{{L}}\p{{N}}]{{0,3}}(?:\d{{1,4}}[^\p{{L}}\p{{N}}]{{1,3}})?$"))
+    re(&format!(r"(?i){L}{EPISODES}[^\p{{L}}\p{{N}}]{{0,3}}(?:[0-9]{{1,4}}[^\p{{L}}\p{{N}}]{{1,3}})?$"))
 });
 static BEFORE_EPISODE: LazyLock<Regex> = LazyLock::new(|| {
-    re(&format!(r"(?i)^[^\p{{L}}\p{{N}}]{{0,3}}(?:\d{{1,4}}(?:-?[яй])?\s)?{EPISODES}{R}"))
+    re(&format!(r"(?i)^[^\p{{L}}\p{{N}}]{{0,3}}(?:[0-9]{{1,4}}(?:-?[яй])?\s)?{EPISODES}{R}"))
 });
 /// "Series 2 Episode 1", as the British name them.
 static SERIES_EPISODE: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"(?i){L}(series[^\p{{L}}\p{{N}}]{{0,2}}(\d{{1,2}}))[^\p{{L}}\p{{N}}]{{1,3}}(?:episode|ep|e)[^\p{{L}}\p{{N}}]{{0,3}}\d"
+        r"(?i){L}(series[^\p{{L}}\p{{N}}]{{0,2}}([0-9]{{1,2}}))[^\p{{L}}\p{{N}}]{{1,3}}(?:episode|ep|e)[^\p{{L}}\p{{N}}]{{0,3}}[0-9]"
     ))
 });
 /// A season goes on as a sentence does: «Сезон 5 на носу». The word for an episode is no such word.
@@ -74,28 +74,28 @@ static SEASON_TV: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}((?:Т
 /// "ep 5", "E05", "эп. 5", "#5": the short words.
 static SHORT: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"(?i){L}((e|(?:eps?|эп|сер|вып)[^\p{{L}}\p{{N}}]{{0,2}}|[#№]\s?)(\d{{1,4}})(?:(?:-|-?ep?)(\d{{1,4}}))?(?:v\d)?){R}"
+        r"(?i){L}((e|(?:eps?|эп|сер|вып)[^\p{{L}}\p{{N}}]{{0,2}}|[#№]\s?)([0-9]{{1,4}})(?:(?:-|-?ep?)([0-9]{{1,4}}))?(?:v[0-9])?){R}"
     ))
 });
 /// "Special 2", «Спецвыпуск 2».
 static SPECIAL: LazyLock<Regex> = LazyLock::new(|| {
-    re(&format!(r"(?i){L}((?:specials?|спецвыпуски?|спешлы?|спэшлы?)[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,3}})){R}"))
+    re(&format!(r"(?i){L}((?:specials?|спецвыпуски?|спешлы?|спэшлы?)[^\p{{L}}\p{{N}}]{{0,3}}([0-9]{{1,3}})){R}"))
 });
 /// "S2" and "S02" as a whole word; `SEASON` reads two figures and more.
-static SEASON_SHORT: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}(s(\d)){R}")));
+static SEASON_SHORT: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}(s([0-9])){R}")));
 /// "5 of 12", «05 из 12».
 static OF: LazyLock<Regex> =
-    LazyLock::new(|| re(&format!(r"(?i){L}((\d{{1,3}})\s?(?:из|of)\s?(\d{{1,3}})){R}")));
+    LazyLock::new(|| re(&format!(r"(?i){L}(([0-9]{{1,3}})\s?(?:из|of)\s?([0-9]{{1,3}})){R}")));
 /// "Name - 05 - Title".
-static BETWEEN: LazyLock<Regex> = LazyLock::new(|| re(r"\s[-–—]\s(\d{2,4})(?:v\d)?\s[-–—]\s"));
+static BETWEEN: LazyLock<Regex> = LazyLock::new(|| re(r"\s[-–—]\s([0-9]{2,4})(?:v[0-9])?\s[-–—]\s"));
 /// "[Group][Name][05][1080p]".
 static BRACKET: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)\[(\d{2,3})(?:v\d)?(?:\s?(?:end|fin))?\]"));
+    LazyLock::new(|| re(r"(?i)\[([0-9]{2,3})(?:v[0-9])?(?:\s?(?:end|fin))?\]"));
 /// A number the name begins with, and what follows it.
 static LEAD: LazyLock<Regex> =
-    LazyLock::new(|| re(r"^\s*(\d{1,4})(?:v\d)?(\s*$|\s+[-–—]\s|\s*\)|\.\s|\.\p{L}|\s*_|-\p{L}|\s)"));
+    LazyLock::new(|| re(r"^\s*([0-9]{1,4})(?:v[0-9])?(\s*$|\s+[-–—]\s|\s*\)|\.\s|\.\p{L}|\s*_|-\p{L}|\s)"));
 /// One it ends with, before the brackets.
-static TRAIL: LazyLock<Regex> = LazyLock::new(|| re(r"[^\p{L}\p{N}](\d{1,4})(?:v\d)?\s*(?:$|[\[(])"));
+static TRAIL: LazyLock<Regex> = LazyLock::new(|| re(r"[^\p{L}\p{N}]([0-9]{1,4})(?:v[0-9])?\s*(?:$|[\[(])"));
 /// A word before a number that makes it a part or a volume.
 static PART: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
@@ -109,7 +109,7 @@ static COUNTED: LazyLock<Regex> = LazyLock::new(|| {
 /// Several episodes are meant by this word: "episode 5-10 best" is no 5 to 10.
 static SEVERAL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(?:episodes|сери[ий]|эпизоды|выпуски)"));
 /// How many there are, and not which: «10 серий», "8 episodes".
-static COUNT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^\d+\s?(?:серий|серии|эпизоды|выпуски|episodes)$"));
+static COUNT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)^[0-9]+\s?(?:серий|серии|эпизоды|выпуски|episodes)$"));
 /// Marks of the quality that end a name by themselves.
 static QUALITY: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}({}){R}", ENDS.join("|"))));
 static SPECIALS: LazyLock<Regex> = LazyLock::new(|| {
@@ -117,16 +117,16 @@ static SPECIALS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static EXTRAS: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"(?i){L}(?:extras?|bonus(?:es)?|featurettes?|trailers?|behind the scenes|interviews?|deleted scenes|ova|oad|nc ?op\d*|nc ?ed\d*|creditless|бонусы?|дополнительн\p{{L}}*|трейлеры?|интервью){R}"
+        r"(?i){L}(?:extras?|bonus(?:es)?|featurettes?|trailers?|behind the scenes|interviews?|deleted scenes|ova|oad|nc ?op[0-9]*|nc ?ed[0-9]*|creditless|бонусы?|дополнительн\p{{L}}*|трейлеры?|интервью){R}"
     ))
 });
 static SAMPLE: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"(?i){L}(?:sample|proof|сэмпл){R}")));
 /// How many episodes a torrent has, behind the name: "(01-28)".
 static SPAN: LazyLock<Regex> =
-    LazyLock::new(|| re(r"\s*[\[(]\s*\d{1,3}\s?[-–~]\s?\d{1,4}\s*[\])]\s*$"));
+    LazyLock::new(|| re(r"\s*[\[(]\s*[0-9]{1,3}\s?[-–~]\s?[0-9]{1,4}\s*[\])]\s*$"));
 /// The same with a number of any length, in brackets or not.
 static RANGE: LazyLock<Regex> =
-    LazyLock::new(|| re(r"\s[\[(]?\s*(\d{1,4})\s?[-–~]\s?(\d{1,4})\s*[\])]?\s*$"));
+    LazyLock::new(|| re(r"\s[\[(]?\s*([0-9]{1,4})\s?[-–~]\s?([0-9]{1,4})\s*[\])]?\s*$"));
 /// The end of a companion's name that says what it is: ".ru", ".eng.forced".
 static LANGUAGE: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)(?:[._ ](?:ru|rus|en|eng|uk|ukr|de|ger|deu|fr|fre|fra|es|spa|it|ita|pt|por|pt-br|pl|pol|ja|jp|jpn|zh|chi|zho|ko|kor|be|kk|kz|tr|tur|hu|hun|cs|cze|nl|dut|sv|swe|ar|ara|he|heb|forced|full|sdh|cc|signs|songs|default|надписи|полные|форсированные))+$")

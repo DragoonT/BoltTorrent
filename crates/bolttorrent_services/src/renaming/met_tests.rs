@@ -17,6 +17,12 @@ pub(super) const MET: &[Torrent] = &[
         ("Show S01E12 & E13.mkv", "Show - S01E12-E13.mkv"),
         ("Show S01E14, E15.mkv", "Show - S01E14-E15.mkv"),
     ]),
+    // Figures of other alphabets are read by nobody: no number, and never a 0.
+    ("Show", &[
+        ("Show 1x０３ a.mkv", "NoNumber"),
+        ("Show S01E٠٥ b.mkv", "NoNumber"),
+        ("Show.S01E07.mkv", "Show - S01E07.mkv"),
+    ]),
     ("Show.S01.2160p.WEB-DL", &[
         ("Show.S01E01.10bit.2160p.WEB-DL.mkv", "Show - S01E01 - 10bit 2160p WEB-DL.mkv"),
     ]),

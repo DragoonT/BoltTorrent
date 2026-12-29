@@ -99,15 +99,15 @@ pub(crate) const L: &str = r"(?:^|[^\p{L}\p{N}])";
 pub(crate) const R: &str = r"(?:[^\p{L}\p{N}]|$)";
 
 pub(crate) static EPISODE: LazyLock<Regex> = LazyLock::new(|| {
-    re(&format!(r"(?i){L}(s(\d{{1,4}})[ ._-]?e(\d{{1,4}})(?:(?:[ ._-]{{0,2}}e|-)(\d{{1,4}}))*(?:v\d)?){R}"))
+    re(&format!(r"(?i){L}(s([0-9]{{1,4}})[ ._-]?e([0-9]{{1,4}})(?:(?:[ ._-]{{0,2}}e|-)([0-9]{{1,4}}))*(?:v[0-9])?){R}"))
 });
 pub(crate) static CROSS: LazyLock<Regex> =
-    LazyLock::new(|| re(&format!(r"(?i){L}((\d{{1,2}})x(\d{{2,3}})(?:-(\d{{2,3}}))?){R}")));
+    LazyLock::new(|| re(&format!(r"(?i){L}(([0-9]{{1,2}})x([0-9]{{2,3}})(?:-([0-9]{{2,3}}))?){R}")));
 pub(crate) static SEASON: LazyLock<Regex> =
-    LazyLock::new(|| re(&format!(r"(?i){L}(s(\d{{2,3}})(?:\s?-\s?s?(\d{{2,3}}))?){R}")));
+    LazyLock::new(|| re(&format!(r"(?i){L}(s([0-9]{{2,3}})(?:\s?-\s?s?([0-9]{{2,3}}))?){R}")));
 pub(crate) static SEASON_WORD: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"(?i){L}((?:season|сезон)[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,3}})|(\d{{1,3}})(?:-?(?:ый|ой|й|st|nd|rd|th))?\s(?:season|сезон)){R}"
+        r"(?i){L}((?:season|сезон)[^\p{{L}}\p{{N}}]{{0,3}}([0-9]{{1,3}})|([0-9]{{1,3}})(?:-?(?:ый|ой|й|st|nd|rd|th))?\s(?:season|сезон)){R}"
     ))
 });
 /// The words for an episode.
@@ -115,19 +115,19 @@ pub(crate) const EPISODES: &str = r"(?:episodes?|сери[яиюй]|эпизод
 static EPISODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
     let what = EPISODES;
     re(&format!(
-        r"(?i){L}({what}[^\p{{L}}\p{{N}}]{{0,3}}(\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?|(\d{{1,4}})(?:\s?-\s?(\d{{1,4}}))?(?:-?[яй])?\s{what}){R}"
+        r"(?i){L}({what}[^\p{{L}}\p{{N}}]{{0,3}}([0-9]{{1,4}})(?:\s?-\s?([0-9]{{1,4}}))?|([0-9]{{1,4}})(?:\s?-\s?([0-9]{{1,4}}))?(?:-?[яй])?\s{what}){R}"
     ))
 });
 /// "Name - 05 [1080p]", "Name - 05v2.mkv".
 pub(crate) static NUMBER: LazyLock<Regex> =
-    LazyLock::new(|| re(r"\s[-–]\s(\d{2,4})(?:v\d)?\s*(?:[\[(]|$)"));
+    LazyLock::new(|| re(r"\s[-–]\s([0-9]{2,4})(?:v[0-9])?\s*(?:[\[(]|$)"));
 pub(crate) static DATE: LazyLock<Regex> = LazyLock::new(|| {
     re(&format!(
-        r"{L}((?:19|20)\d\d[. _-](?:0?[1-9]|1[0-2])[. _-](?:0?[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])[._-](?:0?[1-9]|1[0-2])[._-](?:19|20)\d\d){R}"
+        r"{L}((?:19|20)[0-9][0-9][. _-](?:0?[1-9]|1[0-2])[. _-](?:0?[1-9]|[12][0-9]|3[01])|(?:0?[1-9]|[12][0-9]|3[01])[._-](?:0?[1-9]|1[0-2])[._-](?:19|20)[0-9][0-9]){R}"
     ))
 });
 /// A year follows a space, a dot or a bracket; one at the very start is a name ("1917", "2012").
-static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"[^\p{L}\p{N}]((?:19|20)\d\d)(?:[^\p{L}\p{N}]|$)"));
+static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"[^\p{L}\p{N}]((?:19|20)[0-9][0-9])(?:[^\p{L}\p{N}]|$)"));
 
 /// The marks of the quality that end a name by themselves: sizes, sources, codecs.
 pub(crate) const ENDS: [&str; 4] = [
