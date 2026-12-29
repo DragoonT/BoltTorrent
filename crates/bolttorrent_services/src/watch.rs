@@ -470,6 +470,42 @@ mod tests {
         assert!(ManualFile::prepare(&copy, state.engine.data_dir()).is_none());
     }
 
+    /// A .torrent can be a file of a torrent in the list, and that one goes on seeding it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_torrent_file_of_another_torrent_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::testserver::offline_state(dir.path());
+        let services = crate::Services { state: state.clone() };
+        let torrent = |name: &str| {
+            let mut t = format!("d4:infod6:lengthi5e4:name{}:{name}12:piece lengthi16384e6:pieces20:", name.len()).into_bytes();
+            t.extend([7; 20]);
+            t.extend(b"ee");
+            t
+        };
+        let request = |path: &Path, folder: &str| AddRequest {
+            source: Source::File(path.to_owned()),
+            kind: Kind::Intake,
+            folder: dir.path().join(folder),
+            only_files: None,
+            start_paused: true,
+            ratio_limit: None,
+            opts: AddOptions::default(),
+        };
+        let mut settings = services.snapshot().settings.adding.clone();
+        settings.delete_manual_torrent = true;
+        services.set_adding(settings).await.unwrap();
+        let first = dir.path().join("first.torrent");
+        std::fs::write(&first, torrent("inner.torrent")).unwrap();
+        services.add_any(request(&first, "in")).await.unwrap();
+        assert!(!first.exists());
+
+        let inner = dir.path().join("in").join("inner.torrent");
+        std::fs::create_dir_all(inner.parent().unwrap()).unwrap();
+        std::fs::write(&inner, torrent("a.bin")).unwrap();
+        services.add_any(request(&inner, "out")).await.unwrap();
+        assert!(inner.exists());
+    }
+
     #[test]
     fn manual_cleanup_leaves_replacements_and_non_torrents_alone() {
         let dir = tempfile::tempdir().unwrap();

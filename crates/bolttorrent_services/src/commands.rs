@@ -131,6 +131,8 @@ impl Services {
             && path.is_absolute()
             && engine.snapshot().settings.adding.delete_manual_torrent
             && let Some(file) = crate::watch::ManualFile::prepare(path, engine.data_dir())
+            // One that came with a torrent of the list is a file of that one.
+            && engine.brought_by(path).is_ok_and(|by| by.is_none())
         {
             let (hash, added) = engine.add_request_with_status(req).await?;
             if added {

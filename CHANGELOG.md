@@ -27,7 +27,8 @@ items into the signed update file. -->
 - **Undo** in the note after a rename brings back the names from right before it, those you typed yourself too.
   **Put the torrent's own names back**, in the torrent's menu, gives every file its first name at any time
 - Settings → Downloads → When adding can now delete the original `.torrent` file after you open or drop it and
-  a new download is added. This is off by default. Duplicates and files that could not be added stay in place.
+  a new download is added. This is off by default. Duplicates and files that could not be added stay in place,
+  and so does a `.torrent` that is itself a file of a torrent in your list.
 - **Play in your player** is there for every video or audio torrent, also for one that was added paused: it starts the download, within the
   queue and its limits, and the player gets the beginning first. A file that is complete plays whatever state its torrent is in: paused, right after a
   start, and one you seed through the VPN also while the VPN is off. Nothing is started or sent for that. When something cannot play yet, a message says why.
