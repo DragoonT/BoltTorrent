@@ -11,6 +11,7 @@ items into the signed update file. -->
 
 ## Next
 
+- On Windows, the window returns from the tray on the monitor where you left it even when the monitors use different scales.
 - `.torrent` files that some sites write a little wrong open now, those from aidoru-online.me among them. BoltTorrent called them damaged because of
   something it does not need, such as a list of trackers in the wrong form. It passes over that now and takes the main tracker
 
