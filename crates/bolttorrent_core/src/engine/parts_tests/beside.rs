@@ -823,6 +823,28 @@ fn a_long_path_is_hidden_too() {
     assert_eq!(fs::metadata(&folder).unwrap().file_attributes() & 2, 2);
 }
 
+/// A torrent of a copy does not come into the place of the parts of others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_puts_nothing_where_parts_are() {
+    let mut case = new_download().await;
+    let torrent = fs::read(case.w.seed().torrent_file).unwrap();
+    let there = tempfile::tempdir().unwrap();
+    let engine = offline(there.path());
+    let own = there.path().join("own");
+    engine.set_parts_in(PartsIn::Folder(own.clone())).await.unwrap();
+    for folder in [there.path().join("dl").join(HIDDEN).join("Pack"), own.join("a".repeat(40))] {
+        let seed = Seed { folder: folder.clone(), parts: None, ..case.w.seed() };
+        let done = engine.restore(vec![carry::Returning::new(seed, torrent.clone()).unwrap()]).await.unwrap();
+        assert!(done.added.is_empty() && done.failed.len() == 1, "{folder:?}: {done:?}");
+        // Nor does it go there when it is finished.
+        let seed = Seed { folder: there.path().join("dl").join("Pack"), final_folder: Some(folder.clone()), parts: None, ..case.w.seed() };
+        let done = engine.restore(vec![carry::Returning::new(seed, torrent.clone()).unwrap()]).await.unwrap();
+        assert!(done.added.is_empty() && done.failed.len() == 1, "{folder:?}: {done:?}");
+    }
+    engine.shutdown().await;
+    case.w.close().await;
+}
+
 /// Nothing asks a drive again and again: a download that stopped has its folder tried once for that error, and one that
 /// cannot be brought in line now is left alone for a while after the look.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

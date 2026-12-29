@@ -785,13 +785,21 @@ impl Shared {
         // The folder beside it is beside it here too, wherever that is.
         let beside = one.seed.parts_beside(one.meta.multi_file);
         if let Some(parts) = one.seed.parts.as_mut().filter(|p| !p.own && crate::disk::is_beside(&p.folder)) {
-            parts.folder = beside;
+            parts.folder.clone_from(&beside);
         }
         if let Some(parts) = one.seed.parts.as_ref().filter(|p| p.own) {
             crate::disk::note_own_folder(&parts.folder);
         }
         let hash = &one.seed.info_hash;
         self.ensure_not_deleting(&one.seed.folder, &one.meta)?;
+        if one.seed.kind == Kind::Intake {
+            // The folder of its own may have such a name from before that was looked at (`relocate.rs`).
+            let base = beside.parent().unwrap_or(&one.seed.folder);
+            self.ensure_off_parts(base, &one.seed.folder, &one.meta)?;
+            if let Some(target) = &one.seed.final_folder {
+                self.ensure_off_parts(target, target, &one.meta)?;
+            }
+        }
         taken.take(&one.seed, one.names(keys))?;
         self.let_go_for(&one.seed);
         // Of a torrent removed here before, perhaps: nothing of it says what is on the disk now.
