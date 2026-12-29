@@ -866,13 +866,19 @@ pub fn ready(r: &Reading, want: &Want, out: &Outcome, at: usize, before: usize) 
             taken.extend(first..=last.min(first.saturating_add(50)));
         }
     }
-    let last = *taken.last()?;
     // Of a season that begins in the middle nothing is missing before it.
     let begin = *taken.first()?;
-    let from = if begin <= 2 { 1 } else { begin };
-    let missing = (from..=last).filter(|n| !taken.contains(n)).nth(before);
-    let gaps = (from..=last).filter(|n| !taken.contains(n)).count();
-    Some(missing.map_or(Ready::Next(last + 1 + (before.saturating_sub(gaps)) as u32), Ready::Missing))
+    let mut next = if begin <= 2 { 1 } else { begin };
+    let mut before = before as u32;
+    // From one number that is there to the next: what lies between may be millions.
+    for n in taken.range(next..) {
+        if before < n - next {
+            return Some(Ready::Missing(next + before));
+        }
+        before -= n - next;
+        next = n.saturating_add(1);
+    }
+    Some(Ready::Next(next.saturating_add(before)))
 }
 
 #[cfg(test)]

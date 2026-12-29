@@ -329,3 +329,19 @@ fn where_there_are_no_episodes_it_is_said_once() {
     let out = work(&r, &Want { by_hand: Some(rule), ..Want::default() });
     assert_eq!((new_names(&out), out.fits), (vec!["Sea 0001.jpg", "Sea 0002.jpg", "-"], Some(2)));
 }
+
+/// The rule of one's own may read a number of ten figures: what is missing before it is not counted one by one.
+#[test]
+fn a_huge_number_is_no_long_way() {
+    let r = reading(&["cam 1.mkv", "cam 4.mkv", "cam 4294967295.mkv", "finale.mkv"]);
+    let rule = ByHand { now: Some(r"cam (?<episode>\d+)\.mkv".into()), becomes: "Cam {episode}".into(), expression: true };
+    let want = Want { by_hand: Some(rule), ..Want::default() };
+    let out = work(&r, &want);
+    assert_eq!(out.rows[2].number, Some((1, u32::MAX, u32::MAX)));
+    let ready = |before| ready(&r, &want, &out, 3, before);
+    assert_eq!([0, 1, 2].map(ready), [2, 3, 5].map(|n| Some(Ready::Missing(n))));
+    let r = reading(&["episode 1 - One.mkv", "episode 3 - Three.mkv", "finale.mkv"]);
+    let (want, out) = (Want::default(), work(&r, &Want::default()));
+    let ready = |before| super::ready(&r, &want, &out, 2, before);
+    assert_eq!([0, 1, 2].map(ready), [Some(Ready::Missing(2)), Some(Ready::Next(4)), Some(Ready::Next(5))]);
+}
