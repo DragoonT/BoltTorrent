@@ -20,6 +20,13 @@
 //! Recycle Bin, the room for the small files, and every shared piece, read back from the small
 //! files and hashed. A file that changed meanwhile stops it. What is done is noted before it is
 //! begun (`record.rs`), and a start after a power cut finishes from there.
+//!
+//! A chosen file may be gone from the disk already, deleted by hand (issue #191). It is noted as deleted with
+//! the others, and nothing can be kept of it: a piece it shared with a file that stays is not there any more. The
+//! map goes on naming that piece until the torrent is back in its session, which finds the file gone, takes the
+//! piece out of the map before anything is sent, and remembers that the parts in the files that stay were whole
+//! (issue #54): so they are not downloaded again for it. Only a file whose folder and drive are there is gone. One
+//! of which only the ends are there, in the folder for parts (issue #55), loses nothing: they are kept as any other's.
 
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,6 +50,9 @@ pub(super) use record::{
 /// The event of files deleted while their torrent stays begins with this; their number follows.
 pub(super) const FILES_DELETED: &str = "Files deleted from the disk";
 
+/// The same of files that were not there any more (issue #191). It begins with `FILES_DELETED`: it is news of the torrent.
+const FILES_NOTED: &str = "Files deleted from the disk before, noted now";
+
 /// Said before the reason a deletion was refused for.
 const NOTHING: &str = "Nothing was deleted";
 
@@ -57,7 +67,8 @@ pub struct FileDeletion {
     pub files: Vec<usize>,
     /// Their sizes in the torrent, together.
     pub bytes: u64,
-    /// How many of them are on the disk now, whole or in part.
+    /// How many of them are on the disk now, whole or in part. None: nothing is deleted, they are only noted as
+    /// deleted (issue #191).
     pub on_disk: u32,
     /// The room they take on the drive now (a sparse file less than its size), less what is kept.
     pub freed_bytes: u64,
@@ -70,8 +81,10 @@ pub struct FileDeletion {
 /// What `delete_files` did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeletedFiles {
-    /// Files gone from the disk and not downloaded any more.
+    /// Files deleted from the disk and not downloaded any more.
     pub deleted: u32,
+    /// Files that were not there any more, noted as deleted too (issue #191).
+    pub were_gone: u32,
     /// Files still on the disk, with the reason.
     pub kept: Vec<String>,
 }
@@ -107,14 +120,16 @@ fn shared_pieces(
     gone: &BTreeSet<usize>,
     have: &[u8],
 ) -> BTreeSet<u32> {
-    let pieces = layout.pieces_of_file(index);
-    if pieces.is_empty() {
-        return BTreeSet::new();
-    }
-    [pieces.start, pieces.end - 1]
+    ends_of(layout, index)
         .into_iter()
         .filter(|&p| has(have, p) && layout.files_of_piece(p).any(|other| !gone.contains(&other)))
         .collect()
+}
+
+/// The first and the last piece of file `index`: the only ones another file can lie in.
+fn ends_of(layout: &TorrentLayout, index: usize) -> BTreeSet<u32> {
+    let pieces = layout.pieces_of_file(index);
+    if pieces.is_empty() { BTreeSet::new() } else { [pieces.start, pieces.end - 1].into() }
 }
 
 /// A file to delete.
@@ -137,6 +152,24 @@ struct Plan {
     /// The files off the disk once this is done, those of earlier deletions included.
     gone: BTreeSet<usize>,
     mode: RemoveMode,
+}
+
+/// The files to delete as they are on the disk.
+struct Found {
+    /// Under a name of their own: these are deleted.
+    there: Vec<(usize, PathBuf)>,
+    /// Their ends in the folder for parts (issue #55), what is kept of them is taken from there.
+    parts: BTreeMap<usize, PathBuf>,
+    /// Neither: nothing of them is left.
+    lost: BTreeSet<usize>,
+    /// The pieces of the download without those the lost files lie in.
+    have: Vec<u8>,
+}
+
+impl Found {
+    fn own(&self, index: usize) -> Option<&Path> {
+        self.there.iter().find(|(i, _)| *i == index).map(|(_, path)| path.as_path())
+    }
 }
 
 /// Where a file is on the disk: under its own name or with an ending of unfinished files, None
@@ -210,36 +243,99 @@ impl Plan {
     }
 
     /// Looks at each file on the disk. Changes nothing; blocks.
-    fn look(&self, have: &[u8]) -> anyhow::Result<(FileDeletion, Vec<(usize, PathBuf)>)> {
-        let mut there = Vec::new();
-        let mut out = FileDeletion {
-            files: self.files.iter().map(|f| f.index).collect(),
-            bytes: self.files.iter().map(|f| f.length).sum(),
-            kept_bytes: self.with_sides(have).iter().map(|f| f.kept.stored()).sum(),
-            to_bin: self.mode == RemoveMode::RecycleBin,
-            ..Default::default()
-        };
+    fn look(&self, have: &[u8]) -> anyhow::Result<(FileDeletion, Found)> {
+        let mut found =
+            Found { there: Vec::new(), parts: BTreeMap::new(), lost: BTreeSet::new(), have: have.to_vec() };
+        let mut freed = 0;
+        let room = |path: &Path| crate::disk::room_taken(path, std::fs::metadata(path).map_or(0, |m| m.len()));
         for file in &self.files {
-            if let Some(path) = on_disk(&file.folder, &file.rel, &self.meta.endings, file.length)? {
+            let own = on_disk(&file.folder, &file.rel, &self.meta.endings, file.length)?;
+            let part = self.part_of(file)?;
+            if own.is_none() && part.is_none() {
+                found.lost.insert(file.index);
+            }
+            if let Some(path) = own {
                 ensure_not_in_use(&path)?;
-                let length = std::fs::metadata(&path).map_or(0, |m| m.len());
-                out.freed_bytes += crate::disk::room_taken(&path, length);
-                there.push((file.index, path));
+                if self.mode == RemoveMode::RecycleBin {
+                    adding::ensure_recycle_bin(&file.folder)?;
+                }
+                freed += room(&path);
+                found.there.push((file.index, path));
+            }
+            if let Some(path) = part {
+                freed += room(&path);
+                found.parts.insert(file.index, path);
             }
         }
-        ensure!(!there.is_empty(), "None of these files is on the disk");
-        out.on_disk = u32::try_from(there.len()).unwrap_or(u32::MAX);
-        out.freed_bytes = out.freed_bytes.saturating_sub(out.kept_bytes);
-        Ok((out, there))
+        let gone = |f: &&Doomed| found.own(f.index).is_none();
+        let folders: BTreeSet<&Path> = self.files.iter().filter(gone).map(|f| f.folder.as_path()).collect();
+        for folder in folders {
+            self.ensure_there(folder)?;
+        }
+        // A file lost in an earlier deletion too: the saved map may still name its pieces.
+        let before = record::without_sides(&self.seed);
+        for index in found.lost.iter().copied().chain(before) {
+            for piece in ends_of(&self.layout, index) {
+                clear(&mut found.have, piece);
+            }
+        }
+        let kept_bytes = self.with_sides(&found.have).iter().map(|f| f.kept.stored()).sum();
+        let out = FileDeletion {
+            files: self.files.iter().map(|f| f.index).collect(),
+            bytes: self.files.iter().map(|f| f.length).sum(),
+            on_disk: u32::try_from(found.there.len()).unwrap_or(u32::MAX),
+            freed_bytes: freed.saturating_sub(kept_bytes),
+            kept_bytes,
+            to_bin: self.mode == RemoveMode::RecycleBin && !found.there.is_empty(),
+        };
+        Ok((out, found))
+    }
+
+    /// The small file with the ends of `file` in the folder for parts. An error when that folder cannot be asked: they
+    /// may be there.
+    fn part_of(&self, file: &Doomed) -> anyhow::Result<Option<PathBuf>> {
+        let Some((path, ends)) = self.seed.part_of(file.index) else { return Ok(None) };
+        match std::fs::symlink_metadata(&path) {
+            Ok(m) => {
+                ensure!(m.is_file(), "{} is not a plain file", path.display());
+                ensure!(ends == file.kept, "bug: other ends of the file are kept in {}", path.display());
+                Ok(Some(path))
+            }
+            Err(e) if paths::is_absent(&e) => {
+                let is_known = self.seed.parts.as_ref().is_none_or(|p| {
+                    crate::disk::are_parts_known(&p.folder, p.drive.as_deref(), &self.seed.info_hash, [file.index])
+                });
+                ensure!(is_known, "Could not open {}. Is its drive connected?", path.display());
+                Ok(None)
+            }
+            Err(e) => Err(e).with_context(|| format!("Could not check {}", path.display())),
+        }
+    }
+
+    /// What is not in `folder` is gone, not away with its drive: the folder is there, and so is the drive it was on
+    /// (as `DiskLayout::ensure_drive` has it).
+    fn ensure_there(&self, folder: &Path) -> anyhow::Result<()> {
+        let drive = self.seed.drive.as_deref().filter(|d| folder.starts_with(d));
+        let is_mounted = drive.is_none_or(crate::disk::is_mounted)
+            || self.meta.files.iter().filter(|f| self.seed.file_folder(f.index) == folder).any(|f| {
+                let own = folder.join(f.path.iter().collect::<PathBuf>());
+                crate::disk::names_of(&own, &self.meta.endings).iter().any(|p| p.is_file())
+            });
+        ensure!(
+            crate::disk::volume_is_there(&crate::disk::volume_root(folder)) && folder.is_dir() && is_mounted,
+            "Could not open {}. Is its drive connected?",
+            folder.display()
+        );
+        Ok(())
     }
 
     /// Deletes the files, the download being out of its session. An error: nothing was deleted,
     /// the disk is as it was. Else the record of it, for `Shared::finish_drop`, and why files
     /// stay that do. Blocks, and waits for the user when Windows asks him.
     fn run(&self, data: &Path, have: &[u8], ask: bool, pace: &Pace) -> anyhow::Result<(Record, Vec<String>)> {
-        let (_, there) = self.look(have)?;
+        let (_, found) = self.look(have)?;
         let mut stamps = Vec::new();
-        for (_, path) in &there {
+        for (_, path) in &found.there {
             stamps.push(Stamp::at(path)?.with_context(|| {
                 format!("{} is gone", path.display())
             })?);
@@ -257,18 +353,28 @@ impl Plan {
                         rel: f.rel.clone(),
                         volume: journal::volume(&f.folder)?,
                         kept: f.kept,
+                        gone: found.own(f.index).is_none(),
+                        lost: found.lost.contains(&f.index),
                     })
                 })
                 .collect::<anyhow::Result<_>>()?,
             back: false,
         };
         let prepared = (|| {
-            self.keep_shared(&record, &there, data, have)?;
-            for ((_, path), stamp) in there.iter().zip(&stamps) {
+            self.keep_shared(&record, &found, data)?;
+            for ((_, path), stamp) in found.there.iter().zip(&stamps) {
                 ensure!(
                     Stamp::at(path)?.is_some_and(|now| now.unchanged(stamp)),
                     "{} changed meanwhile. Try again",
                     path.display()
+                );
+            }
+            // Nobody was asked about one that is there now.
+            for file in self.files.iter().filter(|f| found.own(f.index).is_none()) {
+                ensure!(
+                    on_disk(&file.folder, &file.rel, &self.meta.endings, file.length)?.is_none(),
+                    "{} changed meanwhile. Try again",
+                    file.folder.join(&file.rel).display()
                 );
             }
             Ok(())
@@ -279,8 +385,8 @@ impl Plan {
         }
         #[cfg(test)]
         tests::reached(&self.seed.info_hash, tests::At::BeforeDelete);
-        let paths: Vec<PathBuf> = there.into_iter().map(|(_, path)| path).collect();
-        let kept = pace.delete(&paths, self.mode, ask);
+        let paths: Vec<PathBuf> = found.there.into_iter().map(|(_, path)| path).collect();
+        let kept = if paths.is_empty() { Vec::new() } else { pace.delete(&paths, self.mode, ask) };
         #[cfg(test)]
         tests::reached(&self.seed.info_hash, tests::At::AfterDelete);
         let kept = kept
@@ -298,14 +404,13 @@ impl Plan {
 
     /// Notes the deletion, writes the small files with what the files that stay need, and hashes
     /// every shared piece the download has, read as it will be read from now on.
-    fn keep_shared(
-        &self,
-        record: &Record,
-        there: &[(usize, PathBuf)],
-        data: &Path,
-        have: &[u8],
-    ) -> anyhow::Result<()> {
-        let sides = self.with_sides(have);
+    fn keep_shared(&self, record: &Record, found: &Found, data: &Path) -> anyhow::Result<()> {
+        let mut sides = self.with_sides(&found.have);
+        // One that is there in its ends only always has its small file: `Record::outcome` goes by that.
+        let is_side = |f: &&Doomed| sides.iter().any(|s| s.index == f.index);
+        let parts: Vec<&Doomed> =
+            self.files.iter().filter(|f| found.parts.contains_key(&f.index) && !is_side(f)).collect();
+        sides.extend(parts);
         let need: u64 = sides.iter().map(|f| f.kept.stored()).sum();
         if let Some(free) = crate::disk::free_room(&record.home) {
             ensure!(
@@ -318,17 +423,15 @@ impl Plan {
         let side = |index: usize| record::side_of(&record.home, &record.hash, index);
         let mut pieces = BTreeSet::new();
         for file in &sides {
-            let (_, path) = there
-                .iter()
-                .find(|(index, _)| *index == file.index)
-                .with_context(|| {
-                    format!(
-                        "{} is not on the disk, although the list has parts of it. Check the files first",
-                        file.folder.join(&file.rel).display()
-                    )
+            if let Some(part) = found.parts.get(&file.index) {
+                record::copy_side(part, &side(file.index), &file.kept)?;
+            } else {
+                let path = found.own(file.index).with_context(|| {
+                    format!("{} is gone", file.folder.join(&file.rel).display())
                 })?;
-            record::write_side(path, &side(file.index), &file.kept, file.length)?;
-            pieces.extend(shared_pieces(&self.layout, file.index, &self.gone, have));
+                record::write_side(path, &side(file.index), &file.kept, file.length)?;
+            }
+            pieces.extend(shared_pieces(&self.layout, file.index, &self.gone, &found.have));
         }
         #[cfg(test)]
         tests::reached(&self.seed.info_hash, tests::At::SidesWritten);
@@ -432,9 +535,6 @@ impl Shared {
                     "{} is a file of \"{name}\" too",
                     path.display()
                 );
-            }
-            if mode == RemoveMode::RecycleBin {
-                adding::ensure_recycle_bin(folder)?;
             }
         }
         // The small files go into the torrent's own folder, wherever the file was.
@@ -560,7 +660,7 @@ impl Shared {
         self.drops.lock().remove(hash);
         let result = match done {
             Ok(Ok((record, kept))) => match self.finish_drop(&record, Some(have)).await {
-                Ok(deleted) => Ok(DeletedFiles { deleted, kept }),
+                Ok(done) => Ok(DeletedFiles { kept, ..done }),
                 Err(e) => {
                     // The record stays: the next try to open the torrent finishes from it.
                     self.drops.lock().insert(hash.to_owned(), DropState::Left);
@@ -634,9 +734,9 @@ impl Shared {
     }
 
     /// Brings the list in line with what a deletion did on the disk, and clears up after it.
-    /// Returns how many files are gone. An error leaves the record: this can be done again.
+    /// Returns what became of the files, but for why some stay. An error leaves the record: this can be done again.
     /// Call with `op_lock` held and the download out of its session.
-    async fn finish_drop(&self, record: &Record, have: Option<Vec<u8>>) -> anyhow::Result<u32> {
+    async fn finish_drop(&self, record: &Record, have: Option<Vec<u8>>) -> anyhow::Result<DeletedFiles> {
         let seed = self.seed(&record.hash)?;
         let look = record.clone();
         let outcome = tokio::task::spawn_blocking(move || look.outcome(&seed, have))
@@ -655,7 +755,7 @@ impl Shared {
         }
         #[cfg(test)]
         tests::reached(&record.hash, tests::At::PiecesSaved);
-        let gone = self.commit_drop(record, &outcome).await?;
+        let done = self.commit_drop(record, &outcome).await?;
         #[cfg(test)]
         tests::reached(&record.hash, tests::At::ListSaved);
         let (record, data) = (record.clone(), self.data_dir.clone());
@@ -663,14 +763,14 @@ impl Shared {
         if let Err(e) = cleaned {
             tracing::warn!("Could not clear up after a deletion of files: {e}");
         }
-        Ok(gone)
+        Ok(done)
     }
 
     /// The list says which files are deleted and chooses only the others.
-    async fn commit_drop(&self, record: &Record, outcome: &record::Outcome) -> anyhow::Result<u32> {
+    async fn commit_drop(&self, record: &Record, outcome: &record::Outcome) -> anyhow::Result<DeletedFiles> {
         let hash = record.hash.as_str();
         if outcome.gone.is_empty() {
-            return Ok(0);
+            return Ok(DeletedFiles::default());
         }
         let meta = self.metainfo(hash)?;
         // Of a file that could not be deleted the list may lack a piece now, one it shared with a
@@ -689,6 +789,9 @@ impl Shared {
             let home = seed.folder.clone();
             seed.put_files(&outcome.gone.keys().copied().collect(), &home)?;
             seed.deleted_files.extend(&outcome.gone);
+            if let Some(parts) = &mut seed.parts {
+                parts.files.retain(|index, _| !outcome.gone.contains_key(index));
+            }
             if outcome.complete == Some(false) {
                 seed.finished_unix = None;
                 if seed.pause_reason == Some(PauseReason::Ratio) {
@@ -699,11 +802,24 @@ impl Shared {
         })
         .await?;
         self.refresh_metainfo(&seed);
-        let gone = u32::try_from(outcome.gone.len()).unwrap_or(u32::MAX);
-        let text = format!("{FILES_DELETED}: {gone}");
-        tracing::info!("\"{}\": {text}", seed.shown_name());
-        self.event(EventKind::Removed, Some(&seed), &text);
-        Ok(gone)
+        if let Some(parts) = seed.parts.as_ref().filter(|_| record.files.iter().any(|f| f.gone)) {
+            // The ends of those in the folder for parts are in the torrent's own folder now.
+            parts::sweep(&parts.folder, hash, |index| parts.files.contains_key(&index));
+            self.parts_folder_over(&parts.folder);
+        }
+        let count = |of_gone: bool| {
+            let files = record.files.iter().filter(|f| f.gone == of_gone && outcome.gone.contains_key(&f.index));
+            u32::try_from(files.count()).unwrap_or(u32::MAX)
+        };
+        let done = DeletedFiles { deleted: count(false), were_gone: count(true), kept: Vec::new() };
+        for (what, n) in [(FILES_DELETED, done.deleted), (FILES_NOTED, done.were_gone)] {
+            if n > 0 {
+                let text = format!("{what}: {n}");
+                tracing::info!("\"{}\": {text}", seed.shown_name());
+                self.event(EventKind::Removed, Some(&seed), &text);
+            }
+        }
+        Ok(done)
     }
 
     /// The torrent's files as the record of it has them now.

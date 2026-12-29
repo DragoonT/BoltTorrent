@@ -59,6 +59,16 @@ pub fn can_check(t: &Torrent) -> bool {
     }
 }
 
+/// It is a torrent with files on the disk, or files to come.
+pub fn has_files(t: &Torrent) -> bool {
+    t.direct.is_none() && !t.is_coming() && t.total_bytes > 0 && !t.no_files
+}
+
+/// Whether all of its files can be checked now: nothing of it is checked, or waits for that, already.
+pub fn can_check_all(t: &Torrent) -> bool {
+    can_check(t) && t.state != StateName::Checking && t.file_check.is_none()
+}
+
 /// "3 files" in the genitive of «проверка».
 fn of_files(n: u32) -> String {
     count(u64::from(n), ["file", "files"], ["файла", "файлов", "файлов"])

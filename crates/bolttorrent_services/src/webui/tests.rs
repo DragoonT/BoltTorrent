@@ -2581,7 +2581,7 @@ async fn delete_files_of_a_torrent_that_seeds() {
     assert!(folder.join("b.bin").exists());
 
     let (status, body) = ask("1").await;
-    assert_eq!((status, body.as_str()), (200, r#"{"deleted":1,"kept":[]}"#));
+    assert_eq!((status, body.as_str()), (200, r#"{"deleted":1,"were_gone":0,"kept":[]}"#));
     assert!(!folder.join("b.bin").exists());
     let listed = t.json(&format!("torrents/files?hash={hash}")).await;
     let of = |i: usize, key: &str| listed[i][key].clone();

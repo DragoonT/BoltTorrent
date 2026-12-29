@@ -67,8 +67,6 @@ pub enum PieceRead {
 pub struct ReadOnlyCheck {
     metadata: TorrentMetadata,
     storage: ReadOnlyStorage,
-    /// Some of the files were deleted (`kept`).
-    has_kept: bool,
     progress: CheckProgress,
     stop: AtomicBool,
 }
@@ -100,7 +98,6 @@ impl ReadOnlyCheck {
             progress: CheckProgress::new(metadata.file_infos.len()),
             storage: ReadOnlyStorage::at(paths),
             metadata,
-            has_kept: false,
             stop: AtomicBool::new(false),
         })
     }
@@ -111,21 +108,24 @@ impl ReadOnlyCheck {
         for (index, ends) in kept {
             if let Some(length) = self.metadata.file_infos.get(index).map(|f| f.len) {
                 self.storage = self.storage.kept(index, ends, length);
-                self.has_kept = true;
             }
         }
         self
     }
 
-    /// The pieces known to be missing without a read; None when no file was deleted.
-    fn known_missing(&self) -> Option<BF> {
+    /// The pieces known to be missing without a read: a byte of them is on no disk. The files that are not there or too
+    /// short are noted as a read of them would have found, but for those deleted.
+    fn known_missing(&self) -> BF {
         let (lengths, files) = (self.metadata.lengths(), &self.metadata.file_infos);
-        self.has_kept.then(|| {
-            let there = on_disk::look_now(&self.storage, files).lengths;
-            let mut missing = on_disk::missing_pieces(lengths, files, &there);
-            on_disk::mark_gone(&mut missing, lengths, files, &self.storage);
-            missing
-        })
+        let there = on_disk::look_now(&self.storage, files).lengths;
+        let mut missing = on_disk::missing_pieces(lengths, files, &there);
+        on_disk::mark_gone(&mut missing, lengths, files, &self.storage);
+        for file in on_disk::short_files(files, &there) {
+            if self.storage.gone_from_disk(file).is_none() {
+                self.progress.mark_unreadable(file);
+            }
+        }
+        missing
     }
 
     /// Reads every piece and checks it against its hash. Blocks until done; `stop` ends it early
@@ -134,7 +134,7 @@ impl ReadOnlyCheck {
         self.progress.restart();
         self.progress.set_phase(CheckPhase::Full);
         let result = FileOps::new(&self.metadata, &self.storage)
-        .initial_check(&self.progress, &self.stop, self.known_missing().as_ref());
+        .initial_check(&self.progress, &self.stop, Some(&self.known_missing()));
         self.progress.set_phase(CheckPhase::Waiting);
         if self.stop.load(Ordering::Relaxed) {
             anyhow::bail!("The check was stopped");
@@ -163,9 +163,14 @@ impl ReadOnlyCheck {
         self.progress.files(&self.metadata.file_infos)
     }
 
-    /// The bytes read so far, of `total_length`.
+    /// The bytes read so far, of `bytes_to_check`.
     pub fn checked_bytes(&self) -> u64 {
         self.progress.bytes()
+    }
+
+    /// What a `run` reads: the torrent without the pieces that are not on the disk (issue #192).
+    pub fn bytes_to_check(&self) -> u64 {
+        self.progress.to_read(self.total_length())
     }
 
     pub fn total_length(&self) -> u64 {
@@ -456,7 +461,8 @@ mod tests {
         assert_eq!(found.good[2], 0);
         assert_eq!(found.unreadable, [false, true, true]);
         assert_eq!(found.pieces(), 3);
-        assert_eq!(check.checked_bytes(), check.total_length());
+        assert_eq!(check.checked_bytes(), check.bytes_to_check());
+        assert_eq!(check.checked_bytes(), 3 * PIECE as u64, "only what is there is read");
     }
 
     /// A piece that reads but is not what the torrent says is found, and nothing is taken from

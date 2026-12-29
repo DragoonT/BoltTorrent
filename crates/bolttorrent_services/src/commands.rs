@@ -785,6 +785,13 @@ impl Services {
         Ok(self.state.rt.spawn_blocking(move || state.reveal_torrent(&hash, &folder)).await??)
     }
 
+    /// "Show in folder" of a file of a torrent: selected where it is now, under the name it has there (issue #189).
+    pub async fn reveal_file(&self, hash: String, index: usize) -> Result<sys::Shown> {
+        let state = self.state.clone();
+        let show = move || Ok(sys::reveal(&state.engine.file_place(&hash, index)?)?);
+        self.state.rt.spawn_blocking(show).await?
+    }
+
     pub fn cancel_after_done(&self) {
         self.state.cancel_after_done(None);
     }

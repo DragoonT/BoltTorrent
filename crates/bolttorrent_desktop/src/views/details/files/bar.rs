@@ -1,7 +1,33 @@
 //! What stands over the files: the search, the order, the ticks and what they do.
 
 use super::*;
-use crate::views::dialogs::rename_files;
+use crate::views::{check_files, dialogs::rename_files};
+
+/// The room of a button without words; it answers a little past it.
+const ICON_W: f32 = 26.;
+
+fn text_w(text: &str, weight: FontWeight, window: &Window) -> f32 {
+    crate::views::tablo::text_width(window, text, crate::theme::fs(12.), weight).ceil()
+}
+
+/// How wide the choice of Tablo's order is.
+fn order_w(editable: bool, window: &Window) -> f32 {
+    let width = match lang() {
+        Lang::Ru => 110.,
+        // As wide as the longest of them asks for.
+        _ => 92. * longer(&[("Done", "Готово"), ("Priority", "Приоритет"), ("Left", "Осталось")]),
+    };
+    // Wide enough for the longest of them, as wide as its letters are and at any size of the text.
+    let widest = FileKey::ALL.into_iter().filter(|k| editable || k.for_air()).map(|k| {
+        crate::views::tablo::text_width(window, k.label(), crate::theme::fs(12.), FontWeight::NORMAL)
+    });
+    widest.fold(width, |w: f32, label| w.max((label + 32.).ceil()))
+}
+
+/// A small quiet button with a drawing and these words.
+fn button_w(text: &str, window: &Window) -> f32 {
+    44. + text_w(text, FontWeight::SEMIBOLD, window)
+}
 
 impl DetailsView {
     /// Classic's header over the file list, its columns over the lines' cells: a name orders
@@ -166,6 +192,8 @@ impl DetailsView {
         } else {
             Lf!("{found} of {all}", "{found} из {all}", found = found.len())
         };
+        // What the line has to hold beside the buttons that can do without their words.
+        let mut taken = 24. + text_w(&shown, FontWeight::NORMAL, window);
         let words = div()
             .whitespace_nowrap()
             .text_size(crate::theme::fs(12.))
@@ -217,33 +245,80 @@ impl DetailsView {
             .py(px(6.))
             .child(div().flex_grow(1.).flex_shrink_0().child(lead));
         if compact && all > 1 {
+            taken += 8. + order_w(editable, window) + 4. + ICON_W;
             bar = bar.child(self.files_order_tools(editable, order, window, p, cx));
         }
+        let room = match self.room.filter(|_| compact) {
+            Some(room) => room,
+            // Classic's line has its ends in the pane's.
+            None => self.pane_width(window, cx) - 36.,
+        };
+        let can_rename = rename_files::can(t);
+        let has_playlist = media && !self.tight();
+        for _ in [can_rename, has_playlist].into_iter().filter(|there| *there) {
+            taken += 8. + ICON_W;
+        }
+        // Never for a second line: where there is no room for it either, the torrent's menu has it.
+        let can_check = check_files::has_files(t) && taken + 8. + ICON_W <= room;
+        if can_check {
+            taken += 8. + ICON_W;
+        }
+        let unticked = editable.then(|| self.unticked_button(p, cx)).flatten();
+        let unticked_w = unticked.as_ref().map_or(0., |(_, words)| 8. + button_w(words, window));
         // Tablo's panel has no room for it beside the order, Classic's narrow pane none beside the
         // playlist: a line of its own, under the ticks.
-        let narrow = if compact {
-            self.room.is_some_and(|r| r < 540. * scale())
-        } else {
-            self.pane_width(window, cx) < 440. * scale()
-        };
+        let narrow = taken + unticked_w > room
+            || if compact {
+                self.room.is_some_and(|r| r < 540. * scale())
+            } else {
+                self.pane_width(window, cx) < 440. * scale()
+            };
+        if !narrow {
+            taken += unticked_w;
+        }
         let mut under = None;
-        if let Some(unticked) = editable.then(|| self.unticked_button(p, cx)).flatten() {
+        if let Some((unticked, _)) = unticked {
             if narrow {
                 under = Some(div().flex().px(px(if compact { 6. } else { 14. })).pb(px(6.)).child(unticked));
             } else {
                 bar = bar.child(unticked);
             }
         }
-        if rename_files::can(t) {
-            // With its words where there is room for them, else its drawing alone.
-            let wide = match self.room.filter(|_| compact) {
+        // Each with its words where there is room for them, else its drawing alone. The names' go last.
+        let rename_w = button_w(rename_files::label(), window) - ICON_W;
+        let rename_wide = taken + rename_w <= room
+            && match self.room.filter(|_| compact) {
                 Some(room) => room >= 640. * scale(),
                 None => !compact && self.pane_width(window, cx) >= 560. * scale(),
             };
+        if can_check {
+            let label = L("Check files", "Проверить файлы");
+            let rest = if can_rename { rename_w } else { 0. };
+            let wide = (rename_wide || !can_rename) && taken + rest + button_w(label, window) - ICON_W <= room;
+            // It stands where it is while they are read: what is beside it does not come under the pointer.
+            let can = check_files::can_check_all(t);
+            let check = if wide {
+                button("dt-check-files", Variant::Quiet, true, Some(glyph::RECHECK), label, !can, p)
+            } else {
+                icon_button("dt-check-files", glyph::RECHECK, true, label, p).when(!can, |b| b.opacity(0.45))
+            };
+            let hash = t.info_hash.clone();
+            bar = bar.child(check.debug_selector(|| "dt-check-files".into()).when(can, |b| {
+                b.on_click(cx.listener(move |this, _, _, cx| {
+                    // The question is the main window's: it comes up from under this one.
+                    let asks = this.model.read(cx).app.as_ref().is_some_and(|a| a.behaviour.confirm_recheck);
+                    if this.always_docked && asks {
+                        cx.defer(crate::views::mini::show_main);
+                    }
+                    crate::views::list::actions::check_all_files(&this.model, vec![hash.clone()], cx);
+                }))
+            }));
+        }
+        if can_rename {
             let all = |this: &mut Self, _: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
                 this.rename_many(Vec::new(), cx)
             };
-            bar = bar.child(if wide {
+            bar = bar.child(if rename_wide {
                 button("dt-rename-files", Variant::Quiet, true, Some(glyph::RENAME), rename_files::label(), false, p)
                     .debug_selector(|| "dt-rename-files".into())
                     .on_click(cx.listener(all))
@@ -256,7 +331,7 @@ impl DetailsView {
             });
         }
         // Where there is no room for it, «⋯» at the foot has it.
-        if media && !self.tight() {
+        if has_playlist {
             let h = t.info_hash.clone();
             bar = bar.child(
                 icon_button(
@@ -315,16 +390,7 @@ impl DetailsView {
             };
             this.model.update(cx, |m, cx| m.set_file_order(next, cx));
         });
-        let width = match lang() {
-            Lang::Ru => 110.,
-            // As wide as the longest of them asks for.
-            _ => 92. * longer(&[("Done", "Готово"), ("Priority", "Приоритет"), ("Left", "Осталось")]),
-        };
-        // Wide enough for the longest of them, as wide as its letters are and at any size of the text.
-        let widest = FileKey::ALL.into_iter().filter(|k| editable || k.for_air()).map(|k| {
-            crate::views::tablo::text_width(window, k.label(), crate::theme::fs(12.), FontWeight::NORMAL)
-        });
-        let width = widest.fold(width, |w: f32, label| w.max((label + 32.).ceil()));
+        let width = order_w(editable, window);
         let select = self.select_with_popup(
             "ft-order",
             order.by.label(),

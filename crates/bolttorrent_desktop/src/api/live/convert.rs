@@ -484,6 +484,7 @@ impl From<core::FileRow> for FileRow {
             folder: v.folder.map(|p| p.display().to_string()),
             check: v.check,
             deleted: v.deleted,
+            apart: v.apart,
             found: v.found,
         }
     }

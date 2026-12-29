@@ -55,9 +55,15 @@ fn files_n(n: usize) -> String {
     count(n as u64, ["file", "files"], ["файл", "файла", "файлов"])
 }
 
-/// Something of the file may be on the disk: it is downloaded, or was before it was unticked.
+/// Something of the file is on the disk under its name, as far as the list knows. What its neighbours need of a file
+/// left out may lie apart: then there is nothing of it to delete.
+fn is_there(f: &FileRow) -> bool {
+    !f.deleted && !f.apart && f.have_bytes > 0
+}
+
+/// The same, or it is downloaded.
 fn may_be_there(f: &FileRow) -> bool {
-    !f.deleted && (f.included || f.have_bytes > 0)
+    is_there(f) || f.included && !f.deleted
 }
 
 /// The question before the files go: how many, what room comes back, whether they can be
@@ -65,6 +71,9 @@ fn may_be_there(f: &FileRow) -> bool {
 /// giving its files away now.
 fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) -> Confirm {
     let n = d.files.len();
+    if d.on_disk == 0 {
+        return question_of_none(d, name, seeding, run);
+    }
     let title = match name.filter(|_| n == 1) {
         Some(name) => Lf!("Delete “{name}” from the disk?", "Удалить «{name}» с\u{a0}диска?"),
         None => Lf!("Delete {files} from the disk?", "Удалить {files} с\u{a0}диска?", files = files_n(n)),
@@ -108,19 +117,7 @@ fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) 
             there_are = count(there as u64, ["is", "are"], ["", "", ""]),
         ));
     }
-    if d.kept_bytes > 0 {
-        let kept = bytes(d.kept_bytes);
-        say(&Lf!(
-            "{kept} stays in a hidden folder: pieces shared with the files you keep.",
-            "{kept} останется в\u{a0}скрытой папке: это куски, общие с\u{a0}остальными файлами.",
-        ));
-    }
-    say(if seeding {
-        L("The other files stay and keep seeding.", "Остальные файлы останутся и\u{a0}продолжат раздаваться.")
-    } else {
-        L("The other files stay.", "Остальные файлы останутся.")
-    });
-    say(L("To download a deleted file again, tick it.", "Чтобы снова скачать удалённый файл, отметьте его."));
+    say(&what_stays(d, seeding));
     Confirm {
         title,
         about: None,
@@ -132,17 +129,74 @@ fn question(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) 
     }
 }
 
-/// What is said once it is over: how many files went and where (`bin`: to the Recycle Bin), and
-/// those still on the disk with the reason.
+/// The end of both questions: what is kept, that the others stay, and how a file comes back.
+fn what_stays(d: &FileDeletion, seeding: bool) -> String {
+    let mut text = String::new();
+    if d.kept_bytes > 0 {
+        let kept = bytes(d.kept_bytes);
+        text = Lf!(
+            "{kept} stays in a hidden folder: pieces shared with the files you keep.",
+            "{kept} останется в\u{a0}скрытой папке: это куски, общие с\u{a0}остальными файлами.",
+        );
+        text.push(' ');
+    }
+    text.push_str(if seeding {
+        L("The other files stay and keep seeding.", "Остальные файлы останутся и\u{a0}продолжат раздаваться.")
+    } else {
+        L("The other files stay.", "Остальные файлы останутся.")
+    });
+    text.push(' ');
+    text.push_str(L("To download a deleted file again, tick it.", "Чтобы снова скачать удалённый файл, отметьте его."));
+    text
+}
+
+/// The question when none of the files is on the disk (issue #191): there is nothing to delete, and a yes only marks
+/// them, so that they are not offered for deletion again.
+fn question_of_none(d: &FileDeletion, name: Option<&str>, seeding: bool, run: ToastRun) -> Confirm {
+    let n = d.files.len();
+    let title = match name.filter(|_| n == 1) {
+        Some(name) => Lf!("“{name}” is not on the disk", "«{name}» нет на\u{a0}диске"),
+        None => Lf!("Not on the disk: {files}", "Нет на\u{a0}диске: {files}", files = files_n(n)),
+    };
+    let (what, ok) = if n == 1 {
+        (
+            L(
+                "There is nothing to delete. The file is only marked as deleted and is not downloaded.",
+                "Удалять нечего. Файл будет только отмечен удалённым, и\u{a0}скачиваться он не\u{a0}будет.",
+            ),
+            L("Mark it as deleted", "Отметить удалённым"),
+        )
+    } else {
+        (
+            L(
+                "There is nothing to delete. The files are only marked as deleted and are not downloaded.",
+                "Удалять нечего. Файлы будут только отмечены удалёнными, и\u{a0}скачиваться они не\u{a0}будут.",
+            ),
+            L("Mark them as deleted", "Отметить удалёнными"),
+        )
+    };
+    let text = format!("{what} {}", what_stays(d, seeding));
+    Confirm { title, about: None, text, ok: ok.to_owned(), danger: false, run, other: None }
+}
+
+/// What is said once it is over: how many files went and where (`bin`: to the Recycle Bin), how many were not there
+/// any more, and those still on the disk with the reason.
 fn said(done: &DeletedFiles, bin: bool) -> (String, ToastTone) {
     let gone = files_n(done.deleted as usize);
-    let went = if bin && has_trash() {
+    let noted = files_n(done.were_gone as usize);
+    let mut went = if bin && has_trash() {
         Lf!("Moved to the Trash: {gone}", "Убрано в\u{a0}корзину: {gone}")
     } else if bin {
         here(Lf!("Moved to the Recycle Bin: {gone}", "Убрано в\u{a0}корзину: {gone}"))
     } else {
         Lf!("Deleted from the disk: {gone}", "Удалено с\u{a0}диска: {gone}")
     };
+    if done.were_gone > 0 && done.deleted == 0 {
+        went = Lf!("Marked as deleted: {noted}", "Отмечено удалёнными: {noted}");
+    } else if done.were_gone > 0 {
+        let more = Lf!("Not there any more: {noted}", "Уже не\u{a0}было на\u{a0}диске: {noted}");
+        went = format!("{went}{stop}{more}", stop = crate::i18n::stop());
+    }
     let Some(first) = done.kept.first() else {
         return (went, ToastTone::Ok);
     };
@@ -156,7 +210,7 @@ fn said(done: &DeletedFiles, bin: bool) -> (String, ToastTone) {
             "{what}: на\u{a0}диске остались {n}. Первый: {why}.",
         ),
     };
-    if done.deleted > 0 {
+    if done.deleted + done.were_gone > 0 {
         text = format!("{went}{stop}{text}", stop = crate::i18n::stop());
     }
     (text, ToastTone::Error)
@@ -239,7 +293,7 @@ impl DetailsView {
         (self.files.iter().flatten())
             .filter(|f| match &asked {
                 Some(asked) => asked.contains(&f.index) && may_be_there(f),
-                None => !ticked(f.index) && !f.deleted && f.have_bytes > 0,
+                None => !ticked(f.index) && is_there(f),
             })
             .map(|f| f.index)
             .collect()
@@ -280,6 +334,28 @@ impl DetailsView {
                     this.rename_many(path.clone(), cx);
                 },
             )));
+        }
+        if let Some(disk) = menu.disk.clone() {
+            let label = if menu.folder {
+                L("Open folder", "Открыть папку")
+            } else {
+                L("Show in folder", "Показать в папке")
+            };
+            let (hash, disk) = (t.info_hash.clone(), disk.display().to_string());
+            let one = menu.files.first().copied().filter(|_| !menu.folder);
+            // Its files may be kept apart for a while, all together.
+            let disk = match menu.path.as_ref().filter(|_| menu.folder).zip(self.folder_apart(&menu.files)) {
+                Some((path, folder)) => super::copy_path::disk_path(folder, path).display().to_string(),
+                None => disk,
+            };
+            card = card.child(item("file-menu-show", label).on_click(cx.listener(move |this, _, _, cx| {
+                this.close_file_menu(cx);
+                let disk = disk.clone();
+                this.model.update(cx, |m, cx| match one {
+                    Some(file) => m.show_file(&hash, file, disk, cx),
+                    None => m.open_path(disk, cx),
+                });
+            })));
         }
         if let Some(disk) = menu.disk.clone() {
             card = card.child(item("file-menu-copy", L("Copy path", "Скопировать путь")).on_click(
@@ -367,6 +443,15 @@ impl DetailsView {
         Some(ui::menu_at("file-menu", menu, card, Self::esc_file_menu, close, window, cx))
     }
 
+    /// The folder all of `files` are in when it is not the torrent's own.
+    fn folder_apart(&self, files: &[u32]) -> Option<&str> {
+        let of: HashSet<u32> = files.iter().copied().collect();
+        let mut folders =
+            self.files.iter().flatten().filter(|f| of.contains(&f.index)).map(|f| f.folder.as_deref());
+        let first = folders.next()??;
+        folders.all(|f| f == Some(first)).then_some(first)
+    }
+
     /// Files unticked now, not applied yet, with data on the disk: the bar with Apply asks about them.
     fn just_unticked(&self) -> Vec<&FileRow> {
         let Some(sel) = self.sel.as_ref().filter(|s| self.dirty && !s.is_empty()) else {
@@ -380,18 +465,20 @@ impl DetailsView {
     /// Over the files, while unticked ones have data on the disk: the menu's "Delete all unticked"
     /// where it can be seen (issue #111). While the bar with Apply asks about files unticked just
     /// now it is not drawn, and its place stays: the lines do not move under a pointer that ticks.
-    pub(super) fn unticked_button(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// With its words, for the room they take.
+    pub(super) fn unticked_button(&self, p: &Palette, cx: &mut Context<Self>) -> Option<(AnyElement, String)> {
         let sel = self.sel.as_ref()?;
         // Asked in this order: a torrent may have ten thousand files.
         let mut there = (self.files.iter().flatten())
-            .filter(|f| !f.included && !f.deleted && f.have_bytes > 0)
+            .filter(|f| !f.included && is_there(f))
             .peekable();
         there.peek()?;
         let n = there.filter(|f| !sel.contains(&f.index)).count();
         let shown = n > 0 && !sel.is_empty() && self.just_unticked().is_empty();
         let label = Lf!("Delete unticked ({n})…", "Удалить неотмеченные ({n})…");
+        let words = label.clone();
         let button = button("dt-delete-unticked", Variant::Quiet, true, Some(glyph::DELETE), label, !shown, p);
-        Some(if shown {
+        let button = if shown {
             button
                 .debug_selector(|| "dt-delete-unticked".into())
                 .tooltip(ui::tip(L(
@@ -402,7 +489,8 @@ impl DetailsView {
                 .into_any_element()
         } else {
             button.invisible().into_any_element()
-        })
+        };
+        Some((button, words))
     }
 
     /// Beside Apply: files unticked now, with data on the disk, stay there unless they are deleted
@@ -575,7 +663,42 @@ mod tests {
         );
         let (_, text, _) = asked(one, Some("extras.mkv"), false);
         assert!(text.starts_with("Освободится 3,0 ГБ. Вернуть файл будет нельзя."), "{text}");
+        // None of them is there (issue #191).
+        let none = FileDeletion { files: vec![1, 4], bytes: 9 << 30, ..Default::default() };
+        let (title, text, danger) = asked(none.clone(), None, true);
+        assert_eq!(title.replace('\u{a0}', " "), "Нет на диске: 2 файла");
+        assert!(text.starts_with("Удалять нечего. Файлы будут только отмечены удалёнными"), "{text}");
+        assert!(!danger);
         set_lang(Lang::En);
+        let (title, text, _) = asked(FileDeletion { files: vec![4], ..none }, Some("extras.mkv"), true);
+        assert_eq!(title, "“extras.mkv” is not on the disk");
+        assert_eq!(
+            text,
+            "There is nothing to delete. The file is only marked as deleted and is not downloaded. The other files \
+             stay and keep seeding. To download a deleted file again, tick it."
+        );
+    }
+
+    /// Issue #191: a file left out of which only the ends are kept apart is not offered for deletion.
+    #[test]
+    fn what_is_kept_apart_is_not_there_to_delete() {
+        let row = |have_bytes, included, apart| FileRow {
+            index: 0,
+            path: vec!["e02.mkv".into()],
+            length: 100,
+            have_bytes,
+            included,
+            priority: Priority::Normal,
+            folder: None,
+            check: None,
+            deleted: false,
+            apart,
+            found: None,
+        };
+        assert!(is_there(&row(10, false, false)) && may_be_there(&row(0, true, false)));
+        assert!(!may_be_there(&row(0, false, false)));
+        assert!(!is_there(&row(10, false, true)) && !may_be_there(&row(10, false, true)));
+        assert!(!may_be_there(&FileRow { deleted: true, ..row(10, true, false) }));
     }
 
     #[test]
@@ -584,12 +707,16 @@ mod tests {
         set_lang(Lang::En);
         let done = |deleted, kept: &[&str]| DeletedFiles {
             deleted,
+            were_gone: 0,
             kept: kept.iter().map(|s| s.to_string()).collect(),
         };
         let (text, tone) = said(&done(3, &[]), false);
         assert_eq!(text, "Deleted from the disk: 3 files");
         assert!(tone == ToastTone::Ok);
         assert_eq!(said(&done(1, &[]), true).0, bin("Moved to the Recycle Bin: 1 file"));
+        let gone = |deleted| said(&DeletedFiles { were_gone: 4, ..done(deleted, &[]) }, false).0;
+        assert_eq!(gone(1), "Deleted from the disk: 1 file. Not there any more: 4 files");
+        assert_eq!(gone(0), "Marked as deleted: 4 files");
         let (text, tone) = said(&done(1, &["D:\\a.mkv: it is in use"]), false);
         assert_eq!(
             text,

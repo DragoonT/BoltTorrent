@@ -19,9 +19,11 @@ use super::{
 
 pub(crate) struct CheckProgress {
     phase: AtomicU8,
-    /// How far the check is, in bytes of the torrent (`TorrentStats::progress_bytes`): read so far
-    /// in a full check; a sample's share of the pieces it reads, as bytes.
+    /// How far the check is (`TorrentStats::progress_bytes`): the bytes read so far in a full check; a sample's
+    /// share of the pieces it reads, as bytes.
     bytes: AtomicU64,
+    /// Of the torrent, what a full check goes past without a read: a byte of these pieces is on no disk (issue #192).
+    unread: AtomicU64,
     /// Where the check is in the torrent: every byte before it was gone past.
     position: AtomicU64,
     sample_done: AtomicU32,
@@ -40,6 +42,7 @@ impl CheckProgress {
         Self {
             phase: AtomicU8::new(0),
             bytes: AtomicU64::new(0),
+            unread: AtomicU64::new(0),
             position: AtomicU64::new(0),
             sample_done: AtomicU32::new(0),
             sample_total: AtomicU32::new(0),
@@ -55,6 +58,7 @@ impl CheckProgress {
     pub fn restart(&self) {
         self.set_phase(CheckPhase::Waiting);
         self.bytes.store(0, Ordering::Relaxed);
+        self.unread.store(0, Ordering::Relaxed);
         self.position.store(0, Ordering::Relaxed);
         self.sample_done.store(0, Ordering::Relaxed);
         self.sample_total.store(0, Ordering::Relaxed);
@@ -94,12 +98,12 @@ impl CheckProgress {
         Some((self.began.get()?, self.moved.get()))
     }
 
-    /// Issue #181: what it does with the disk, of `total` bytes. The few pieces a sample reads say nothing of an amount.
+    /// Issue #181: what it does with the disk, of `total` bytes less those that are not read. The few pieces a sample reads say nothing of an amount.
     pub fn disk_work(&self, files: &[FileInfo], total: u64) -> Option<DiskWork> {
         let (since, moved) = self.times()?;
         let (done, total) = match self.phase() {
             CheckPhase::Sample => (0, 0),
-            _ => (self.bytes(), total),
+            _ => (self.bytes(), self.to_read(total)),
         };
         let file = self.stats(files).file.map(|f| f.index);
         Some(DiskWork { done, total, file, since, moved, at_once: false })
@@ -113,10 +117,22 @@ impl CheckProgress {
         self.bytes.store(bytes, Ordering::Relaxed);
     }
 
-    /// A full check read a piece of `len` bytes: it is past it.
-    pub fn advance(&self, len: u64) {
-        let now = self.bytes.fetch_add(len, Ordering::Relaxed) + len;
-        self.position.store(now, Ordering::Relaxed);
+    /// A full check begins: of the torrent, `unread` bytes are gone past without a read.
+    pub fn goes_past(&self, unread: u64) {
+        self.unread.store(unread, Ordering::Relaxed);
+    }
+
+    /// How much is read in all of a torrent of `total` bytes, for `bytes`.
+    pub fn to_read(&self, total: u64) -> u64 {
+        total.saturating_sub(self.unread.load(Ordering::Relaxed))
+    }
+
+    /// A full check is past a piece of `len` bytes. `is_read`: not one it goes past without a read (`goes_past`).
+    pub fn advance(&self, len: u64, is_read: bool) {
+        if is_read {
+            self.bytes.fetch_add(len, Ordering::Relaxed);
+        }
+        self.position.fetch_add(len, Ordering::Relaxed);
         self.moved.is_now();
     }
 
@@ -308,6 +324,28 @@ mod tests {
         assert_eq!((work.done, work.total), (12, 30));
     }
 
+    /// Issue #192: the pieces with a byte on no disk are gone past, and are no part of the amount.
+    #[test]
+    fn what_is_not_read_is_no_part_of_the_amount() {
+        let (files, _) = layout(&[(16, false), (24, false)], 8);
+        let p = CheckProgress::new(files.len());
+        p.set_phase(CheckPhase::Full);
+        p.goes_past(16);
+        p.advance(8, false);
+        p.advance(8, false);
+        let work = p.disk_work(&files, 40).unwrap();
+        assert_eq!((work.done, work.total, work.file), (0, 24, Some(1)), "the place goes on");
+        for _ in 0..3 {
+            p.advance(8, true);
+        }
+        assert_eq!((p.bytes(), p.to_read(40)), (24, 24));
+        assert_eq!(p.files(&files).checked, [16, 24]);
+        p.restart();
+        assert_eq!((p.bytes(), p.to_read(40)), (0, 40), "another check looks for itself");
+        p.goes_past(40);
+        assert_eq!(p.to_read(40), 0);
+    }
+
     #[test]
     fn a_whole_piece_counts_for_every_file_it_lies_in() {
         let (files, lengths) = layout(&[(10, false), (0, false), (6, true), (20, false)], 8);
@@ -340,8 +378,8 @@ mod tests {
         let p = CheckProgress::new(files.len());
         assert_eq!(p.stats(&files).file, None);
         p.set_phase(CheckPhase::Full);
-        p.advance(8);
-        p.advance(8);
+        p.advance(8, true);
+        p.advance(8, true);
         let s = p.stats(&files);
         assert_eq!((s.position, p.bytes()), (16, 16));
         assert_eq!(

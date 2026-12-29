@@ -95,6 +95,7 @@ impl Engine {
                         .then(|| seed.file_folder(file.index).to_owned()),
                     check,
                     deleted: metadata.deleted.contains_key(&file.index),
+                    apart: seed.part_of(file.index).is_some(),
                     found,
                 }
             })

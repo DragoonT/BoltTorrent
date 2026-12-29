@@ -80,7 +80,8 @@ impl State {
             "At least one file must stay. To delete all of them, remove the torrent with its files"
         );
         let on_disk = files.iter().filter(|i| rows[**i as usize].have_bytes > 0).count();
-        anyhow::ensure!(on_disk > 0, "None of these files is on the disk");
+        #[cfg(test)]
+        let on_disk = if super::FOLDERS_GONE.get() { 0 } else { on_disk };
         let sum = |of: fn(&FileRow) -> u64| files.iter().map(|i| of(&rows[*i as usize])).sum();
         let (bytes, have): (u64, u64) = (sum(|f| f.length), sum(|f| f.have_bytes));
         let kept_bytes = if files.len() > 1 { (3 << 20).min(have / 2) } else { 0 };
@@ -88,9 +89,9 @@ impl State {
             files: files.into_iter().map(|i| i as usize).collect(),
             bytes,
             on_disk: on_disk as u32,
-            freed_bytes: have - kept_bytes,
-            kept_bytes,
-            to_bin,
+            freed_bytes: if on_disk > 0 { have - kept_bytes } else { 0 },
+            kept_bytes: if on_disk > 0 { kept_bytes } else { 0 },
+            to_bin: to_bin && on_disk > 0,
         })
     }
 
@@ -109,8 +110,9 @@ impl State {
         for i in gone {
             prio.insert(i, Priority::Skip);
         }
-        let deleted = done.files.len() as u32;
+        let deleted = done.on_disk;
+        let were_gone = done.files.len() as u32 - deleted;
         self.event(EventKind::Removed, &format!("Files deleted from the disk: {deleted}"), h);
-        Ok(DeletedFiles { deleted, kept: Vec::new() })
+        Ok(DeletedFiles { deleted, were_gone, kept: Vec::new() })
     }
 }

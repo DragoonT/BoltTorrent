@@ -5,6 +5,8 @@ use super::*;
 mod carried;
 #[path = "drop_files_tests/endings.rs"]
 mod endings;
+#[path = "drop_files_tests/gone.rs"]
+mod gone;
 #[path = "drop_files_tests/undo.rs"]
 mod undo;
 
@@ -471,7 +473,7 @@ async fn a_file_goes_and_its_neighbours_stay_whole() {
     assert_eq!(w.engine().main_path(&w.hash), Some(w.home().join("b.bin")), "the largest");
 
     let done = w.delete(&["b.bin"]).await.unwrap();
-    assert_eq!(done, DeletedFiles { deleted: 1, kept: Vec::new() });
+    assert_eq!(done, DeletedFiles { deleted: 1, ..Default::default() });
     assert_eq!(w.engine().main_path(&w.hash), Some(w.home().join("c.bin")), "of those that are there");
     assert_eq!(w.engine().main_path("0000"), None);
     let side = format!(".bolttorrent/{}-{b}.kept", &w.hash[..16]);
@@ -693,9 +695,6 @@ async fn files_that_do_not_match_are_refused() {
     let error = w.refused(&["b.bin"]).await;
     assert!(error.contains("Unsafe download path"), "{error}");
     fs::remove_dir_all(&b).unwrap();
-    // Not there at all.
-    let error = w.refused(&["b.bin"]).await;
-    assert!(error.contains("None of these files is on the disk"), "{error}");
     // Damaged where a or c needs it: what was kept would be damaged for good.
     let mut damaged = w.data("b.bin").to_vec();
     damaged[10] ^= 1;
@@ -1332,7 +1331,7 @@ async fn many_files_at_once() {
     let mut w = World::new(&files).await;
     let gone: Vec<&str> = names[50..350].iter().map(String::as_str).collect();
     let done = w.delete(&gone).await.unwrap();
-    assert_eq!(done, DeletedFiles { deleted: 300, kept: Vec::new() });
+    assert_eq!(done, DeletedFiles { deleted: 300, ..Default::default() });
     let have = w.true_pieces();
     assert!(have.iter().any(|p| !p));
     let stay: Vec<&str> =

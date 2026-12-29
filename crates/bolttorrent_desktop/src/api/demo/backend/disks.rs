@@ -82,4 +82,11 @@ impl DisksApi for DemoCalls {
         #[cfg(not(test))]
         ready(Ok(Shown::Itself))
     }
+
+    fn reveal_file(&self, _hash: &str, _file: u32) -> Call<Shown> {
+        #[cfg(test)]
+        return super::super::revealed(&format!("{_hash} #{_file}"));
+        #[cfg(not(test))]
+        ready(Ok(Shown::Itself))
+    }
 }

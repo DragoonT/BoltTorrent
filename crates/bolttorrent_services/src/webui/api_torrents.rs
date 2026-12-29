@@ -629,6 +629,7 @@ mod tests {
             folder: None,
             check,
             deleted: false,
+            apart: false,
             found: None,
         };
         assert_eq!(file_progress(&file(200, None)), 1.0);

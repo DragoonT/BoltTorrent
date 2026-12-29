@@ -289,6 +289,7 @@ mod tests {
             folder: None,
             check: None,
             deleted: false,
+            apart: false,
             found: None,
         };
         let r = Reading::new("Шоу", &[row], &[], ".!qB");

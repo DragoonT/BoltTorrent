@@ -27,6 +27,15 @@ items into the signed update file. -->
 - Unplug a drive in the middle of a download or of a check, and BoltTorrent no longer takes the files on it for missing. Before, it could forget nearly
   everything it had downloaded and start again from 0 %. It now stops with an error and keeps what it knew. After a crash, a power cut or an unplugged drive
   it reads what it finds on the disk before it asks anybody for it, and downloads the rest meanwhile
+- **Delete unticked** on the Files tab does what its question says when some of the files are gone from the disk already. Those that are there are
+  deleted, the others are only marked as deleted, and the files you keep stay complete. Until now nothing was deleted then. If none of them is there,
+  BoltTorrent says so and offers to mark them. Files of which only the parts in the hidden folder are kept are no longer counted
+- The percentage of a check counts only what is really read. A torrent with one file of many on the disk stood at 1.6% while that file was at 36%,
+  and then jumped to the end. The same goes for the check of chosen files, of a folder you point at, and for the list of what the disk does
+- The menu of a file on the Files tab has **Show in folder**: the file manager opens with that file selected, also while it still has the ending of an
+  unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so
+- The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is
+  a drawing without words
 
 ## 2.9.3 — 2026-12-29
 

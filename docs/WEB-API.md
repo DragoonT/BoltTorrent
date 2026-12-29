@@ -128,7 +128,8 @@ In `torrents/files`:
 
 `POST torrents/deleteFiles` with `hash` and `id` (file ids joined with `|`, as in `torrents/filePrio`) deletes these files from
 the disk and keeps seeding the rest. They go to the Recycle Bin or are deleted for good, as the setting for removed files says.
-The answer has the number of `deleted` files and lists those `kept` on the disk, with the reason. A request for every file of a
+The answer has the number of `deleted` files, of those that `were_gone` from the disk already and are only noted as deleted, and
+lists those `kept` on the disk, with the reason. A request for every file of a
 torrent, a file another torrent uses or a file seeded through the VPN returns HTTP 409 and deletes nothing.
 `torrents/filePrio` with a priority above 0 downloads a deleted file again.
 

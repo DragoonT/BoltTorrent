@@ -816,6 +816,8 @@ pub struct FileRow {
     pub check: Option<FileCheck>,
     /// "Delete from disk…" took it: it comes back when it is ticked (issue #34).
     pub deleted: bool,
+    /// It has no file of its own on the disk, only what its neighbours need of it is kept (issue #55).
+    pub apart: bool,
     /// What a check of chosen files found of it (issue #42).
     pub found: Option<FileFound>,
 }

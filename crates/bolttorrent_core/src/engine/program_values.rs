@@ -29,6 +29,24 @@ impl Engine {
         Some(file.path.iter().fold(seed.folder, |p, part| p.join(part)))
     }
 
+    /// Where file `index` of a torrent is on the disk (issue #189): under its name, with an ending of unfinished files,
+    /// or where a rename that was cut off left it. Where it belongs when it is not there: also of one of which only the
+    /// ends are kept in a hidden folder, for that is nothing to open. Asks the disk.
+    pub fn file_place(&self, hash: &str, index: usize) -> anyhow::Result<PathBuf> {
+        let seed = self.shared.seed(hash)?;
+        let meta = self.shared.metainfo(hash)?;
+        let file = meta.files.iter().find(|f| f.index == index);
+        let file = file.with_context(|| format!("There is no file {index} in this torrent"))?;
+        let own = seed.file_folder(index).join(meta.own_path(file).iter().collect::<PathBuf>());
+        if meta.deleted.contains_key(&index) || seed.part_of(index).is_some() {
+            return Ok(own);
+        }
+        let layout = self.shared.layouts.lock().get(hash).cloned();
+        let known = layout.and_then(|l| l.on_disk(index));
+        let mut names = known.into_iter().chain(crate::disk::names_of(&own, &meta.endings));
+        Ok(names.find(|p| p.is_file()).unwrap_or(own))
+    }
+
     /// The torrent or link of the list, of either kind, that has `path` among its files, or some of
     /// its files in it: a program there came with the torrent (issue #183). Asks the disk.
     pub fn brought_by(&self, path: &Path) -> anyhow::Result<Option<String>> {

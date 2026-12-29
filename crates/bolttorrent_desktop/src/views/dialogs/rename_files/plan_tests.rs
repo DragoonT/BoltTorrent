@@ -15,6 +15,7 @@ fn rows(paths: &[&str]) -> Vec<FileRow> {
         folder: None,
         check: None,
         deleted: false,
+        apart: false,
         found: None,
     };
     paths.iter().enumerate().map(of).collect()

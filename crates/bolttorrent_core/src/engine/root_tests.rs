@@ -151,6 +151,32 @@ async fn program_values_name_the_folder_once() {
     assert_eq!(values(&multi), (mine.clone(), Some(mine)));
 }
 
+/// Issue #189: a file is shown where it is, under whatever name it has there; one that is not there, where it belongs.
+#[tokio::test]
+async fn a_file_is_found_where_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let hash = add(&engine, root, M, AddOptions::default()).await.unwrap();
+    let files = engine.files(&hash).unwrap();
+    let own = files[0].path.iter().fold(root.join("in/m"), |p, part| p.join(part));
+    let place = || engine.file_place(&hash, 0).unwrap();
+    assert_eq!(place(), own, "nothing is there");
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    let unfinished = crate::disk::with_incomplete_ext(&own, crate::disk::INCOMPLETE_EXT);
+    std::fs::write(&unfinished, b"x").unwrap();
+    assert_eq!(place(), unfinished);
+    std::fs::rename(&unfinished, &own).unwrap();
+    assert_eq!(place(), own);
+    // Kept apart for a while, in the folder for incomplete downloads.
+    let other = root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let edit = |s: &mut Seed| s.put_files(&[0].into(), &other);
+    engine.shared.edit_seed(&hash, edit).await.unwrap();
+    assert_eq!(place(), files[0].path.iter().fold(other.clone(), |p, part| p.join(part)));
+    assert!(engine.file_place(&hash, 77).is_err() && engine.file_place("none", 0).is_err());
+}
+
 /// Issue #183: what a torrent of the list brings is known by its path, the folder of an app too.
 #[tokio::test]
 async fn a_file_is_known_as_brought_by_its_torrent() {

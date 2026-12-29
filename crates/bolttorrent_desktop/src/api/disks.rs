@@ -32,6 +32,8 @@ pub trait DisksApi: Send + Sync + 'static {
     fn reveal(&self, path: &str) -> Call<Shown>;
     /// `reveal` for a torrent in `folder`: one that is a single file has it selected.
     fn reveal_torrent(&self, hash: &str, folder: &str) -> Call<Shown>;
+    /// `reveal` for a file of a torrent, wherever it is now and under whatever name.
+    fn reveal_file(&self, hash: &str, file: u32) -> Call<Shown>;
 }
 
 /// `DisksApi::already_there`: what is on the disk. Waits for the drive.

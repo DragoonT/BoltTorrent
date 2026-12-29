@@ -37,6 +37,12 @@ impl AppModel {
         self.show_files(could_not_open(), folder, nothing_yet, call, cx);
     }
 
+    /// "Show in folder" of a file of a torrent (issue #189); `path`: where it belongs.
+    pub fn show_file(&mut self, hash: &str, file: u32, path: String, cx: &mut Context<Self>) {
+        let call = self.backend.disks().reveal_file(hash, file);
+        self.show_files(could_not_open(), path, false, call, cx);
+    }
+
     /// Any other folder or file in the file manager.
     pub fn open_path(&mut self, path: String, cx: &mut Context<Self>) {
         let call = self.backend.disks().reveal(&path);

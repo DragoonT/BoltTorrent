@@ -258,6 +258,8 @@ impl Shared {
                         rel: f.path.iter().collect(),
                         volume: journal::volume(&seed.folder)?,
                         kept: seed.deleted_files.get(&f.index).copied().unwrap_or_default(),
+                        gone: false,
+                        lost: false,
                     })
                 })
                 .collect::<anyhow::Result<_>>()?,

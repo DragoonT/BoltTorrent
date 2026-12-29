@@ -104,6 +104,7 @@ impl State {
                     folder: None,
                     check: check.map(|(state, _)| state).or(asked),
                     deleted: t.deleted(index),
+                    apart: false,
                     found,
                 }
             })
