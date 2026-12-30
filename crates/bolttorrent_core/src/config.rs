@@ -222,6 +222,17 @@ pub const EXAMPLE_DIR: &str = if cfg!(target_os = "macos") {
     "D:\\"
 };
 
+/// A link whose file is not there (Home Manager's store, a folder of dotfiles) is no first start: a new file of defaults
+/// would be written where it leads, without the VPN that was in it.
+fn ensure_leads_somewhere(path: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        path.exists() || !path.is_symlink(),
+        "{} is a link to a file that is not there",
+        path.display()
+    );
+    Ok(())
+}
+
 /// See `Config::keep_in`.
 static OWN_DIR: OnceLock<PathBuf> = OnceLock::new();
 
@@ -271,6 +282,7 @@ impl Config {
     /// The first `config.toml` of a server (`bolttorrent-server`): Air is off until an adapter is
     /// written into it, and the data folder is named, so the window can open the same folder.
     pub fn create_for_server(path: &Path, data_dir: &Path) -> anyhow::Result<()> {
+        ensure_leads_somewhere(path)?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)
                 .with_context(|| format!("cannot create {}", dir.display()))?;
@@ -297,6 +309,7 @@ impl Config {
 
     /// Reads the file; writes the commented default one first when it does not exist.
     pub fn load_or_create(path: &Path) -> anyhow::Result<Self> {
+        ensure_leads_somewhere(path)?;
         if !path.exists() {
             if let Some(dir) = path.parent() {
                 create_own(dir).with_context(|| format!("cannot create {}", dir.display()))?;
@@ -479,6 +492,10 @@ mod tests {
         let (link, store) = (apart.join("config.toml"), home.path().join("store.toml"));
         std::os::unix::fs::symlink(&store, &link).unwrap();
         assert_eq!(file_of(Some(&apart), &data), link);
+        for made in [Config::load_or_create(&link).map(drop), Config::create_for_server(&link, &data)] {
+            assert!(made.unwrap_err().to_string().contains("is a link to a file that is not there"));
+        }
+        assert!(!store.exists(), "no defaults in place of the settings");
         std::fs::write(&store, "interface = \"wg0\"\nvpn = \"wg0.conf\"").unwrap();
         let cfg = Config::load_or_create(&link).unwrap();
         assert_eq!((cfg.interface.as_str(), cfg.vpn), ("wg0", Some(apart.join("wg0.conf"))));

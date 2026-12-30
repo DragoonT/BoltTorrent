@@ -14,7 +14,8 @@ const HELP: &str = "BoltTorrent server: the engine and the Web UI without a wind
                                 default: {SERVER}
                                 (the window has its own: {WINDOW})
   --config <file>               another config.toml; the data is where its data_dir says,
-                                else in the file's own folder
+                                else in the file's own folder (the window's file: in the
+                                window's folder)
   --download-dir <folder>       where downloads go
   --webui-password-file <file>  the Web UI password, one line in this file. Without one the
                                 server makes a password for each run and prints it

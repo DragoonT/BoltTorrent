@@ -134,6 +134,26 @@ fn the_windows_list_is_served_with_the_windows_settings() {
     assert_eq!(at(&list), list.join("config.toml"), "the window has never run");
     std::fs::write(&usual, "vpn = \"wg0.conf\"").unwrap();
     assert_eq!((at(&list), at(&other)), (usual.clone(), other.join("config.toml")));
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&usual).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("store.toml"), &usual).unwrap();
+        assert_eq!(at(&list), usual, "a link that leads nowhere is not passed over");
+    }
+}
+
+/// `--config <the window's file>` that names no data folder: the window's list, unless a server up to 2.9.3 kept its own
+/// beside the file.
+#[test]
+fn a_list_beside_the_windows_file_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (own, windows) = (dir.path().join("config"), dir.path().join("share"));
+    std::fs::create_dir_all(&own).unwrap();
+    let usual = own.join("config.toml");
+    let of = |path: &Path| list_of(path, own.clone(), &usual, windows.clone());
+    assert_eq!((of(&usual), of(&own.join("mine.toml"))), (windows.clone(), own.clone()));
+    std::fs::write(own.join("seeds.json"), "{}").unwrap();
+    assert_eq!(of(&usual), own);
 }
 
 #[test]

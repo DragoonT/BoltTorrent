@@ -137,8 +137,7 @@ fn config_of(args: &ServerArgs, make: bool) -> anyhow::Result<(PathBuf, Config)>
             .map_err(|e| e.context(cannot_write(&own)))?;
     }
     let mut cfg = Config::load_or_create(&path)?;
-    // The window's own file means the window's list, though on Linux they lie apart (issue #187).
-    let list = if path == Config::default_file() { Config::default_dir() } else { own };
+    let list = list_of(&path, own, &Config::default_file(), Config::default_dir());
     cfg.data_dir = Some(given.or(cfg.data_dir).unwrap_or(list));
     if let Some(file) = &args.vpn {
         cfg.vpn = Some(std::path::absolute(file)?);
@@ -146,10 +145,17 @@ fn config_of(args: &ServerArgs, make: bool) -> anyhow::Result<(PathBuf, Config)>
     Ok((path, cfg))
 }
 
+/// The data folder of a config.toml that names none: its `own` one. The window's own file (`usual`) means the window's list
+/// (`windows`), though on Linux they lie apart (issue #187), unless a server up to 2.9.3 has kept its list beside it.
+fn list_of(path: &Path, own: PathBuf, usual: &Path, windows: PathBuf) -> PathBuf {
+    if path == usual && !own.join("seeds.json").exists() { windows } else { own }
+}
+
 /// The config.toml of the data folder `dir`: in it. The window's folder (`windows`) goes with the window's file, wherever
 /// that is (`usual`): a new one beside the list would know nothing of the VPN that is written there.
 fn beside_or_apart(dir: &Path, windows: &Path, usual: PathBuf) -> PathBuf {
-    if dir == windows && usual.exists() { usual } else { dir.join("config.toml") }
+    // A link that leads nowhere is one too: then the start fails and says so.
+    if dir == windows && usual.symlink_metadata().is_ok() { usual } else { dir.join("config.toml") }
 }
 
 /// Whose folder it is and who asks: with a folder of another user that is all there is to know.
