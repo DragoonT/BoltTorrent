@@ -150,7 +150,7 @@ impl Engine {
     /// Replaces qBittorrent's adding options (Settings → Downloads). The download folder kept
     /// for automatic mode is not part of it: `set_save_path` keeps that one.
     pub fn set_adding(&self, adding: AddingSettings) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_in_turn(move |settings| {
             let mut adding = clean_adding(adding)?;
             adding.save_path = settings.adding.save_path.clone();
             settings.adding = adding;

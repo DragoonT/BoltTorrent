@@ -265,8 +265,7 @@ impl Shared {
             || seed.finished_unix.is_some() && fewer
             || handle.is_none() && self.is_lost(&seed).await;
         let selected = self.metainfo(hash)?.selected_bytes(Some(&files));
-        let settings = self.store.lock().settings.clone();
-        let result = self.edit_seed(hash, |seed| {
+        let result = self.edit_seed_by(hash, |seed, settings| {
             let had_none = seed.before_none.is_some();
             seed.take_back();
             seed.high_files.retain(|i| files.contains(i));
@@ -277,7 +276,7 @@ impl Shared {
                     seed.set_pause_reason(None);
                 }
             }
-            if had_none && crate::share::due_removal(seed, selected, &settings).is_some() {
+            if had_none && crate::share::due_removal(seed, selected, settings).is_some() {
                 // Of fewer bytes the same upload is a higher ratio: a choice of files takes no torrent off the list.
                 seed.set_pause_reason(Some(PauseReason::Manual));
             }

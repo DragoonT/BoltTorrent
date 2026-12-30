@@ -82,7 +82,7 @@ impl Shared {
     ) -> anyhow::Result<()> {
         let clean = Self::clean_categories(categories)?;
         let _guard = self.op_lock.lock().await;
-        self.commit(|store| {
+        let saved = self.commit(|store| {
             let before = std::mem::replace(&mut store.settings.categories, clean);
             let mut was = Was::default();
             let names: HashSet<String> = store
@@ -116,9 +116,10 @@ impl Shared {
             };
             Ok(Change::Made((), undo))
         })
-        .await?;
-        // Downloads without speed limits of their own take their category's as they are now.
-        self.apply_speed_limits(None);
+        .await;
+        // Downloads without speed limits of their own take their category's as they are now, or as they are again.
+        self.bring_category_speeds_into_force(None);
+        saved?;
         self.publish();
         Ok(())
     }

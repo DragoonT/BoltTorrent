@@ -70,7 +70,7 @@ impl Engine {
                         .with_context(|| format!("{} is not a valid folder path", folder.display()))
                 })
                 .transpose()?;
-            sh.update_settings(|s| {
+            sh.settings_in_turn(|s| {
                 s.preallocate = preallocate;
                 s.incomplete_folder = folder;
                 s.incomplete_ext = incomplete_ext;

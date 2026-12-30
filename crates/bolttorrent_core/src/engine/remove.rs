@@ -36,7 +36,7 @@ impl Shared {
             self.check_first.lock().remove(hash);
             self.paused_checks.lock().remove(hash);
             self.absent_files.lock().remove(hash);
-            self.remove_locked(hash, delete_files, attended).await?
+            self.remove_locked(hash, delete_files, attended, |_, _| true).await?
         };
         self.delete_content(deletion).await
     }
@@ -103,12 +103,14 @@ impl Shared {
 
     /// Takes a torrent off the list. Called after collecting the latest stats, with `op_lock`
     /// held. Its files are left to `delete_content`, after the lock: deleting them can take
-    /// long, and meanwhile the adapter must be checked and commands must run.
+    /// long, and meanwhile the adapter must be checked and commands must run. `is_due` is asked
+    /// at the last moment: a limit may have changed since (`in_force.rs`), and then it stays.
     pub(super) async fn remove_locked(
         &self,
         hash: &str,
         delete_files: bool,
         attended: bool,
+        is_due: impl FnOnce(&Seed, &EngineSettings) -> bool,
     ) -> anyhow::Result<Option<placing::Deletion>> {
         let deletion = self.removal_of(hash, delete_files, attended)?;
         let seed = self.commit(|store| {
@@ -117,13 +119,18 @@ impl Shared {
                 .iter()
                 .position(|s| s.info_hash == hash)
                 .context("Torrent not found in the list")?;
+            if !is_due(&store.seeds[pos], &store.settings) {
+                return Ok(Change::Nothing(None));
+            }
             let seed = store.seeds.remove(pos);
-            let undo = move |store: &mut Store, seed| {
-                store.seeds.insert(pos.min(store.seeds.len()), seed);
+            let undo = move |store: &mut Store, seed: Option<Seed>| {
+                store.seeds.insert(pos.min(store.seeds.len()), seed.expect("just removed"));
             };
-            Ok(Change::Made(seed, undo))
+            Ok(Change::Made(Some(seed), undo))
         });
-        let seed = seed.await?;
+        let Some(seed) = seed.await? else {
+            return Ok(None);
+        };
         let session = self.session(seed.kind);
         self.after_removal(&seed, session.as_ref(), deletion.as_ref(), None)
             .await;

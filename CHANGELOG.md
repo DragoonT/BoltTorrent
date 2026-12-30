@@ -38,6 +38,8 @@ items into the signed update file. -->
   a drawing without words
 - Press **None** in the add dialog and the button says **Add paused**, whatever **Start now** says: the torrent waits in the list until you tick files on
   its **Files** tab and press **Resume**. Before, the button was grey until you unticked **Start now** as well. **Start now** stays as you had it
+- A new speed limit works at once, also while BoltTorrent is busy adding a torrent with many files on a slow disk. Before, it could wait for half a
+  minute. The same goes for Quiet mode, the limits of a single torrent, the share limits and the rules for peers
 
 ## 2.9.3 — 2026-12-29
 

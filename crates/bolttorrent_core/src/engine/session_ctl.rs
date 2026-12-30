@@ -53,7 +53,7 @@ impl Engine {
     /// Start paused, Mark-of-the-Web, peer timeouts and DHT entry points. Timeouts and entry
     /// points reach a session when it starts next.
     pub fn set_behaviour(&self, behaviour: Behaviour) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_in_turn(move |settings| {
             settings.behaviour = behaviour.validated()?;
             Ok(())
         })

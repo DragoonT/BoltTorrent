@@ -78,8 +78,10 @@ impl Shared {
                     v.sessions.air = Some(session.clone());
                 }
                 // A blocklist or ban that arrived while the session was starting reached only
-                // the published sessions; this one is published now.
+                // the published sessions; this one is published now. So did a limit.
                 self.apply_filters(&session);
+                self.bring_into_force();
+                self.bring_limits_into_force(&session, |s| s.kind == Kind::Air);
                 *self.next_air_start_after.lock() = None;
                 if std::mem::take(&mut *self.adapter_was_down.lock()) {
                     self.link_event(EventKind::AdapterBack, Kind::Air, "Adapter available again");
@@ -185,16 +187,6 @@ impl Shared {
         self.apply_behaviour(Kind::Air, &mut opts, &settings);
         opts.journal = Some(self.journal.clone());
         opts
-    }
-
-    /// Tells the running sessions how many peers their torrents may have together.
-    pub(super) fn apply_peer_limit(&self) {
-        let limit = self.peer_limit_global();
-        for kind in [Kind::Air, Kind::Intake] {
-            if let Some(session) = self.session(kind) {
-                session.set_max_connected_peers(limit);
-            }
-        }
     }
 
     pub(super) fn peer_limit_global(&self) -> Option<usize> {
@@ -335,6 +327,7 @@ impl Shared {
                 *self.downloads_were_up.lock() = true;
                 // See `start_air`: what changed during the start reaches this session too.
                 self.apply_filters(&session);
+                self.bring_into_force();
                 *self.next_intake_start_after.lock() = None;
                 if let Some(text) = &notice {
                     self.link_event(EventKind::PortFallback, Kind::Intake, text);

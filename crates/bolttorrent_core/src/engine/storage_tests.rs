@@ -83,7 +83,7 @@ pub(super) async fn kept_apart(root: &Path) -> (Engine, String) {
     (engine, hash)
 }
 
-pub(super) async fn setup() -> (tempfile::TempDir, Engine, String) {
+pub(in crate::engine) async fn setup() -> (tempfile::TempDir, Engine, String) {
     let dir = tempfile::tempdir().unwrap();
     let engine = offline(dir.path());
     let hash = download(&engine, dir.path(), "file", 1).await.unwrap();
@@ -286,7 +286,7 @@ async fn files_are_deleted_without_holding_the_engine() {
     fs::write(&file, b"data").unwrap();
     let deletion = {
         let _guard = sh.op_lock.lock().await;
-        sh.remove_locked(&hash, true, true).await.unwrap()
+        sh.remove_locked(&hash, true, true, |_, _| true).await.unwrap()
     };
     assert!(sh.seed(&hash).is_err());
     assert!(file.exists(), "left for after the lock");
@@ -650,7 +650,7 @@ async fn a_torrents_own_limit_that_removes_it_at_once_is_known_before() {
         s.set_share_limits(own(LimitChoice::Unlimited));
     })
     .await;
-    engine.update_settings(|s| {
+    engine.settings_in_turn(|s| {
         s.share.action = ShareAction::RemoveWithFiles;
         s.default_ratio_limit = Some(1.0);
         Ok(())

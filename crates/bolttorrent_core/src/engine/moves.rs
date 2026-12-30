@@ -719,7 +719,7 @@ fn remove_empty_dirs(root: &Path, files: &[(PathBuf, u64)], multi_file: bool) {
 
 #[cfg(test)]
 #[path = "storage_tests.rs"]
-mod storage_tests;
+pub(super) mod storage_tests;
 
 #[cfg(test)]
 #[path = "root_tests.rs"]
