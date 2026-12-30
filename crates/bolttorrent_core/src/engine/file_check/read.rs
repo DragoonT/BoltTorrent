@@ -13,7 +13,7 @@ pub(super) struct Reader {
     refused: HashMap<usize, String>,
     /// The very files opened, where they are.
     stamps: HashMap<usize, (PathBuf, Stamp)>,
-    /// Of each file opened, its length on the disk.
+    /// Of each file asked for, its length on the disk; not of one of which only small ends are kept.
     pub(super) lengths: HashMap<usize, Option<u64>>,
 }
 
@@ -103,12 +103,9 @@ impl Reader {
             .kept(kept);
         let lengths = files
             .into_iter()
-            .map(|i| {
-                // What is kept of a deleted file is no file of the person's.
-                let is_small = meta.deleted.contains_key(&i) || seed.part_of(i).is_some();
-                let there = (!is_small).then(|| check.length_on_disk(i));
-                (i, there.flatten())
-            })
+            // What is kept of a deleted file is no file of the person's, and what is read of it is there.
+            .filter(|i| !meta.deleted.contains_key(i) && seed.part_of(*i).is_none())
+            .map(|i| (i, check.length_on_disk(i)))
             .collect();
         Ok(Self { check, refused, stamps, lengths })
     }
