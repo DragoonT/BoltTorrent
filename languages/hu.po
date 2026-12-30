@@ -1737,12 +1737,12 @@ msgstr "HTTP-források"
 #. Russian: Главное крупно и график
 #: crates/bolttorrent_desktop/src/views/classic/strip.rs
 msgid "The main things large, with a graph"
-msgstr ""
+msgstr "A lényeg nagy méretben, diagrammal"
 
 #. Russian: Все цифры, как раньше
 #: crates/bolttorrent_desktop/src/views/classic/strip.rs
 msgid "All the figures, as before"
-msgstr ""
+msgstr "Minden adat, ahogy eddig"
 
 #. Russian: Поставить под таблицу (Ctrl+Shift+J)
 #: crates/bolttorrent_desktop/src/views/classic/strip.rs
@@ -1783,7 +1783,7 @@ msgstr "Air"
 #. Russian: Эфир: раздаётся через VPN
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
 msgid "Air: seeds through the VPN"
-msgstr ""
+msgstr "Air: VPN-en át seedel"
 
 #. Russian: Скрыть {column}
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
@@ -2059,7 +2059,7 @@ msgstr "Ablak"
 #. Russian: Классика как раньше
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 msgid "Classic as before"
-msgstr ""
+msgstr "Klasszikus, mint régen"
 
 #. Russian: Добавить торрент или ссылку…
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
@@ -6037,33 +6037,33 @@ msgstr "Ha újra le akarsz tölteni egy törölt fájlt, pipáld be."
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "“{name}” is not on the disk"
-msgstr ""
+msgstr "„{name}” nincs a lemezen"
 
 #. Russian: Нет на диске: {files}
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "Not on the disk: {files}"
-msgstr ""
+msgstr "Nincs a lemezen: {files}"
 
 #. Russian: Удалять нечего. Файл будет только отмечен удалённым, и скачиваться он не будет.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 msgid "There is nothing to delete. The file is only marked as deleted and is not downloaded."
-msgstr ""
+msgstr "Nincs mit törölni. A fájlt csak töröltnek jelöljük, és nem töltjük le."
 
 #. Russian: Отметить удалённым
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 msgid "Mark it as deleted"
-msgstr ""
+msgstr "Töröltnek jelölés"
 
 #. Russian: Удалять нечего. Файлы будут только отмечены удалёнными, и скачиваться они не будут.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 msgid "There is nothing to delete. The files are only marked as deleted and are not downloaded."
-msgstr ""
+msgstr "Nincs mit törölni. A fájlokat csak töröltnek jelöljük, és nem töltjük le."
 
 #. Russian: Отметить удалёнными
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 msgid "Mark them as deleted"
-msgstr ""
+msgstr "Töröltnek jelölés"
 
 #. Russian: Убрано в корзину: {gone}
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
@@ -6087,13 +6087,13 @@ msgstr "Törölve a lemezről: {gone}"
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "Marked as deleted: {noted}"
-msgstr ""
+msgstr "Töröltnek jelölve: {noted}"
 
 #. Russian: Уже не было на диске: {noted}
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "Not there any more: {noted}"
-msgstr ""
+msgstr "Már nem volt a lemezen: {noted}"
 
 #. Russian: Не удалось удалить: {why}.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
@@ -7621,13 +7621,13 @@ msgstr "5 perc"
 #. Russian: Сейчас ничего не передаётся
 #: crates/bolttorrent_desktop/src/views/details/pane/summary.rs
 msgid "Nothing moves now"
-msgstr ""
+msgstr "Most nincs adatforgalom"
 
 #. Russian: {state}, осталось {left}
 #: crates/bolttorrent_desktop/src/views/details/pane/summary.rs
 #, python-brace-format
 msgid "{state}, {left} left"
-msgstr ""
+msgstr "{state}, még {left}"
 
 #. Russian: Б/с
 #: crates/bolttorrent_desktop/src/views/details/pane/summary.rs
@@ -9778,12 +9778,12 @@ msgstr "Vissza: „{own}”"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/newer.rs
 #, python-brace-format
 msgid "Looks like an update of “{name}”"
-msgstr ""
+msgstr "Úgy tűnik, ennek a frissítése: „{name}”"
 
 #. Russian: Обновить её…
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/newer.rs
 msgid "Update it…"
-msgstr ""
+msgstr "Frissítés…"
 
 #. Russian: Как в торренте
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/opts.rs
@@ -13098,22 +13098,22 @@ msgstr "Alapértékekre"
 #. Russian: Обновить раздачу…
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Update the torrent…"
-msgstr ""
+msgstr "Torrent frissítése…"
 
 #. Russian: Вставьте одну ссылку, которая начинается с magnet:? или с http:// / https:// и ведёт на .torrent.
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Paste one link that starts with magnet:? or with http:// / https:// and points to a .torrent."
-msgstr ""
+msgstr "Illessz be egyetlen linket, amely magnet:? vagy http:// / https:// kezdetű, és egy .torrentre mutat."
 
 #. Russian: Не удалось обновить раздачу
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Couldn't update the torrent"
-msgstr ""
+msgstr "Nem sikerült frissíteni a torrentet"
 
 #. Russian: Выберите новый .torrent той же раздачи или вставьте ссылку на него. Файлы, которые у вас уже есть, останутся на месте и заново качаться не будут.
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Choose the new .torrent of the same release, or paste its link. The files you have stay where they are and are not downloaded again."
-msgstr ""
+msgstr "Válaszd ki ugyanennek a kiadásnak az új .torrent fájlját, vagy illeszd be a linkjét. A meglévő fájljaid a helyükön maradnak, és nem töltődnek le újra."
 
 #. Russian: Другой…
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
@@ -13125,65 +13125,71 @@ msgstr "Másik…"
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "“{name}” is updated."
-msgstr ""
+msgstr "„{name}” frissítve."
 
 #. Russian: «{name}» обновлена, докачать {files}.
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "“{name}” is updated: {files} to download."
-msgstr ""
+msgstr "„{name}” frissítve. Letöltendő: {files}."
 
-#. Russian: Остаётся {files}, {size}
+#. Russian: файл остаётся, файла остаются, файлов остаются
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
-#, python-brace-format
-msgid "{files} stay, {size}"
-msgstr ""
-
-#. Russian: новый файл, новых файла, новых файлов
-#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
-msgid "new file"
-msgid_plural "new files"
-msgstr[0] ""
-msgstr[1] ""
+msgid "file stays"
+msgid_plural "files stay"
+msgstr[0] "fájl megmarad"
+msgstr[1] "fájl megmarad"
 
 #. Russian: {files}, {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{files}, {size}"
-msgstr ""
+msgstr "{files}, {size}"
+
+#. Russian: новый файл, новых файла, новых файлов
+#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
+msgid "new file"
+msgid_plural "new files"
+msgstr[0] "új fájl"
+msgstr[1] "új fájl"
 
 #. Russian: {files} с другим содержимым, {size}. Скачается заново вместо вашего
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{files} with other content, {size}. Downloaded again in place of yours"
-msgstr ""
+msgstr "{files} más tartalommal, {size}. Újra letöltődik a meglévő helyére"
 
 #. Russian: {files} больше нет в раздаче. На диске всё останется
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{files} no longer in the torrent. Left on your disk"
-msgstr ""
+msgstr "{files} már nincs a torrentben. A lemezen megmarad"
+
+#. Russian: Файлов, которые вы качали, в раздаче больше нет. Отметьте другие на вкладке «Файлы»
+#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
+msgid "None of the files you download is in it any more. Choose others on the Files tab"
+msgstr "A letöltött fájljaid közül egyik sincs már benne. Válassz másikat a Fájlok fülön"
 
 #. Russian: Перечитывать ничего не нужно
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Nothing has to be read again"
-msgstr ""
+msgstr "Semmit sem kell újra beolvasni"
 
 #. Russian: {size} на диске прочитаем и сверим. Скачается только то, что не совпало
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{size} on the disk will be read to check it. Only what doesn't match is downloaded"
-msgstr ""
+msgstr "Ellenőrzésre {size} adatot olvasunk be a lemezről. Csak az töltődik le, ami nem egyezik"
 
 #. Russian: Сравниваем раздачи…
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Comparing the two torrents…"
-msgstr ""
+msgstr "A két torrent összehasonlítása…"
 
 #. Russian: Ищем список файлов…
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Looking for the list of files…"
-msgstr ""
+msgstr "A fájllista keresése…"
 
 #. Russian: Обновляем…
 #. Russian: Обновляется…
@@ -22569,27 +22575,27 @@ msgstr "A táblázat alatt vagy mellette; a szélét húzva átméretezheted, a 
 #. Russian: Окно сплошное, вкладка «Общее» в прежнем порядке, прежние цвета
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "The window in one piece, the General tab in its old order, the old colours."
-msgstr ""
+msgstr "Egybefüggő ablak, az Általános fül a régi sorrendben, a régi színek."
 
 #. Russian: Сводка
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Summary"
-msgstr ""
+msgstr "Összegzés"
 
 #. Russian: Все цифры
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "All figures"
-msgstr ""
+msgstr "Minden adat"
 
 #. Russian: Вкладка «Общее» в подробностях
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "The General tab of the details"
-msgstr ""
+msgstr "A részletek Általános füle"
 
 #. Russian: Сводка: главное крупно и график скорости. Все цифры: куски и все строки, как раньше. То же переключают два значка в конце ряда вкладок
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Summary: the main things large and a graph of the speed. All figures: the pieces and every line, as before. The two signs at the end of the tabs switch it too."
-msgstr ""
+msgstr "Összegzés: a lényeg nagy méretben és a sebesség diagramja. Minden adat: a szeletek és az összes sor, ahogy eddig. A fülsor végén lévő két ikon is ezt váltja."
 
 #. Russian: {side_w:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт 214
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -31715,13 +31721,13 @@ msgstr "Kréta"
 #: crates/bolttorrent_desktop/src/theme/presets.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Lemon"
-msgstr ""
+msgstr "Citrom"
 
 #. Russian: Сине-зелёная
 #: crates/bolttorrent_desktop/src/theme/presets.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Blue and green"
-msgstr ""
+msgstr "Kék és zöld"
 
 #. Russian: Фьорд
 #: crates/bolttorrent_desktop/src/theme/presets.rs
@@ -34233,70 +34239,70 @@ msgstr "A fájljait a lemezen használt nevükön találtuk meg itt: {}, {} / {}
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "Updated with a new torrent. It took the place of \"{}\" (files that stay {}, new {}, no longer in it {})"
-msgstr ""
+msgstr "Frissítve új torrenttel. Ennek a helyére került: „{}” (megmaradó fájlok: {}, új: {}, már nincs benne: {})"
 
 #. Russian: Это та же раздача, которая уже в списке, обновлять нечего
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "This is the torrent that is in the list already, so there is nothing to update"
-msgstr ""
+msgstr "Ez az a torrent, amely már a listán van, így nincs mit frissíteni"
 
 #. Russian: Одна из раздач состоит из одного файла, а другая из папки с файлами. Добавьте новую как отдельную
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "One of the two torrents is a single file and the other a folder of files. Add the new one as a separate torrent"
-msgstr ""
+msgstr "A két torrent egyike egyetlen fájl, a másik egy mappányi fájl. Add hozzá az újat külön torrentként"
 
 #. Russian: В новой раздаче нет ни одного файла из этой. Добавьте её как отдельную
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The new torrent has none of the files of this one. Add it as a separate torrent"
-msgstr ""
+msgstr "Az új torrentben ennek egyetlen fájlja sincs meg. Add hozzá külön torrentként"
 
 #. Russian: Новый файл раздачи лёг бы на место {}, которого в ней больше нет. Сначала переименуйте этот файл
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "A new file of the torrent would lie in the place of {}, which is no longer in it. Rename that file first"
-msgstr ""
+msgstr "A torrent egyik új fájlja ennek a helyére kerülne: {}, ez pedig már nincs benne a torrentben. Előbb nevezd át azt a fájlt"
 
 #. Russian: Новый файл раздачи лёг бы на место {} из раздачи «{}». Сначала перенесите одну из двух раздач в другую папку
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "A new file of the torrent would lie in the place of {}, which belongs to \"{}\". Move one of the two torrents to another folder first"
-msgstr ""
+msgstr "A torrent egyik új fájlja ennek a helyére kerülne: {}, amely ehhez tartozik: „{}”. Előbb helyezd át a két torrent egyikét egy másik mappába"
 
 #. Russian: Диск с файлами этой раздачи не подключён. Подключите его и попробуйте снова
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The drive with the files of this torrent is not there. Connect it and try again"
-msgstr ""
+msgstr "A torrent fájljait tároló meghajtó nincs meg. Csatlakoztasd, és próbáld újra"
 
 #. Russian: Эфир раздаёт ваши файлы как есть. Обновить можно только загрузку
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Air seeds your files as they are. Only a download can be updated"
-msgstr ""
+msgstr "Az Air úgy seedeli a fájljaidat, ahogy vannak. Csak letöltést lehet frissíteni"
 
-#. Russian: Список ещё открывается. Попробуйте через минуту
+#. Russian: Список ещё открывается. Попробуйте чуть позже
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The list is still being opened. Try again in a moment"
-msgstr ""
+msgstr "A lista még nyílik. Próbáld újra egy pillanat múlva"
 
 #. Russian: Раздача ждёт вашего решения о файлах в её папке. Сначала решите это
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "This torrent waits for your word about the files in its folder. Decide that first"
-msgstr ""
+msgstr "Ez a torrent arra vár, hogy dönts a mappájában lévő fájlokról. Előbb dönts róluk"
 
 #. Russian: Файлы этой раздачи ещё переносятся в другую папку. Подождите, пока перенесутся все
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The files of this torrent are on their way to another folder. Wait until all of them are there"
-msgstr ""
+msgstr "A torrent fájljai még úton vannak egy másik mappába. Várd meg, amíg mind odaér"
 
 #. Russian: «{}» уже есть в списке отдельной раздачей. Сначала уберите одну из двух
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "\"{}\" is in the list already as a torrent of its own. Remove one of the two first"
-msgstr ""
+msgstr "„{}” már szerepel a listán külön torrentként. Előbb távolítsd el a kettő egyikét"
 
 #. Russian: Раздача за это время изменилась. Попробуйте ещё раз
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The torrent changed in the meantime. Try again"
-msgstr ""
+msgstr "A torrent közben megváltozott. Próbáld újra"
 
 #. Russian: Части файлов, которые не качаются, нашлись в папке .unwanted. Таких файлов {}, кусков качать не нужно {}. Вторых копий от BoltTorrent удалено {}
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -35419,7 +35425,7 @@ msgstr "Fájlok törölve a lemezről"
 #. Russian: Отмечено удалёнными, на диске их уже не было
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Files deleted from the disk before, noted now"
-msgstr ""
+msgstr "Töröltnek jelölve, már nem voltak a lemezen"
 
 #. Russian: Проверено выбранных файлов
 #: crates/bolttorrent_desktop/src/engine_ru.rs

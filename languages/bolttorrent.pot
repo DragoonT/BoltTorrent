@@ -13133,16 +13133,10 @@ msgstr ""
 msgid "“{name}” is updated: {files} to download."
 msgstr ""
 
-#. Russian: Остаётся {files}, {size}
+#. Russian: файл остаётся, файла остаются, файлов остаются
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
-#, python-brace-format
-msgid "{files} stay, {size}"
-msgstr ""
-
-#. Russian: новый файл, новых файла, новых файлов
-#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
-msgid "new file"
-msgid_plural "new files"
+msgid "file stays"
+msgid_plural "files stay"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -13151,6 +13145,13 @@ msgstr[1] ""
 #, python-brace-format
 msgid "{files}, {size}"
 msgstr ""
+
+#. Russian: новый файл, новых файла, новых файлов
+#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
+msgid "new file"
+msgid_plural "new files"
+msgstr[0] ""
+msgstr[1] ""
 
 #. Russian: {files} с другим содержимым, {size}. Скачается заново вместо вашего
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
@@ -13162,6 +13163,11 @@ msgstr ""
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{files} no longer in the torrent. Left on your disk"
+msgstr ""
+
+#. Russian: Файлов, которые вы качали, в раздаче больше нет. Отметьте другие на вкладке «Файлы»
+#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
+msgid "None of the files you download is in it any more. Choose others on the Files tab"
 msgstr ""
 
 #. Russian: Перечитывать ничего не нужно
@@ -34272,7 +34278,7 @@ msgstr ""
 msgid "Air seeds your files as they are. Only a download can be updated"
 msgstr ""
 
-#. Russian: Список ещё открывается. Попробуйте через минуту
+#. Russian: Список ещё открывается. Попробуйте чуть позже
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The list is still being opened. Try again in a moment"
 msgstr ""

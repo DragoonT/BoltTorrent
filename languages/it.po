@@ -1737,12 +1737,12 @@ msgstr "Fonti HTTP"
 #. Russian: Главное крупно и график
 #: crates/bolttorrent_desktop/src/views/classic/strip.rs
 msgid "The main things large, with a graph"
-msgstr ""
+msgstr "L'essenziale in grande, con un grafico"
 
 #. Russian: Все цифры, как раньше
 #: crates/bolttorrent_desktop/src/views/classic/strip.rs
 msgid "All the figures, as before"
-msgstr ""
+msgstr "Tutti i numeri, come prima"
 
 #. Russian: Поставить под таблицу (Ctrl+Shift+J)
 #: crates/bolttorrent_desktop/src/views/classic/strip.rs
@@ -1783,7 +1783,7 @@ msgstr "Air"
 #. Russian: Эфир: раздаётся через VPN
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
 msgid "Air: seeds through the VPN"
-msgstr ""
+msgstr "Air: in seeding tramite VPN"
 
 #. Russian: Скрыть {column}
 #: crates/bolttorrent_desktop/src/views/classic/table.rs
@@ -2059,7 +2059,7 @@ msgstr "Finestra"
 #. Russian: Классика как раньше
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
 msgid "Classic as before"
-msgstr ""
+msgstr "Classico come prima"
 
 #. Russian: Добавить торрент или ссылку…
 #: crates/bolttorrent_desktop/src/views/classic/title.rs
@@ -6037,33 +6037,33 @@ msgstr "Per scaricare di nuovo un file eliminato, selezionalo."
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "“{name}” is not on the disk"
-msgstr ""
+msgstr "“{name}” non è sul disco"
 
 #. Russian: Нет на диске: {files}
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "Not on the disk: {files}"
-msgstr ""
+msgstr "Assenti dal disco: {files}"
 
 #. Russian: Удалять нечего. Файл будет только отмечен удалённым, и скачиваться он не будет.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 msgid "There is nothing to delete. The file is only marked as deleted and is not downloaded."
-msgstr ""
+msgstr "Non c'è nulla da eliminare. Il file viene solo segnato come eliminato e non viene scaricato."
 
 #. Russian: Отметить удалённым
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 msgid "Mark it as deleted"
-msgstr ""
+msgstr "Segna come eliminato"
 
 #. Russian: Удалять нечего. Файлы будут только отмечены удалёнными, и скачиваться они не будут.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 msgid "There is nothing to delete. The files are only marked as deleted and are not downloaded."
-msgstr ""
+msgstr "Non c'è nulla da eliminare. I file vengono solo segnati come eliminati e non vengono scaricati."
 
 #. Russian: Отметить удалёнными
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 msgid "Mark them as deleted"
-msgstr ""
+msgstr "Segna come eliminati"
 
 #. Russian: Убрано в корзину: {gone}
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
@@ -6087,13 +6087,13 @@ msgstr "Eliminazione dal disco eseguita: {gone}"
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "Marked as deleted: {noted}"
-msgstr ""
+msgstr "Segnati come eliminati: {noted}"
 
 #. Russian: Уже не было на диске: {noted}
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
 #, python-brace-format
 msgid "Not there any more: {noted}"
-msgstr ""
+msgstr "Già assenti dal disco: {noted}"
 
 #. Russian: Не удалось удалить: {why}.
 #: crates/bolttorrent_desktop/src/views/details/delete_files.rs
@@ -7621,13 +7621,13 @@ msgstr "5 min"
 #. Russian: Сейчас ничего не передаётся
 #: crates/bolttorrent_desktop/src/views/details/pane/summary.rs
 msgid "Nothing moves now"
-msgstr ""
+msgstr "Ora non si trasferisce nulla"
 
 #. Russian: {state}, осталось {left}
 #: crates/bolttorrent_desktop/src/views/details/pane/summary.rs
 #, python-brace-format
 msgid "{state}, {left} left"
-msgstr ""
+msgstr "{state}, {left} rimanenti"
 
 #. Russian: Б/с
 #: crates/bolttorrent_desktop/src/views/details/pane/summary.rs
@@ -9778,12 +9778,12 @@ msgstr "Ripristina “{own}”"
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/newer.rs
 #, python-brace-format
 msgid "Looks like an update of “{name}”"
-msgstr ""
+msgstr "Sembra un aggiornamento di “{name}”"
 
 #. Russian: Обновить её…
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/newer.rs
 msgid "Update it…"
-msgstr ""
+msgstr "Aggiornalo…"
 
 #. Russian: Как в торренте
 #: crates/bolttorrent_desktop/src/views/dialogs/gate/opts.rs
@@ -13098,22 +13098,22 @@ msgstr "Ripristina predefinite"
 #. Russian: Обновить раздачу…
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Update the torrent…"
-msgstr ""
+msgstr "Aggiorna il torrent…"
 
 #. Russian: Вставьте одну ссылку, которая начинается с magnet:? или с http:// / https:// и ведёт на .torrent.
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Paste one link that starts with magnet:? or with http:// / https:// and points to a .torrent."
-msgstr ""
+msgstr "Incolla un solo link che inizia con magnet:? o con http:// / https:// e porta a un .torrent."
 
 #. Russian: Не удалось обновить раздачу
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Couldn't update the torrent"
-msgstr ""
+msgstr "Impossibile aggiornare il torrent"
 
 #. Russian: Выберите новый .torrent той же раздачи или вставьте ссылку на него. Файлы, которые у вас уже есть, останутся на месте и заново качаться не будут.
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Choose the new .torrent of the same release, or paste its link. The files you have stay where they are and are not downloaded again."
-msgstr ""
+msgstr "Scegli il nuovo .torrent della stessa release o incolla il suo link. I file che hai restano dove sono e non vengono scaricati di nuovo."
 
 #. Russian: Другой…
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
@@ -13125,65 +13125,71 @@ msgstr "Un altro…"
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "“{name}” is updated."
-msgstr ""
+msgstr "“{name}” è stato aggiornato."
 
 #. Russian: «{name}» обновлена, докачать {files}.
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "“{name}” is updated: {files} to download."
-msgstr ""
+msgstr "“{name}” è stato aggiornato: {files} da scaricare."
 
-#. Russian: Остаётся {files}, {size}
+#. Russian: файл остаётся, файла остаются, файлов остаются
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
-#, python-brace-format
-msgid "{files} stay, {size}"
-msgstr ""
-
-#. Russian: новый файл, новых файла, новых файлов
-#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
-msgid "new file"
-msgid_plural "new files"
-msgstr[0] ""
-msgstr[1] ""
+msgid "file stays"
+msgid_plural "files stay"
+msgstr[0] "file resta"
+msgstr[1] "file restano"
 
 #. Russian: {files}, {size}
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{files}, {size}"
-msgstr ""
+msgstr "{files}, {size}"
+
+#. Russian: новый файл, новых файла, новых файлов
+#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
+msgid "new file"
+msgid_plural "new files"
+msgstr[0] "nuovo file"
+msgstr[1] "nuovi file"
 
 #. Russian: {files} с другим содержимым, {size}. Скачается заново вместо вашего
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{files} with other content, {size}. Downloaded again in place of yours"
-msgstr ""
+msgstr "Contenuto diverso: {files}, {size}. Si scarica di nuovo al posto di ciò che hai"
 
 #. Russian: {files} больше нет в раздаче. На диске всё останется
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{files} no longer in the torrent. Left on your disk"
-msgstr ""
+msgstr "Non più nel torrent: {files}. Sul disco resta tutto"
+
+#. Russian: Файлов, которые вы качали, в раздаче больше нет. Отметьте другие на вкладке «Файлы»
+#: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
+msgid "None of the files you download is in it any more. Choose others on the Files tab"
+msgstr "Nessuno dei file che scarichi ne fa più parte. Scegline altri nella scheda File"
 
 #. Russian: Перечитывать ничего не нужно
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Nothing has to be read again"
-msgstr ""
+msgstr "Non c'è nulla da rileggere"
 
 #. Russian: {size} на диске прочитаем и сверим. Скачается только то, что не совпало
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 #, python-brace-format
 msgid "{size} on the disk will be read to check it. Only what doesn't match is downloaded"
-msgstr ""
+msgstr "Leggeremo {size} sul disco per la verifica. Si scarica solo ciò che non corrisponde"
 
 #. Russian: Сравниваем раздачи…
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Comparing the two torrents…"
-msgstr ""
+msgstr "Confronto dei due torrent…"
 
 #. Russian: Ищем список файлов…
 #: crates/bolttorrent_desktop/src/views/dialogs/update_torrent.rs
 msgid "Looking for the list of files…"
-msgstr ""
+msgstr "Ricerca dell'elenco dei file…"
 
 #. Russian: Обновляем…
 #. Russian: Обновляется…
@@ -22569,27 +22575,27 @@ msgstr "Sotto la tabella o di fianco; si ridimensiona dal bordo, Ctrl+J la compr
 #. Russian: Окно сплошное, вкладка «Общее» в прежнем порядке, прежние цвета
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "The window in one piece, the General tab in its old order, the old colours."
-msgstr ""
+msgstr "La finestra tutta d'un pezzo, la scheda Generale nell'ordine di prima, i colori di prima."
 
 #. Russian: Сводка
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Summary"
-msgstr ""
+msgstr "Riepilogo"
 
 #. Russian: Все цифры
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "All figures"
-msgstr ""
+msgstr "Tutti i numeri"
 
 #. Russian: Вкладка «Общее» в подробностях
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "The General tab of the details"
-msgstr ""
+msgstr "La scheda Generale dei dettagli"
 
 #. Russian: Сводка: главное крупно и график скорости. Все цифры: куски и все строки, как раньше. То же переключают два значка в конце ряда вкладок
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
 msgid "Summary: the main things large and a graph of the speed. All figures: the pieces and every line, as before. The two signs at the end of the tabs switch it too."
-msgstr ""
+msgstr "Riepilogo: l'essenziale in grande e un grafico della velocità. Tutti i numeri: le parti e tutte le righe, come prima. Si cambia anche con le due icone in fondo alle schede."
 
 #. Russian: {side_w:.0} пкс. Перетащите правый край, чтобы изменить; двойной щелчок по нему вернёт 214
 #: crates/bolttorrent_desktop/src/views/settings/layout.rs
@@ -31715,13 +31721,13 @@ msgstr "Gesso"
 #: crates/bolttorrent_desktop/src/theme/presets.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Lemon"
-msgstr ""
+msgstr "Limone"
 
 #. Russian: Сине-зелёная
 #: crates/bolttorrent_desktop/src/theme/presets.rs
 #: crates/bolttorrent_services/src/webui/assets/words.json
 msgid "Blue and green"
-msgstr ""
+msgstr "Blu e verde"
 
 #. Russian: Фьорд
 #: crates/bolttorrent_desktop/src/theme/presets.rs
@@ -34233,70 +34239,70 @@ msgstr "I suoi file sono stati trovati con i nomi che hanno sul disco in {}, {} 
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "Updated with a new torrent. It took the place of \"{}\" (files that stay {}, new {}, no longer in it {})"
-msgstr ""
+msgstr "Aggiornato con un nuovo torrent. Ha preso il posto di “{}” (file mantenuti: {}, nuovi: {}, non più presenti: {})"
 
 #. Russian: Это та же раздача, которая уже в списке, обновлять нечего
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "This is the torrent that is in the list already, so there is nothing to update"
-msgstr ""
+msgstr "Questo è il torrent già presente nell'elenco, quindi non c'è nulla da aggiornare"
 
 #. Russian: Одна из раздач состоит из одного файла, а другая из папки с файлами. Добавьте новую как отдельную
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "One of the two torrents is a single file and the other a folder of files. Add the new one as a separate torrent"
-msgstr ""
+msgstr "Uno dei due torrent è un singolo file e l'altro una cartella di file. Aggiungi quello nuovo come torrent separato"
 
 #. Russian: В новой раздаче нет ни одного файла из этой. Добавьте её как отдельную
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The new torrent has none of the files of this one. Add it as a separate torrent"
-msgstr ""
+msgstr "Il nuovo torrent non contiene nessuno dei file di questo. Aggiungilo come torrent separato"
 
 #. Russian: Новый файл раздачи лёг бы на место {}, которого в ней больше нет. Сначала переименуйте этот файл
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "A new file of the torrent would lie in the place of {}, which is no longer in it. Rename that file first"
-msgstr ""
+msgstr "Un nuovo file del torrent finirebbe al posto di {}, che non ne fa più parte. Prima rinomina quel file"
 
 #. Russian: Новый файл раздачи лёг бы на место {} из раздачи «{}». Сначала перенесите одну из двух раздач в другую папку
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "A new file of the torrent would lie in the place of {}, which belongs to \"{}\". Move one of the two torrents to another folder first"
-msgstr ""
+msgstr "Un nuovo file del torrent finirebbe al posto di {}, che appartiene a “{}”. Prima sposta uno dei due torrent in un'altra cartella"
 
 #. Russian: Диск с файлами этой раздачи не подключён. Подключите его и попробуйте снова
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The drive with the files of this torrent is not there. Connect it and try again"
-msgstr ""
+msgstr "L'unità con i file di questo torrent non è collegata. Collegala e riprova"
 
 #. Russian: Эфир раздаёт ваши файлы как есть. Обновить можно только загрузку
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Air seeds your files as they are. Only a download can be updated"
-msgstr ""
+msgstr "Air fa seeding dei tuoi file così come sono. Si può aggiornare solo un download"
 
-#. Russian: Список ещё открывается. Попробуйте через минуту
+#. Russian: Список ещё открывается. Попробуйте чуть позже
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The list is still being opened. Try again in a moment"
-msgstr ""
+msgstr "L'elenco si sta ancora aprendo. Riprova tra un attimo"
 
 #. Russian: Раздача ждёт вашего решения о файлах в её папке. Сначала решите это
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "This torrent waits for your word about the files in its folder. Decide that first"
-msgstr ""
+msgstr "Questo torrent aspetta una tua decisione sui file nella sua cartella. Prima prendi quella decisione"
 
 #. Russian: Файлы этой раздачи ещё переносятся в другую папку. Подождите, пока перенесутся все
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The files of this torrent are on their way to another folder. Wait until all of them are there"
-msgstr ""
+msgstr "I file di questo torrent si stanno spostando in un'altra cartella. Aspetta che ci siano tutti"
 
 #. Russian: «{}» уже есть в списке отдельной раздачей. Сначала уберите одну из двух
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 #, python-brace-format
 msgid "\"{}\" is in the list already as a torrent of its own. Remove one of the two first"
-msgstr ""
+msgstr "“{}” è già nell'elenco come torrent a sé. Prima rimuovi uno dei due"
 
 #. Russian: Раздача за это время изменилась. Попробуйте ещё раз
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "The torrent changed in the meantime. Try again"
-msgstr ""
+msgstr "Nel frattempo il torrent è cambiato. Riprova"
 
 #. Russian: Части файлов, которые не качаются, нашлись в папке .unwanted. Таких файлов {}, кусков качать не нужно {}. Вторых копий от BoltTorrent удалено {}
 #: crates/bolttorrent_desktop/src/engine_ru.rs
@@ -35419,7 +35425,7 @@ msgstr "File eliminati dal disco"
 #. Russian: Отмечено удалёнными, на диске их уже не было
 #: crates/bolttorrent_desktop/src/engine_ru.rs
 msgid "Files deleted from the disk before, noted now"
-msgstr ""
+msgstr "Già assenti dal disco, segnati come eliminati"
 
 #. Russian: Проверено выбранных файлов
 #: crates/bolttorrent_desktop/src/engine_ru.rs
