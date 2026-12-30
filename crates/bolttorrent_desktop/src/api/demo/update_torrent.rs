@@ -30,11 +30,11 @@ impl State {
     }
 
     pub(super) fn likely_update_of(&self, offered: &Preview) -> Option<String> {
-        let new = || offered.files.iter().map(|f| (f.path.as_slice(), f.length));
+        let new = bolttorrent_core::Offered::new(offered.files.iter().map(|f| (f.path.as_slice(), f.length)));
         let downloads = self.torrents.iter().filter(|m| m.t.kind == Kind::Intake && m.t.direct.is_none());
         let like = downloads.filter_map(|m| {
             let old = m.files.iter().map(|f| (f.path.as_slice(), f.length));
-            Some((bolttorrent_core::likeness(new(), old).filter(|l| l.is_half)?.same, m.t.info_hash.clone()))
+            Some((bolttorrent_core::likeness(&new, old).filter(|l| l.is_half)?.same, m.t.info_hash.clone()))
         });
         like.max().map(|(_, hash)| hash)
     }

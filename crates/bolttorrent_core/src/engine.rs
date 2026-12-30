@@ -208,7 +208,7 @@ pub use options::{EngineOptions, validate_proxy};
 pub use journal_api::{JournalFilter, JournalLine, LogEvent};
 pub use sources::{NOT_A_TORRENT, Preview, PreviewFile, Source};
 pub use add::AddRequest;
-pub use update_torrent::{Likeness, UpdateFile, UpdatePlan, likeness};
+pub use update_torrent::{Likeness, Offered, UpdateFile, UpdatePlan, likeness};
 pub use create::{CreateRequest, Created};
 pub use undo::KEPT_FOR;
 pub use carry::{

@@ -14,12 +14,18 @@ pub struct Likeness {
     pub is_half: bool,
 }
 
+/// The files of a torrent on its way into the list, made once for all it is compared with.
+pub struct Offered(HashMap<PathBuf, u64>);
+
+impl Offered {
+    pub fn new<'a>(files: impl Iterator<Item = (&'a [String], u64)>) -> Self {
+        Self(files.map(|(path, length)| (place(path), length)).collect())
+    }
+}
+
 /// None when both have the very same files: that is another swarm of one release, and no update.
-pub fn likeness<'a>(
-    new: impl Iterator<Item = (&'a [String], u64)>,
-    old: impl Iterator<Item = (&'a [String], u64)>,
-) -> Option<Likeness> {
-    let new: HashMap<PathBuf, u64> = new.map(|(path, length)| (place(path), length)).collect();
+pub fn likeness<'a>(new: &Offered, old: impl Iterator<Item = (&'a [String], u64)>) -> Option<Likeness> {
+    let new = &new.0;
     let (mut same, mut total, mut files, mut same_files, mut shares_a_path) = (0u64, 0u64, 0, 0, false);
     for (path, length) in old {
         (total, files) = (total + length, files + 1);
@@ -76,10 +82,10 @@ impl Shared {
         if hashes.iter().any(|h| h == hash) {
             return None;
         }
+        let new = Offered::new(files.iter().map(|(path, length)| (path.as_slice(), *length)));
         let mut best: Option<(u64, String)> = None;
         for hash in hashes {
             let Ok(meta) = self.metainfo(&hash) else { continue };
-            // One look at the sizes tells most of a long list apart.
             if meta.multi_file != multi_file {
                 continue;
             }
@@ -94,9 +100,8 @@ impl Shared {
                     Err(_) => continue,
                 },
             };
-            let new = files.iter().map(|(path, length)| (path.as_slice(), *length));
             let old = meta.files.iter().map(|f| (meta.own_path(f), f.length));
-            let Some(like) = likeness(new, old) else { continue };
+            let Some(like) = likeness(&new, old) else { continue };
             let is_there = || paths::listed_key(&seed.folder).is_ok_and(|there| into.contains(&there));
             let is_likely = like.is_half || like.shares_a_path && is_there();
             if is_likely && best.as_ref().is_none_or(|(most, _)| like.same > *most) {
