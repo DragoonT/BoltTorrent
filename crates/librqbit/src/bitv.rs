@@ -154,7 +154,6 @@ impl Drop for DiskBackedBitV {
 // Thus this separate "thread" of flushing was implemented.
 impl DiskBackedBitV {
     fn request(&self, can_wait: bool) -> DiskFlushRequest {
-        self.flusher.lacks.store(false, Ordering::SeqCst);
         DiskFlushRequest {
             saved: Saved::new(&self.bv, self.unread.as_ref()),
             data: self.data.clone(),
@@ -274,6 +273,8 @@ impl Flusher {
             anyhow::ensure!(!self.dead.load(Ordering::SeqCst), "flusher task is dead");
             request.can_wait &= next.as_ref().is_none_or(|n| n.can_wait);
             *next = Some(request);
+            // With the request in its place, as `is_all_saved` looks.
+            self.lacks.store(false, Ordering::SeqCst);
         }
         self.wake();
         Ok(())
@@ -296,6 +297,17 @@ impl Flusher {
     /// task that saves: whoever changes it holds the torrent.
     fn falls_behind(self: &Arc<Self>) {
         self.lacks.store(true, Ordering::SeqCst);
+        self.ask_for_mark();
+    }
+
+    /// No piece is in the bitfield that is neither on the disk nor being written there: none has come since the last
+    /// request, and no request waits for its turn.
+    fn is_all_saved(&self) -> bool {
+        let next = self.next.lock();
+        next.is_none() && !self.lacks.load(Ordering::SeqCst)
+    }
+
+    fn ask_for_mark(self: &Arc<Self>) {
         if self.marked.load(Ordering::SeqCst) || self.marked.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -337,7 +349,7 @@ impl Flusher {
 
     /// All that is in the bitfield is saved.
     async fn unmark(self: &Arc<Self>, bitv: &std::path::Path) {
-        let stays = self.stays_behind.load(Ordering::SeqCst) || self.lacks.load(Ordering::SeqCst);
+        let stays = self.stays_behind.load(Ordering::SeqCst) || !self.is_all_saved();
         if stays || !self.marked.load(Ordering::SeqCst) {
             return;
         }
@@ -347,8 +359,8 @@ impl Flusher {
         }
         self.marked.store(false, Ordering::SeqCst);
         // A piece that came meanwhile took the mark for one that stays.
-        if self.lacks.load(Ordering::SeqCst) {
-            self.falls_behind();
+        if !self.is_all_saved() {
+            self.ask_for_mark();
         }
     }
 
@@ -395,6 +407,8 @@ impl Flusher {
             tokio::select! {
                 biased;
                 _ = self.news.notified() => {
+                    // It rests for half a minute: a mark that is asked for does not wait for that.
+                    self.mark(&keeper.filename).await;
                     if let Some(next) = self.next.lock().take() {
                         req = next;
                     }
@@ -687,6 +701,47 @@ mod tests {
         pending.finish().await;
         assert!(!mark.exists());
         assert_eq!(std::fs::read(&file).unwrap(), [0, 0x40]);
+    }
+
+    // A pause and a resume at once, on a slow drive: the save for the pause ends while the pieces of the resume wait
+    // for theirs. The mark is there until those are saved too.
+    #[tokio::test]
+    async fn the_mark_stays_for_a_save_that_waits() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("x.bitv");
+        let mark = behind_filename(&file);
+        std::fs::write(&file, [0u8; 2]).unwrap();
+        let pending = Arc::new(PendingFlushes::default());
+        let mut bitv = DiskBackedBitV::new(file.clone(), BlockingSpawner::new(1), pending.clone()).await.unwrap();
+        let (going, flushed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        bitv.flush_data_first(Arc::new({
+            let (going, flushed) = (going.clone(), flushed.clone());
+            move || {
+                going.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(1100));
+                flushed.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }));
+        bitv.as_slice_mut().set(0, true);
+        bitv.flush(false).unwrap();
+        while going.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        bitv.as_slice_mut().set(1, true);
+        bitv.flush(true).unwrap();
+        // The second one waits half a minute after a flush as slow as that.
+        while std::fs::read(&file).unwrap() == [0, 0] {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!((std::fs::read(&file).unwrap(), flushed.load(Ordering::SeqCst)), (vec![0x80, 0], 1));
+        assert!(mark.exists(), "a piece is not saved yet");
+        assert_eq!(std::fs::read(&mark).unwrap(), [0xC0, 0], "and it is noted, as the drive is slow");
+        drop(bitv);
+        pending.finish().await;
+        assert_eq!(std::fs::read(&file).unwrap(), [0xC0, 0]);
+        assert!(!mark.exists());
     }
 
     // A slow disk is not flushed all the time, and the end of the session does not wait.
