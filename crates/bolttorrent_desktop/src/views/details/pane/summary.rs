@@ -115,7 +115,9 @@ impl DetailsView {
         let comes = t.kind == Kind::Intake && !t.finished;
         let color = if comes { p.blue } else { p.green };
         let chart = self.lately(t, color, high - GRAPH_WORDS, p).unwrap_or_else(|| {
-            still(L("Nothing moves now", "Сейчас ничего не передаётся"), high - 28., p)
+            // The graph is of one way: what goes the other way now stands over it.
+            let moves = t.down_bps + t.up_bps > 0;
+            still(if moves { "" } else { L("Nothing moves now", "Сейчас ничего не передаётся") }, high - 28., p)
         });
         let graph = div()
             .col()

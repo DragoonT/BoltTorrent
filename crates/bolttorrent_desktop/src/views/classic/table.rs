@@ -1520,10 +1520,11 @@ impl ClassicView {
                 Col::Size => self.amount((c, &h), size_text(t), None, w, p, window),
                 Col::Progress => {
                     let ink = ui::bar_ink(lk.color, lk.dim, shown);
-                    let whole = shown >= 1. || share_shown(t).is_none();
-                    let cell = match sheets && whole {
-                        true => ui::share_alone(if err { String::new() } else { progress_text(t) }, w, p),
-                        false => ui::progress(shown, progress_text(t), ink, w, window, p),
+                    let cell = match share_shown(t) {
+                        // On sheets a cell with nothing to say is empty.
+                        None if sheets => ui::share_alone(String::new(), w, p),
+                        Some(share) if sheets && share >= 1. => ui::share_alone(progress_text(t), w, p),
+                        _ => ui::progress(shown, progress_text(t), ink, w, window, p),
                     };
                     cell
                         .debug_selector(|| format!("cl-progress-{h}"))
