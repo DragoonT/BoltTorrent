@@ -11,9 +11,12 @@ items into the signed update file. -->
 
 ## Next
 
-- On Windows, the window returns from the tray on the monitor where you left it even when the monitors use different scales.
-- `.torrent` files that some sites write a little wrong open now, those from aidoru-online.me among them. BoltTorrent called them damaged because of
-  something it does not need, such as a list of trackers in the wrong form. It passes over that now and takes the main tracker
+![BoltTorrent 2.9.4: a new Classic](docs/media/releases/2.9.4/cover.png)
+
+**A new Classic.** [What is new, in films](docs/releases/2.9.4.md)
+
+### The new Classic
+
 - **Classic has a new look.** The table and the details lie on a darker ground as sheets of their own, in lemon and blue. A row says only what there is
   to say: no dashes, a longer bar for what still downloads and none for what is complete, speeds in colour. Every column, button and section is where it was
 - The **General** tab of Classic's details opens on a summary: the percentage in large figures, a graph of the speed, the peers and the ratio beside it.
@@ -22,29 +25,41 @@ items into the signed update file. -->
 - Prefer it as it was? **View → Classic as before** brings back the old window, its order and its colours in one press, and the same press returns the new
   one. The blue and green colours are also a theme of their own in **Settings → Appearance**
 - The page you open in a browser follows: its Classic has the same sheets, colours and summary, and is as before where your window is
-- Linux: a new installation keeps `config.toml` in `~/.config/bolttorrent` (or `$XDG_CONFIG_HOME`), apart from your list. One you have already
-  stays where it is and works as before. Move it to the new folder if you like, or let Home Manager make it
-- Unplug a drive in the middle of a download or of a check, and BoltTorrent no longer takes the files on it for missing. Before, it could forget nearly
-  everything it had downloaded and start again from 0 %. It now stops with an error and keeps what it knew. After a crash, a power cut or an unplugged drive
-  it reads what it finds on the disk before it asks anybody for it, and downloads the rest meanwhile
-- **Delete unticked** on the Files tab does what its question says when some of the files are gone from the disk already. Those that are there are
-  deleted, the others are only marked as deleted, and the files you keep stay complete. Until now nothing was deleted then. If none of them is there,
-  BoltTorrent says so and offers to mark them. Files of which only the parts in the hidden folder are kept are no longer counted
-- The percentage of a check counts only what is really read. A torrent with one file of many on the disk stood at 1.6% while that file was at 36%,
-  and then jumped to the end. The same goes for the check of chosen files, of a folder you point at, and for the list of what the disk does
-- The menu of a file on the Files tab has **Show in folder**: the file manager opens with that file selected, also while it still has the ending of an
-  unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so
-- The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is
-  a drawing without words
-- Press **None** in the add dialog and the button says **Add paused**, whatever **Start now** says: the torrent waits in the list until you tick files on
-  its **Files** tab and press **Resume**. Before, the button was grey until you unticked **Start now** as well. **Start now** stays as you had it
-- A new speed limit works at once, also while BoltTorrent is busy adding a torrent with many files on a slow disk. Before, it could wait for half a
-  minute. The same goes for Quiet mode, the limits of a single torrent, the share limits and the rules for peers
+
+### A new version of a torrent
+
 - A tracker put out a new `.torrent` of a series with one more episode? **Update the torrent…**, in the torrent's menu under **More** (in Classic also in
   the **Torrent** menu), puts it in the place of the old one. Choose the file or paste the link, and BoltTorrent says what stays, what is new, what is no
   longer in it and how much it has to read. The files stay where they are, under the names you gave them, with the category, tags, limits and counters. Only
   what is new is downloaded. Files that left the torrent stay on your disk
 - The add dialog says when a torrent looks like an update of one you have, with a button that updates that one. You can still add it separately
+
+### Your files
+
+- Unplug a drive in the middle of a download or of a check, and BoltTorrent no longer takes the files on it for missing. Before, it could forget nearly
+  everything it had downloaded and start again from 0 %. It now stops with an error and keeps what it knew. After a crash, a power cut or an unplugged drive
+  it reads what it finds on the disk before it asks anybody for it, and downloads the rest meanwhile
+- The menu of a file on the Files tab has **Show in folder**: the file manager opens with that file selected, also while it still has the ending of an
+  unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so
+- The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is
+  a drawing without words
+- **Delete unticked** on the Files tab does what its question says when some of the files are gone from the disk already. Those that are there are
+  deleted, the others are only marked as deleted, and the files you keep stay complete. Until now nothing was deleted then. If none of them is there,
+  BoltTorrent says so and offers to mark them. Files of which only the parts in the hidden folder are kept are no longer counted
+- The percentage of a check counts only what is really read. A torrent with one file of many on the disk stood at 1.6% while that file was at 36%,
+  and then jumped to the end. The same goes for the check of chosen files, of a folder you point at, and for the list of what the disk does
+
+### Adding, limits and the window
+
+- Press **None** in the add dialog and the button says **Add paused**, whatever **Start now** says: the torrent waits in the list until you tick files on
+  its **Files** tab and press **Resume**. Before, the button was grey until you unticked **Start now** as well. **Start now** stays as you had it
+- `.torrent` files that some sites write a little wrong open now, those from aidoru-online.me among them. BoltTorrent called them damaged because of
+  something it does not need, such as a list of trackers in the wrong form. It passes over that now and takes the main tracker
+- A new speed limit works at once, also while BoltTorrent is busy adding a torrent with many files on a slow disk. Before, it could wait for half a
+  minute. The same goes for Quiet mode, the limits of a single torrent, the share limits and the rules for peers
+- On Windows, the window returns from the tray on the monitor where you left it even when the monitors use different scales.
+- Linux: a new installation keeps `config.toml` in `~/.config/bolttorrent` (or `$XDG_CONFIG_HOME`), apart from your list. One you have already
+  stays where it is and works as before. Move it to the new folder if you like, or let Home Manager make it
 
 ## 2.9.3 — 2026-12-29
 
