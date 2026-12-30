@@ -20,7 +20,7 @@ use librqbit::KeptEnds;
 mod likely;
 mod pieces;
 
-pub use likely::{Likeness, likeness};
+pub use likely::{Likeness, Offered, likeness};
 use pieces::{Had, Known, Pairs, Side, has};
 
 /// A file of an [`UpdatePlan`].
@@ -632,13 +632,12 @@ impl Shared {
         // With what it gave and got to the end.
         let was = self.seed(old)?;
         let had = self.had(&was, of_session);
-        let settings = self.store.lock().settings.clone();
         let parts = off_workers(|| {
             let mut parts = look.parts_along(&was);
             parts.0.retain(|index, ends| self.part_comes(look, &was, new, *index, *ends));
             parts
         });
-        let trust = settings.behaviour.is_sample_enough();
+        let trust = self.store.lock().settings.behaviour.is_sample_enough();
         let known = off_workers(|| look.known(&had, trust, &parts));
         let plan = off_workers(|| look.plan(&had, trust, &parts));
 
@@ -658,10 +657,6 @@ impl Shared {
             new.set_pause_reason(None);
         }
         let selected = look.named.selected_bytes(new.only_files.as_deref());
-        // Neither now nor as soon as the new files are here.
-        let finished = new.finished_unix.replace(unix_now());
-        crate::share::never_removed_on_arrival(new, selected, &settings);
-        new.finished_unix = finished;
 
         self.forget_pieces(Kind::Intake, &new.info_hash).await?;
         let id = Id20::from_str(&new.info_hash).map_err(|e| anyhow!("{e}"))?;
@@ -672,6 +667,11 @@ impl Shared {
         self.commit(|store| {
             ensure!(store.find(&new.info_hash).is_none(), "\"{}\" is already in the list", new.name);
             let at = store.seeds.iter().position(|s| s.info_hash == old).context("Torrent not found in the list")?;
+            take_limits(new, &store.seeds[at]);
+            // Neither now nor as soon as the new files are here.
+            let finished = new.finished_unix.replace(unix_now());
+            crate::share::never_removed_on_arrival(new, selected, &store.settings);
+            new.finished_unix = finished;
             let before = std::mem::replace(&mut store.seeds[at], new.clone());
             let hash = new.info_hash.clone();
             self.metadata.lock().insert(hash.clone(), Arc::new(look.meta.clone()));
@@ -759,6 +759,16 @@ impl Shared {
         self.forget_deleted_files(old, false);
         undo::change_is_over(&self.data_dir, [was, now]);
         self.parts_due(now);
+    }
+}
+
+/// Limits are set while `op_lock` is held, too (`in_force.rs`): those of this moment, not of a copy from before.
+fn take_limits(new: &mut Seed, now: &Seed) {
+    (new.up_limit_kib, new.down_limit_kib, new.peer_limit) = (now.up_limit_kib, now.down_limit_kib, now.peer_limit);
+    new.set_share_limits(now.share_limits());
+    if new.pause_reason == Some(PauseReason::Ratio) && now.pause_reason != new.pause_reason {
+        // A limit it stood at was lifted.
+        new.set_pause_reason(None);
     }
 }
 

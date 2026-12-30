@@ -250,6 +250,50 @@ async fn what_was_set_stays() {
     assert_eq!(sh.telemetry.lock().remove_seed(&new), [(1, 2)]);
 }
 
+/// Limits do not wait for the update (issue #195): one set in the middle of it is the new torrent's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_limit_set_in_the_middle_goes_along() {
+    use crate::share::{LimitChoice, SeedLimits, ShareAction};
+    use futures::poll;
+    use std::pin::pin;
+    let _turn = ONE_BY_ONE.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let engine = offline(root);
+    let sh = engine.shared.clone();
+    let hash = listed(&engine, root).await;
+    put(&sh.seed(&hash).unwrap().folder, &set_files());
+    sh.edit_seed(&hash, |s| {
+        s.uploaded_total = 5_000_000;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let (torrent, new) = next(root).await;
+    // It has read the record when it gets there, and waits with its change behind these two.
+    let seen = root.join("seen");
+    let copy = Some((engine.data_dir().join("torrents"), seen.clone()));
+    STOPS.lock().push(Stop { hash: hash.clone(), at: At::PiecesSaved, copy });
+    let saving = sh.commits.lock().await;
+    let limits = SeedLimits { ratio: LimitChoice::Own(1.0), action: Some(ShareAction::RemoveWithFiles), ..Default::default() };
+    let mut speed = pin!(engine.set_torrent_limits(&hash, Some(33), None, Some(7)));
+    let mut share = pin!(sh.set_share_limits(&hash, limits));
+    let _ = poll!(&mut share);
+    let mut update = pin!(sh.update_torrent(&hash, Source::File(torrent)));
+    while !seen.exists() {
+        assert!(poll!(&mut speed).is_pending() && poll!(&mut share).is_pending() && poll!(&mut update).is_pending());
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    drop(saving);
+    let (speed, share, update) = tokio::join!(speed, share, update);
+    speed.unwrap();
+    share.unwrap();
+    update.unwrap();
+    let now = sh.seed(&new).unwrap();
+    assert_eq!((now.up_limit_kib, now.peer_limit, now.ratio_limit), (Some(33), Some(7), Some(1.0)));
+    assert_eq!(now.share.action, Some(ShareAction::Stop), "past that limit already: nothing deletes the new files");
+}
+
 /// With no file chosen none is after it either, and what it had before that is remembered for the new files' indices.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn without_files_it_stays_without_files() {
