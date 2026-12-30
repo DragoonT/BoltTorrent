@@ -70,6 +70,9 @@ struct Sides {
     /// The folder with the parts of its files left out (issue #55).
     #[serde(default)]
     parts: Option<PathBuf>,
+    /// Its .torrent and its pieces were not put aside: they go from their places (`note_change`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    all: bool,
 }
 
 /// The name of what is put aside of a torrent.
@@ -134,10 +137,34 @@ fn put_aside(data: &Path, seed: &Seed, shared: bool) -> anyhow::Result<()> {
             hash: seed.info_hash.clone(),
             folder: seed.folder.clone(),
             parts,
+            all: false,
         };
         crate::store::save_json(&aside(data, &seed.info_hash, "json"), &sides)?;
     }
     Ok(())
+}
+
+/// One torrent of the list is about to become another (`update_torrent.rs`): until `change_is_over` a start clears up after
+/// the one of `both` that the list does not have.
+pub(super) fn note_change(data: &Path, both: [&Seed; 2]) -> anyhow::Result<()> {
+    std::fs::create_dir_all(data.join(FOLDER))?;
+    for seed in both {
+        let sides = Sides {
+            hash: seed.info_hash.clone(),
+            folder: seed.folder.clone(),
+            parts: seed.parts.as_ref().map(|p| p.folder.clone()),
+            all: true,
+        };
+        crate::store::save_json(&aside(data, &seed.info_hash, "json"), &sides)?;
+    }
+    Ok(())
+}
+
+pub(super) fn change_is_over(data: &Path, both: [&str; 2]) {
+    for hash in both {
+        drop_aside(data, hash);
+    }
+    let _ = std::fs::remove_dir(data.join(FOLDER));
 }
 
 /// Puts it all back where it was.
@@ -172,12 +199,15 @@ fn untouched_since(seed: &Seed, meta: &Metainfo, at: SystemTime) -> bool {
     })
 }
 
+fn is_hash(text: &str) -> bool {
+    text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Whether this is a file put aside, by its name (`aside`).
 fn is_aside(path: &Path) -> bool {
     let part = |p: Option<&std::ffi::OsStr>| p.and_then(|s| s.to_str()).unwrap_or_default().to_owned();
     let (hash, extension) = (part(path.file_stem()), part(path.extension()));
-    hash.len() == 40
-        && hash.bytes().all(|b| b.is_ascii_hexdigit())
+    is_hash(&hash)
         && extensions().any(|e| e == extension)
         && std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
 }
@@ -198,6 +228,15 @@ pub(super) fn sweep(data: &Path, listed: impl Fn(&str) -> bool, parts_over: impl
             && !listed(&sides.hash)
         {
             drop_files::sweep_kept_ends(&sides.folder, &sides.hash);
+            if sides.all
+                && is_hash(&sides.hash)
+                && let Ok(id) = Id20::from_str(&sides.hash)
+            {
+                let _ = std::fs::remove_file(data.join("torrents").join(format!("{}.torrent", sides.hash)));
+                if let Err(e) = drop_files::forget_pieces(data, id) {
+                    tracing::debug!("The pieces of {}: {e}", sides.hash);
+                }
+            }
             if let Some(parts) = &sides.parts {
                 parts::sweep(parts, &sides.hash, |_| false);
                 parts_over(parts);

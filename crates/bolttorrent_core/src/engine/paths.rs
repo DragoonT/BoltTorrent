@@ -36,7 +36,7 @@ impl Owned {
 /// words of its own (`Shared::removal_of`).
 #[derive(Debug)]
 pub(super) struct Taken {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     pub(super) by: String,
     air: bool,
 }
@@ -561,10 +561,15 @@ impl Shared {
         folder: &Path,
         meta: &Metainfo,
     ) -> anyhow::Result<()> {
-        off_workers(|| self.compare_with_all(folder, meta))
+        self.check_paths_but(folder, meta, None)
     }
 
-    fn compare_with_all(&self, folder: &Path, meta: &Metainfo) -> anyhow::Result<()> {
+    /// The same, `but` one torrent of the list, whose files these are now (`update_torrent.rs`).
+    pub(super) fn check_paths_but(&self, folder: &Path, meta: &Metainfo, but: Option<&str>) -> anyhow::Result<()> {
+        off_workers(|| self.compare_with_all(folder, meta, but))
+    }
+
+    fn compare_with_all(&self, folder: &Path, meta: &Metainfo, but: Option<&str>) -> anyhow::Result<()> {
         check_output_paths(folder, meta)?;
         self.ensure_apart_from_air(folder, meta)?;
         self.ensure_not_deleting(folder, meta)?;
@@ -577,6 +582,7 @@ impl Shared {
             .seeds
             .iter()
             .filter(|s| s.kind == Kind::Intake && s.info_hash != meta.info_hash)
+            .filter(|s| but != Some(s.info_hash.as_str()))
             .map(|s| {
                 (
                     s.info_hash.clone(),

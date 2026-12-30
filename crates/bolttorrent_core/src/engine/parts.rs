@@ -787,6 +787,11 @@ fn drive_of_parts(seed: &Seed) -> Option<PathBuf> {
     parts.drive.clone().or_else(|| drive_under(seed, &parts.folder))
 }
 
+/// A small file for another torrent that needs the same bytes (`update_torrent.rs`).
+pub(super) fn copy_part(from: &Path, to: &Path) -> anyhow::Result<()> {
+    record::copy(from, to)
+}
+
 /// Makes the folder things are saved in, for the hidden one in it.
 fn make_base(folder: &Path) -> anyhow::Result<()> {
     let base = folder.parent().context("bug: no parent")?;

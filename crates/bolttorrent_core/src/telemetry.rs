@@ -579,6 +579,21 @@ impl Telemetry {
         self.trend.put(hash, days);
     }
 
+    /// A new version of a torrent took its place in the list (issue #196): what the old one sent on each day and its
+    /// lines in the journal are the new one's from now on.
+    pub fn goes_on_as(&mut self, old: &str, new: &str) {
+        let days = self.remove_seed(old);
+        self.put_days(new, days);
+        for (_, event) in &mut self.events {
+            if event.info_hash.as_deref() == Some(old) {
+                event.info_hash = Some(new.to_owned());
+                self.dirty = true;
+            }
+        }
+        // The window reads the journal again (`hide_events`).
+        self.events_rev += 1;
+    }
+
     /// A look at a whole second.
     #[cfg(test)]
     pub fn tick(&mut self, at_unix: u64) -> (Sample, TickDetail) {

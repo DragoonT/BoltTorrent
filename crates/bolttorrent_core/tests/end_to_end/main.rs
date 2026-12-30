@@ -36,5 +36,6 @@ mod seed;
 mod session_ctl;
 mod share_limits;
 mod stands;
+mod update_torrent;
 mod v2;
 mod vpn;
