@@ -63,8 +63,8 @@ impl FilesApi for DemoCalls {
         self.now(|s| s.file_deletion(hash, indices))
     }
 
-    fn delete_files(&self, hash: &str, indices: Vec<u32>) -> Call<DeletedFiles> {
-        self.now(|s| s.delete_files(hash, indices))
+    fn delete_files(&self, hash: &str, asked: FileDeletion) -> Call<DeletedFiles> {
+        self.now(|s| s.delete_files(hash, asked))
     }
 
     fn check_files(&self, hash: &str, indices: Vec<u32>) -> Call<FilesChecked> {

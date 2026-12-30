@@ -36,9 +36,9 @@ impl FilesApi for LiveCalls {
         self.call(async move |s| s.file_deletion(&hash, indices(files)).await)
     }
 
-    fn delete_files(&self, hash: &str, files: Vec<u32>) -> Call<DeletedFiles> {
+    fn delete_files(&self, hash: &str, asked: FileDeletion) -> Call<DeletedFiles> {
         let hash = hash.to_owned();
-        self.call(async move |s| s.delete_files(&hash, indices(files)).await)
+        self.call(async move |s| s.delete_files(&hash, asked).await)
     }
 
     fn check_files(&self, hash: &str, files: Vec<u32>) -> Call<FilesChecked> {

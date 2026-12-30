@@ -81,6 +81,33 @@ async fn when_none_is_there_they_are_only_noted() {
     w.close().await;
 }
 
+/// The question said that none of them is there, or only some, and one came back while it stood open: nothing is
+/// deleted, and the next question tells of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_that_came_back_under_the_question_stays() {
+    let mut w = World::new(FIVE).await;
+    let (b, d) = (w.index("b"), w.index("d"));
+    for (gone, back) in [(&["b", "d"][..], "d"), (&["b"], "b")] {
+        remove(&w, gone);
+        let told = w.engine().file_deletion(&w.hash, vec![b, d]).await.unwrap();
+        assert_eq!(told.not_there.len(), gone.len());
+        fs::write(w.home().join(back), w.data(back)).unwrap();
+        let error = w.engine().delete_files_told(&w.hash, told).await.unwrap_err();
+        assert!(format!("{error:#}").contains("changed meanwhile"), "{error:#}");
+        for rel in ["b", "d"] {
+            assert_eq!(w.home().join(rel).exists(), rel == back || !gone.contains(&rel), "{rel}");
+            fs::write(w.home().join(rel), w.data(rel)).unwrap();
+        }
+        assert!(w.seed().deleted_files.is_empty());
+        w.no_record();
+    }
+    remove(&w, &["b"]);
+    let told = w.engine().file_deletion(&w.hash, vec![b, d]).await.unwrap();
+    let done = w.engine().delete_files_told(&w.hash, told).await.unwrap();
+    assert_eq!((done.deleted, done.were_gone), (1, 1));
+    w.close().await;
+}
+
 /// One that goes and one that is gone in one piece with a file that stays: nothing is kept of the first for a piece
 /// nobody has.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

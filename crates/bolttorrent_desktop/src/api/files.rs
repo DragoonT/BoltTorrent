@@ -15,8 +15,9 @@ pub trait FilesApi: Send + Sync + 'static {
     /// "Delete from disk…" of these files of a download as it would be done now (issue #34):
     /// what the question before it says. Nothing is changed.
     fn file_deletion(&self, hash: &str, indices: Vec<u32>) -> Call<FileDeletion>;
-    /// Deletes the files from the disk and unticks them; the torrent keeps the rest.
-    fn delete_files(&self, hash: &str, indices: Vec<u32>) -> Call<DeletedFiles>;
+    /// Deletes the files the user said yes to from the disk and unticks them; the torrent keeps the rest. Refused when
+    /// one that was not there has come back meanwhile.
+    fn delete_files(&self, hash: &str, asked: FileDeletion) -> Call<DeletedFiles>;
     /// Checks these files of a torrent and no others (issue #42). Answers when they are read, or
     /// the check ended before that.
     fn check_files(&self, hash: &str, indices: Vec<u32>) -> Call<FilesChecked>;

@@ -513,9 +513,10 @@ impl Services {
         self.state.engine.file_deletion(hash, indices).await
     }
 
-    /// Deletes files of a download from the disk and downloads them no more; the rest is seeded.
-    pub async fn delete_files(&self, hash: &str, indices: Vec<usize>) -> Result<DeletedFiles> {
-        self.state.engine.delete_files(hash, indices, true).await
+    /// Deletes the files the user was asked about (`file_deletion`) from the disk and downloads them no more; the rest
+    /// is seeded.
+    pub async fn delete_files(&self, hash: &str, asked: FileDeletion) -> Result<DeletedFiles> {
+        self.state.engine.delete_files_told(hash, asked).await
     }
 
     pub fn trackers(&self, hash: &str) -> Result<Vec<TrackerListRow>> {

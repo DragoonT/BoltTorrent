@@ -542,9 +542,9 @@ impl DetailsView {
             this.model.update(cx, |m, cx| {
                 let seeding =
                     m.torrent(&hash).is_some_and(|t| t.state == StateName::Seeding);
-                let (files, bin) = (d.files.clone(), d.to_bin);
+                let asked = d.clone();
                 let run: ToastRun = Rc::new(move |m, cx| {
-                    delete(m, hash.clone(), &files, bin, view.clone(), cx)
+                    delete(m, hash.clone(), asked.clone(), view.clone(), cx)
                 });
                 session_ctl::ask(m, question(&d, name.as_deref(), seeding, run), cx);
             });
@@ -572,14 +572,13 @@ impl DetailsView {
 fn delete(
     m: &mut AppModel,
     hash: String,
-    files: &[usize],
-    bin: bool,
+    told: FileDeletion,
     view: WeakEntity<DetailsView>,
     cx: &mut Context<AppModel>,
 ) {
     let api = m.backend().files();
-    let asked = files.to_vec();
-    let call = api.delete_files(&hash, asked.iter().map(|&i| i as u32).collect());
+    let (asked, bin) = (told.files.clone(), told.to_bin);
+    let call = api.delete_files(&hash, told);
     let task = m.act(failed(), call, cx);
     cx.spawn(async move |model: WeakEntity<AppModel>, cx: &mut AsyncApp| {
         if let Some(done) = task.await {
@@ -630,6 +629,7 @@ mod tests {
             freed_bytes: 1 << 30,
             kept_bytes: 2 << 20,
             to_bin: true,
+            ..Default::default()
         };
         set_lang(Lang::En);
         let (title, text, danger) = asked(one.clone(), Some("extras.mkv"), true);

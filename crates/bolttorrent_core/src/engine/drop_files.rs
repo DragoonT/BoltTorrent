@@ -70,6 +70,9 @@ pub struct FileDeletion {
     /// How many of them are on the disk now, whole or in part. None: nothing is deleted, they are only noted as
     /// deleted (issue #191).
     pub on_disk: u32,
+    /// The others, by index: whoever says yes to this says yes to noting these, not to deleting them
+    /// (`Engine::delete_files_told`).
+    pub not_there: Vec<usize>,
     /// The room they take on the drive now (a sparse file less than its size), less what is kept.
     pub freed_bytes: u64,
     /// Kept in small hidden files: parts of pieces that files that stay need.
@@ -152,6 +155,8 @@ struct Plan {
     /// The files off the disk once this is done, those of earlier deletions included.
     gone: BTreeSet<usize>,
     mode: RemoveMode,
+    /// Those of `files` somebody was told are not on the disk before they said yes: none of them is deleted.
+    told_gone: BTreeSet<usize>,
 }
 
 /// The files to delete as they are on the disk.
@@ -255,6 +260,7 @@ impl Plan {
                 found.lost.insert(file.index);
             }
             if let Some(path) = own {
+                ensure!(!self.told_gone.contains(&file.index), "{} changed meanwhile. Try again", path.display());
                 ensure_not_in_use(&path)?;
                 if self.mode == RemoveMode::RecycleBin {
                     adding::ensure_recycle_bin(&file.folder)?;
@@ -268,6 +274,7 @@ impl Plan {
             }
         }
         let gone = |f: &&Doomed| found.own(f.index).is_none();
+        let not_there = self.files.iter().filter(gone).map(|f| f.index).collect();
         let folders: BTreeSet<&Path> = self.files.iter().filter(gone).map(|f| f.folder.as_path()).collect();
         for folder in folders {
             self.ensure_there(folder)?;
@@ -284,6 +291,7 @@ impl Plan {
             files: self.files.iter().map(|f| f.index).collect(),
             bytes: self.files.iter().map(|f| f.length).sum(),
             on_disk: u32::try_from(found.there.len()).unwrap_or(u32::MAX),
+            not_there,
             freed_bytes: freed.saturating_sub(kept_bytes),
             kept_bytes,
             to_bin: self.mode == RemoveMode::RecycleBin && !found.there.is_empty(),
@@ -478,7 +486,7 @@ impl Plan {
 impl Shared {
     /// Everything about deleting `files` of `hash` that can be told without looking at them.
     /// Call with `op_lock` held.
-    fn plan_drop(&self, hash: &str, files: Vec<usize>) -> anyhow::Result<Plan> {
+    fn plan_drop(&self, hash: &str, files: Vec<usize>, told_gone: BTreeSet<usize>) -> anyhow::Result<Plan> {
         ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
         let seed = self.seed(hash)?;
         ensure!(
@@ -560,6 +568,7 @@ impl Shared {
             files,
             gone: wanted,
             mode,
+            told_gone,
         })
     }
 
@@ -613,10 +622,15 @@ impl Shared {
         Ok((session, handle, have))
     }
 
-    async fn file_deletion(&self, hash: &str, files: Vec<usize>) -> anyhow::Result<FileDeletion> {
+    async fn file_deletion(
+        &self,
+        hash: &str,
+        files: Vec<usize>,
+        told_gone: BTreeSet<usize>,
+    ) -> anyhow::Result<FileDeletion> {
         let (plan, have) = {
             let _guard = self.op_lock.lock().await;
-            let plan = self.plan_drop(hash, files)?;
+            let plan = self.plan_drop(hash, files, told_gone)?;
             let (_, _, have) = self.pieces_now(hash).await?;
             (plan, have)
         };
@@ -629,15 +643,16 @@ impl Shared {
         &self,
         hash: &str,
         files: Vec<usize>,
+        told_gone: BTreeSet<usize>,
         attended: bool,
     ) -> anyhow::Result<DeletedFiles> {
         // What can be refused is, before the download is stopped for it.
-        self.file_deletion(hash, files.clone()).await.context(NOTHING)?;
+        self.file_deletion(hash, files.clone(), told_gone.clone()).await.context(NOTHING)?;
         // Closing the program waits for it, as for a move.
         let _in_flight = self.moves_in_flight.read().await;
         let (plan, have) = {
             let _guard = self.op_lock.lock().await;
-            let plan = self.plan_drop(hash, files)?;
+            let plan = self.plan_drop(hash, files, told_gone)?;
             self.end_file_check(hash, FilesCheckEnd::Interrupted).await;
             let (session, handle, have) = self.pieces_now(hash).await?;
             let have = self.take_out(&session, &handle).await?.unwrap_or(have);
@@ -939,7 +954,7 @@ impl Engine {
     /// refuses what `delete_files` refuses.
     pub fn file_deletion(&self, hash: &str, files: Vec<usize>) -> Answer<FileDeletion> {
         let hash = hash.to_owned();
-        self.run(|sh| async move { sh.file_deletion(&hash, files).await })
+        self.run(|sh| async move { sh.file_deletion(&hash, files, BTreeSet::new()).await })
     }
 
     /// Deletes files of a download from the disk, for good or into the Recycle Bin as the
@@ -947,7 +962,15 @@ impl Engine {
     /// the rest is seeded on. `attended`: somebody is there to answer a question of Windows.
     pub fn delete_files(&self, hash: &str, files: Vec<usize>, attended: bool) -> Answer<DeletedFiles> {
         let hash = hash.to_owned();
-        self.run(|sh| async move { sh.delete_files(&hash, files, attended).await })
+        self.run(|sh| async move { sh.delete_files(&hash, files, BTreeSet::new(), attended).await })
+    }
+
+    /// `delete_files` for somebody who has just said yes to `asked` (`file_deletion`). Refused when a file they were told
+    /// is not on the disk is there by now: it came back while the question stood open.
+    pub fn delete_files_told(&self, hash: &str, asked: FileDeletion) -> Answer<DeletedFiles> {
+        let hash = hash.to_owned();
+        let told_gone = asked.not_there.into_iter().collect();
+        self.run(|sh| async move { sh.delete_files(&hash, asked.files, told_gone, true).await })
     }
 }
 

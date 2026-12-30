@@ -79,9 +79,11 @@ impl State {
             (0..t.files.len() as u32).any(|i| t.chosen(i) && !asked.contains(&i)),
             "At least one file must stay. To delete all of them, remove the torrent with its files"
         );
-        let on_disk = files.iter().filter(|i| rows[**i as usize].have_bytes > 0).count();
+        let is_there = |i: &u32| rows[*i as usize].have_bytes > 0;
         #[cfg(test)]
-        let on_disk = if super::FOLDERS_GONE.get() { 0 } else { on_disk };
+        let is_there = |i: &u32| is_there(i) && !super::FOLDERS_GONE.get();
+        let not_there: Vec<usize> = files.iter().filter(|i| !is_there(i)).map(|i| *i as usize).collect();
+        let on_disk = files.len() - not_there.len();
         let sum = |of: fn(&FileRow) -> u64| files.iter().map(|i| of(&rows[*i as usize])).sum();
         let (bytes, have): (u64, u64) = (sum(|f| f.length), sum(|f| f.have_bytes));
         let kept_bytes = if files.len() > 1 { (3 << 20).min(have / 2) } else { 0 };
@@ -89,14 +91,18 @@ impl State {
             files: files.into_iter().map(|i| i as usize).collect(),
             bytes,
             on_disk: on_disk as u32,
+            not_there,
             freed_bytes: if on_disk > 0 { have - kept_bytes } else { 0 },
             kept_bytes: if on_disk > 0 { kept_bytes } else { 0 },
             to_bin: to_bin && on_disk > 0,
         })
     }
 
-    pub(super) fn delete_files(&mut self, h: &str, files: Vec<u32>) -> anyhow::Result<DeletedFiles> {
-        let done = self.file_deletion(h, files)?;
+    pub(super) fn delete_files(&mut self, h: &str, asked: FileDeletion) -> anyhow::Result<DeletedFiles> {
+        let done = self.file_deletion(h, asked.files.iter().map(|i| *i as u32).collect())?;
+        if let Some(back) = asked.not_there.iter().find(|i| !done.not_there.contains(i)) {
+            anyhow::bail!("{} changed meanwhile. Try again", self.files(h)?[*back].path.join("/"));
+        }
         let t = self.find(h)?;
         let gone: HashSet<u32> = done.files.iter().map(|i| *i as u32).collect();
         let stay = (0..t.files.len() as u32)

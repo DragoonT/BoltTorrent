@@ -179,7 +179,7 @@ fn a_folder_goes_whole_but_never_the_last_file(cx: &mut TestAppContext) {
     let mut w = open(cx, Look::Classic);
     let hash = files_of(&mut w, Look::Classic, sintel);
     let all: Vec<u32> = rows(&mut w, &hash).iter().map(|r| r.index).collect();
-    let why = block_on(w.read(|m| m.backend()).files().delete_files(&hash, all)).unwrap_err();
+    let why = block_on(w.read(|m| m.backend()).files().file_deletion(&hash, all)).unwrap_err();
     assert_eq!(
         crate::present::engine_text(&why.to_string()),
         "Хотя бы один файл должен остаться. Чтобы удалить все, уберите раздачу вместе с файлами"
@@ -199,6 +199,14 @@ fn files_that_are_not_there_are_only_marked(cx: &mut TestAppContext) {
         tick(&mut w, 2);
         w.click_at("dt-apply");
         w.tick_until("the button comes", |w| w.drawn("dt-delete-unticked"));
+        // They come back while the question stands open: a yes to marking them deletes nothing.
+        FOLDERS_GONE.set(true);
+        w.click_at("dt-delete-unticked");
+        assert_eq!(asked(&mut w), "Not on the disk: 2 files", "{look:?}");
+        FOLDERS_GONE.set(false);
+        w.click_at("confirm-ok");
+        assert!(said(&mut w, ToastTone::Error).contains("changed meanwhile"), "{look:?}");
+        assert_eq!(skipped(&mut w, &hash).1, Vec::<u32>::new(), "{look:?}");
         FOLDERS_GONE.set(true);
         w.click_at("dt-delete-unticked");
         assert_eq!(asked(&mut w), "Not on the disk: 2 files", "{look:?}");
