@@ -18,7 +18,7 @@ items into the signed update file. -->
   to say: no dashes, a longer bar for what still downloads and none for what is complete, speeds in colour. Every column, button and section is where it was
 - The **General** tab of Classic's details opens on a summary: the percentage in large figures, a graph of the speed, the peers and the ratio beside it.
   With nothing selected it shows all your torrents together. Two signs at the end of the tabs switch between the summary and all the figures in their old
-  order
+  order. Where the window is too narrow for them, **Settings → Layout** has the same choice
 - Prefer it as it was? **View → Classic as before** brings back the old window, its order and its colours in one press, and the same press returns the new
   one. The blue and green colours are also a theme of their own in **Settings → Appearance**
 - The page you open in a browser follows: its Classic has the same sheets, colours and summary, and is as before where your window is
@@ -37,7 +37,7 @@ items into the signed update file. -->
 - The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is
   a drawing without words
 - Press **None** in the add dialog and the button says **Add paused**, whatever **Start now** says: the torrent waits in the list until you tick files on
-  its **Files** tab. Before, the button was grey until you unticked **Start now** as well. **Start now** stays as you had it
+  its **Files** tab and press **Resume**. Before, the button was grey until you unticked **Start now** as well. **Start now** stays as you had it
 
 ## 2.9.3 — 2026-12-29
 
