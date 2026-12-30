@@ -73,7 +73,7 @@ use crate::{
 };
 
 pub use status::drive_of;
-pub use strip::tab_look;
+pub use strip::{WAYS_W, general_ways, tab_look};
 pub use ui::{cat_color, text_w_in};
 pub use table::{Sort, leeches, seeds};
 pub use ui::{grouped, two};

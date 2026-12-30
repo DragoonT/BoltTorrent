@@ -317,6 +317,30 @@ fn the_general_tab_goes_back_to_its_old_order(cx: &mut TestAppContext) {
     assert!(w.drawn("pane-sum"));
 }
 
+/// The switch of «Общее» gives way to the names of the tabs, and stands where it has something to switch.
+#[gpui_kit::test]
+fn the_switch_of_the_general_tab_takes_no_name_from_the_tabs(cx: &mut TestAppContext) {
+    let _lang = crate::i18n::own_lang();
+    crate::i18n::set_lang(crate::i18n::Lang::Ru);
+    let mut w = open(cx, Look::Classic);
+    let shown = |w: &mut Win, width: f32| {
+        w.cx.simulate_resize(gpui_kit::size(px(width), px(760.)));
+        w.frames(4);
+        w.drawn("cl-general-summary")
+    };
+    w.update_model(|m, cx| m.set_pane_tab(PaneTab::General, cx));
+    click_first_row(&mut w, Look::Classic);
+    assert!(shown(&mut w, 1400.) && !shown(&mut w, 1100.) && shown(&mut w, 1400.));
+    let two: Vec<String> = w.read(|m| m.list_torrents().iter().take(2).map(|t| t.info_hash.clone()).collect());
+    w.update_model(|m, cx| m.set_picked(two, cx));
+    assert!(!shown(&mut w, 1400.), "several picked are shown one way");
+    w.update_model(|m, cx| m.set_picked(Vec::new(), cx));
+    assert!(shown(&mut w, 1400.));
+    w.cx.dispatch_action(crate::views::classic::ClassicBefore);
+    assert!(!shown(&mut w, 1400.), "as it was");
+    crate::i18n::set_lang(crate::i18n::Lang::En);
+}
+
 /// «Классика как раньше» puts everything back at once, and a second time returns the new look; a
 /// theme somebody chose stays as it is.
 #[gpui_kit::test]

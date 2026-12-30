@@ -27,7 +27,7 @@ use crate::{
     brand,
     chrome::{self, Corners as _},
     i18n::{L, Lang, lang},
-    layout::Panel,
+    layout::{General, Panel},
     model::{AppModel, PaneTab, RaisePanel},
     sys,
     theme::{self, Palette},
@@ -611,7 +611,17 @@ impl PopView {
                     24. + theme::fs(14.).as_f32() + 6. + w + count + 2.
                 })
                 .sum::<f32>();
-        let icons_only = need > chrome::room(window).width.as_f32();
+        let room = chrome::room(window).width.as_f32();
+        let icons_only = need > room;
+        // The two ways of «Общее», as in the docked pane: where they have room beside the tabs, and for one torrent.
+        let m = self.model.read(cx);
+        let classic = &m.prefs.layout.classic;
+        let ways = open == PaneTab::General
+            && (classic.sheets || classic.general != General::Figures)
+            && (icons_only || need + classic::WAYS_W <= room)
+            && m.list.picked.len() < 2
+            && m.list.selected.get(m.mode).is_some();
+        let ways = ways.then(|| classic::general_ways(classic.general, &self.model, p));
         let mut strip = div()
             .flex_shrink_0()
             .h(px(classic::STRIP_H))
@@ -663,7 +673,7 @@ impl PopView {
                     })),
             );
         }
-        strip.into_any_element()
+        strip.child(div().flex_1()).children(ways).into_any_element()
     }
 }
 

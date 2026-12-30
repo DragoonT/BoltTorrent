@@ -6,17 +6,16 @@
 
 use crate::theme::{KeyStop as _, Words as _};
 use gpui_kit::{
-    AnyElement, Bounds, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
-    SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
-    px,
+    AnyElement, Bounds, Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     i18n::L,
     layout::{General, PaneDock},
-    model::PaneTab,
-    theme,
+    model::{AppModel, PaneTab},
+    theme::{self, Palette},
 };
 
 use super::{
@@ -29,7 +28,10 @@ const NAME_PROBE: &str = "strip-name";
 /// The whole strip, for how much of the tabs fits (`render_strip`).
 const STRIP_PROBE: &str = "strip-all";
 /// What the switch between the two ways of «Общее» takes, with the rule after it.
-const WAYS_W: f32 = 10. + 2. * 28. + 9.;
+pub const WAYS_W: f32 = 10. + 2. * 28. + 9.;
+/// How the strip gets narrower: the tabs from their icons and names down to icons alone, and the switch of «Общее»
+/// beside them or not. A name is worth more than the switch, which Settings → Layout has too.
+const STEPS: [(usize, bool); 6] = [(0, true), (1, true), (1, false), (2, true), (3, true), (4, false)];
 /// The fewest letters of the name worth showing, before its ellipsis.
 const NAME_MIN_CHARS: usize = 4;
 
@@ -45,6 +47,51 @@ pub fn tab_look(t: PaneTab) -> (&'static str, &'static str) {
         PaneTab::Journal => ("notebook", L("Log", "Журнал")),
         PaneTab::Sources => ("cloud", L("HTTP sources", "HTTP-источники")),
     }
+}
+
+/// A small button at the end of the tabs.
+fn small(id: &'static str, icon: &'static str, hint: &'static str, p: &Palette) -> Stateful<Div> {
+    let (hover, press, ink) = (p.raise_2, p.raise_3, p.text);
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .size(px(26.))
+        .rounded(theme::r(6.))
+        .middle()
+        .text_color(p.text_3)
+        .cursor_pointer()
+        .key_stop()
+        .hover(move |s| s.bg(hover).text_color(ink))
+        .active(move |s| s.bg(press).text_color(ink))
+        .child(theme::svg_icon_inherit(icon, 16.))
+        .tooltip(tip(hint))
+}
+
+/// The switch between the two ways of «Общее» (also in the details' own window).
+pub fn general_ways(now: General, model: &Entity<AppModel>, p: &Palette) -> Div {
+    let way = |id, icon, hint, to: General| {
+        let model = model.clone();
+        small(id, icon, hint, p)
+            .debug_selector(move || id.to_owned())
+            .when(now == to, |d| d.bg(p.raise_3).text_color(p.text))
+            .on_click(move |_, _, cx| model.update(cx, |m, cx| m.edit_layout(|l| l.classic.general = to, cx)))
+    };
+    div()
+        .flex_shrink_0()
+        .row(2.)
+        .ml(px(10.))
+        .child(way(
+            "cl-general-summary",
+            "layout-dashboard",
+            L("The main things large, with a graph", "Главное крупно и график"),
+            General::Summary,
+        ))
+        .child(way(
+            "cl-general-figures",
+            "list",
+            L("All the figures, as before", "Все цифры, как раньше"),
+            General::Figures,
+        ))
 }
 
 impl ClassicView {
@@ -82,8 +129,10 @@ impl ClassicView {
         // Last, the open tab too keeps only its icon (a right pane in a small window, or with
         // big text, has room for nothing more).
         // The two ways of «Общее» have their room on every tab: the tabs' names must not come and go
-        // with it.
-        let mut need = [20. + 6. + 3. * 28. + 12. + WAYS_W; 5];
+        // with it. «Классика как раньше» has one way, as it had.
+        let two_ways = m.prefs.layout.classic.sheets || m.prefs.layout.classic.general != General::Figures;
+        let ways_w = if two_ways { WAYS_W } else { 0. };
+        let mut need = [20. + 6. + 3. * 28. + 12.; 5];
         for tab in PaneTab::ALL {
             let on = !folded && open == tab;
             let (_, name) = tab_look(tab);
@@ -99,8 +148,6 @@ impl ClassicView {
             need[3] += bare + 2.;
             need[4] += bare + 2.;
         }
-        // A pane at its narrowest has the tabs and its three buttons: the switch of «Общее» goes first.
-        need[4] -= WAYS_W;
         // What of the strip is inside the window: a pane pushed wider than the window by its
         // content must not count its hidden part.
         let room_of = |b: &Bounds<Pixels>, window: &Window| {
@@ -115,12 +162,15 @@ impl ClassicView {
         // In a right pane the closed tabs are icons already (level 2 at least).
         let fit = move |w: f32| {
             let first = if right { 2 } else { 0 };
-            (first..4).find(|&i| w >= need[i]).unwrap_or(4)
+            let fits = |&(level, ways): &(usize, bool)| {
+                level >= first && w >= need[level] + if ways { ways_w } else { 0. }
+            };
+            STEPS.into_iter().find(fits).unwrap_or((4, false))
         };
-        let level = match strip_room {
+        let (level, ways) = match strip_room {
             Some(w) => fit(w),
             // Before the first measure: by the window, as before.
-            None => usize::from(crate::chrome::room(window).width.as_f32() < 1100.),
+            None => (usize::from(crate::chrome::room(window).width.as_f32() < 1100.), true),
         };
         let narrow = level >= 1;
         let strip_probes = self.probes.clone();
@@ -129,7 +179,7 @@ impl ClassicView {
             move |bounds, window, _| {
                 strip_probes.borrow_mut().insert(STRIP_PROBE, bounds);
                 let now = fit(room_of(&bounds, window));
-                if strip_room.is_none() || now != level {
+                if strip_room.is_none() || now != (level, ways) {
                     window.on_next_frame(move |_, cx| cx.notify(strip_view));
                 }
             },
@@ -218,22 +268,9 @@ impl ClassicView {
                     })),
             );
         }
-        let small = |id: &'static str, icon: &'static str, hint: &'static str| {
-            let (hover, press, ink) = (p.raise_2, p.raise_3, p.text);
-            div()
-                .id(id)
-                .flex_shrink_0()
-                .size(px(26.))
-                .rounded(theme::r(6.))
-                .middle()
-                .text_color(p.text_3)
-                .cursor_pointer()
-                .key_stop()
-                .hover(move |s| s.bg(hover).text_color(ink))
-                .active(move |s| s.bg(press).text_color(ink))
-                .child(theme::svg_icon_inherit(icon, 16.))
-                .tooltip(tip(hint))
-        };
+        let small = |id, icon, hint| small(id, icon, hint, &p);
+        // Several picked have one way: what they come to together (`many`).
+        let ways = ways && two_ways && open == PaneTab::General && !folded && !f.all.is_empty() && f.picked.len() < 2;
         let (dock_icon, dock_hint, dock_to) = if right {
             (
                 "panel-bottom",
@@ -314,31 +351,8 @@ impl ClassicView {
                         )
                     }),
             )
-            .children((open == PaneTab::General && !folded && !f.all.is_empty() && level < 4).then(|| {
-                let now = m.prefs.layout.classic.general;
-                let way = |id, icon, hint, to: General| {
-                    small(id, icon, hint)
-                        .debug_selector(move || id.to_owned())
-                        .when(now == to, |d| d.bg(p.raise_3).text_color(p.text))
-                        .on_click(cx.listener(move |this, _, _, cx| this.edit_layout(cx, |l| l.general = to)))
-                };
-                div()
-                    .flex_shrink_0()
-                    .row(2.)
-                    .ml(px(10.))
-                    .child(way(
-                        "cl-general-summary",
-                        "layout-dashboard",
-                        L("The main things large, with a graph", "Главное крупно и график"),
-                        General::Summary,
-                    ))
-                    .child(way(
-                        "cl-general-figures",
-                        "list",
-                        L("All the figures, as before", "Все цифры, как раньше"),
-                        General::Figures,
-                    ))
-                    .child(ui::vsep(&p).h(px(16.)).mx(px(4.)))
+            .children(ways.then(|| {
+                general_ways(m.prefs.layout.classic.general, &self.model, &p).child(ui::vsep(&p).h(px(16.)).mx(px(4.)))
             }))
             .child(
                 small("cl-dock", dock_icon, dock_hint)
