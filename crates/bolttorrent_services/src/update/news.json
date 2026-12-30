@@ -1,5 +1,200 @@
 [
   {
+    "version": "2.9.4",
+    "date": "2026-12-30",
+    "tagline": [
+      "A new Classic",
+      "Новая «Классика»"
+    ],
+    "cover": {
+      "file": "cover.png",
+      "size": 79852,
+      "sha256": "9aa28df72ceba4502401785b55c88f4962fd15bc7e63ee1fb0b8cfa525b120b3",
+      "width": 1600,
+      "height": 533
+    },
+    "highlights": [
+      {
+        "en": {
+          "title": "Classic has a new look",
+          "text": "The table and the details are sheets on a darker ground, and a row says only what there is to say. **General** opens on a summary: the percentage in large figures, a graph of the speed, the peers and the ratio. Prefer it as it was? **View → Classic as before** brings the old window back in one press, and the same press returns the new one."
+        },
+        "ru": {
+          "title": "У «Классики» новый вид",
+          "text": "Таблица и подробности лежат отдельными листами на тёмном фоне, а в строке только то, о чём есть что сказать. Вкладка **«Общее»** открывается сводкой: крупный процент, график скорости, пиры и рейтинг. Привыкли к прежнему? **«Вид → Классика как раньше»** вернёт старое окно одним нажатием, а второе такое же вернёт новое."
+        },
+        "picture": {
+          "file": "classic.webp",
+          "size": 922204,
+          "sha256": "9a0a154b4ed01364cac0b28cf39776ba679f24c22f86c79787dcdd5f19ad19f2",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "A new episode, the same torrent",
+          "text": "The tracker has a new .torrent with one more episode? **Update the torrent…** puts it in the place of the old one. The files you have stay where they are, under the names you gave them, and only what is new is downloaded."
+        },
+        "ru": {
+          "title": "Новая серия в той же раздаче",
+          "text": "На трекере вышел новый `.torrent`, где на серию больше? **«Обновить раздачу…»** ставит его на место старого. Ваши файлы остаются где лежали, под именами, которые вы им дали, а скачивается только новое."
+        },
+        "picture": {
+          "file": "update.webp",
+          "size": 1811368,
+          "sha256": "bd7782c8e08906c172fdd7dc654c42ec6e799b9ca1f96512dca2ab65500583cc",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Pull the drive out, lose nothing",
+          "text": "When a drive goes away in the middle of a download or a check, BoltTorrent stops with an error and keeps what it knew. Plug it in again and press **Check again**: it reads what is on the disk before it asks anybody for it. Before, it could start again from 0%."
+        },
+        "ru": {
+          "title": "Диск выдернули, загрузка цела",
+          "text": "Если диск пропал посреди загрузки или проверки, BoltTorrent останавливается с ошибкой и помнит, что уже скачано. Подключите диск и нажмите **«Проверить снова»**: сначала программа прочитает то, что на нём лежит, и только потом докачает остальное. Раньше загрузка могла начаться с 0 %."
+        },
+        "picture": {
+          "file": "drive.webp",
+          "size": 2291128,
+          "sha256": "5d4bd10d8bb04057b47487f5ce85eec3db2db47997c8933d6d65e5e81a7a07fe",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "From the list to the file",
+          "text": "**Show in folder** in the menu of a file opens the file manager with that file selected; a folder has **Open folder**. The new **Check files** button over the list checks every file of the torrent."
+        },
+        "ru": {
+          "title": "Из списка прямо к файлу",
+          "text": "**«Показать в папке»** в меню файла открывает папку, где этот файл уже выделен, а у папки есть **«Открыть папку»**. Новая кнопка **«Проверить файлы»** над списком проверяет все файлы раздачи."
+        },
+        "picture": {
+          "file": "folder.webp",
+          "size": 1253956,
+          "sha256": "0c44af1c864a728b0cf428c9172c7b93e406e16e3aa27465ea73f74de8b67172",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "A limit works the moment you pick it",
+          "text": "That holds even while BoltTorrent is adding a torrent of a thousand files on a slow disk. Before, a new limit could wait half a minute for its turn."
+        },
+        "ru": {
+          "title": "Предел скорости действует сразу",
+          "text": "Даже когда BoltTorrent добавляет торрент из тысячи файлов на медленный диск. Раньше новый предел мог ждать своей очереди полминуты."
+        },
+        "picture": {
+          "file": "limit.webp",
+          "size": 1398384,
+          "sha256": "c3ecd061cefa4d7986d326fb6de7fca65e8785fad5e0d526f17e087efb15ebbc",
+          "width": 720,
+          "height": 480
+        }
+      },
+      {
+        "en": {
+          "title": "Add now, choose later",
+          "text": "Press **None** in the add dialog, and the button says **Add paused**, whatever **Start now** says. The torrent waits in the list until you tick files on its **Files** tab and press **Resume**."
+        },
+        "ru": {
+          "title": "Добавить сейчас, выбрать потом",
+          "text": "Нажмите **«Ничего»** в окне добавления, и на кнопке будет **«Добавить на паузе»**, что бы ни стояло у «Начать сразу». Раздача подождёт в списке, пока вы не отметите файлы на вкладке **«Файлы»** и не нажмёте **«Продолжить»**."
+        },
+        "picture": {
+          "file": "later.webp",
+          "size": 1350216,
+          "sha256": "e791c33b457840e804a23b241e909d0d3cd8f7693317cf588dc28d721191ed66",
+          "width": 720,
+          "height": 480
+        }
+      }
+    ],
+    "en": [
+      {
+        "title": "The new Classic",
+        "items": [
+          "**Classic has a new look.** The table and the details lie on a darker ground as sheets of their own, in lemon and blue. A row says only what there is to say: no dashes, a longer bar for what still downloads and none for what is complete, speeds in colour. Every column, button and section is where it was",
+          "The **General** tab of Classic's details opens on a summary: the percentage in large figures, a graph of the speed, the peers and the ratio beside it. With nothing selected it shows all your torrents together. Two signs at the end of the tabs switch between the summary and all the figures in their old order. Where the window is too narrow for them, **Settings → Layout** has the same choice",
+          "Prefer it as it was? **View → Classic as before** brings back the old window, its order and its colours in one press, and the same press returns the new one. The blue and green colours are also a theme of their own in **Settings → Appearance**",
+          "The page you open in a browser follows: its Classic has the same sheets, colours and summary, and is as before where your window is"
+        ]
+      },
+      {
+        "title": "A new version of a torrent",
+        "items": [
+          "A tracker put out a new `.torrent` of a series with one more episode? **Update the torrent…**, in the torrent's menu under **More** (in Classic also in the **Torrent** menu), puts it in the place of the old one. Choose the file or paste the link, and BoltTorrent says what stays, what is new, what is no longer in it and how much it has to read. The files stay where they are, under the names you gave them, with the category, tags, limits and counters. Only what is new is downloaded. Files that left the torrent stay on your disk",
+          "The add dialog says when a torrent looks like an update of one you have, with a button that updates that one. You can still add it separately"
+        ]
+      },
+      {
+        "title": "Your files",
+        "items": [
+          "Unplug a drive in the middle of a download or of a check, and BoltTorrent no longer takes the files on it for missing. Before, it could forget nearly everything it had downloaded and start again from 0 %. It now stops with an error and keeps what it knew. After a crash, a power cut or an unplugged drive it reads what it finds on the disk before it asks anybody for it, and downloads the rest meanwhile",
+          "The menu of a file on the Files tab has **Show in folder**: the file manager opens with that file selected, also while it still has the ending of an unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so",
+          "The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is a drawing without words",
+          "**Delete unticked** on the Files tab does what its question says when some of the files are gone from the disk already. Those that are there are deleted, the others are only marked as deleted, and the files you keep stay complete. Until now nothing was deleted then. If none of them is there, BoltTorrent says so and offers to mark them. Files of which only the parts in the hidden folder are kept are no longer counted",
+          "The percentage of a check counts only what is really read. A torrent with one file of many on the disk stood at 1.6% while that file was at 36%, and then jumped to the end. The same goes for the check of chosen files, of a folder you point at, and for the list of what the disk does"
+        ]
+      },
+      {
+        "title": "Adding, limits and the window",
+        "items": [
+          "Press **None** in the add dialog and the button says **Add paused**, whatever **Start now** says: the torrent waits in the list until you tick files on its **Files** tab and press **Resume**. Before, the button was grey until you unticked **Start now** as well. **Start now** stays as you had it",
+          "`.torrent` files that some sites write a little wrong open now, those from aidoru-online.me among them. BoltTorrent called them damaged because of something it does not need, such as a list of trackers in the wrong form. It passes over that now and takes the main tracker",
+          "A new speed limit works at once, also while BoltTorrent is busy adding a torrent with many files on a slow disk. Before, it could wait for half a minute. The same goes for Quiet mode, the limits of a single torrent, the share limits and the rules for peers",
+          "On Windows, the window returns from the tray on the monitor where you left it even when the monitors use different scales.",
+          "Linux: a new installation keeps `config.toml` in `~/.config/bolttorrent` (or `$XDG_CONFIG_HOME`), apart from your list. One you have already stays where it is and works as before. Move it to the new folder if you like, or let Home Manager make it"
+        ]
+      }
+    ],
+    "ru": [
+      {
+        "title": "Новая «Классика»",
+        "items": [
+          "**У Классики новый вид.** Таблица и подробности лежат отдельными листами на тёмном фоне, цвета лимонный и синий. В строке только то, о чём есть что сказать: прочерков нет, у загрузок полоса длиннее, у скачанного её нет, скорости выделены цветом. Все колонки, кнопки и разделы на прежних местах",
+          "Вкладка **«Общее»** в подробностях Классики открывается сводкой: процент крупно, график скорости, рядом пиры и рейтинг. Если ничего не выбрано, она показывает итог по всем раздачам. Два значка в конце ряда вкладок переключают сводку и все цифры в прежнем порядке. Если в узком окне им нет места, тот же выбор есть в **«Настройки → Раскладка»**",
+          "Привычнее по-старому? **«Вид → Классика как раньше»** одним нажатием возвращает прежнее окно, порядок и цвета, второе нажатие возвращает новое. Сине-зелёные цвета остались и отдельной темой в **«Настройки → Оформление»**",
+          "Страница в браузере не отстаёт: у её Классики те же листы, цвета и сводка, а если окно оставлено «как раньше», такая же и страница"
+        ]
+      },
+      {
+        "title": "Новая версия раздачи",
+        "items": [
+          "На трекере обновили раздачу сериала, и вышел новый `.torrent` с ещё одной серией? **«Обновить раздачу…»** в меню раздачи, в разделе **«Ещё»** (в Классике и в меню **«Раздача»**), ставит его на место старого. Выберите файл или вставьте ссылку, и BoltTorrent скажет, что останется, что нового, чего в раздаче больше нет и сколько придётся прочитать. Файлы лежат где лежали, под именами, которые вы им дали, а категория, метки, пределы и счётчики сохраняются. Качается только новое. Файлы, которых в раздаче больше нет, остаются на диске",
+          "Окно добавления подсказывает, если торрент похож на обновление раздачи из списка, и кнопкой ведёт к её обновлению. Добавить его отдельно по-прежнему можно"
+        ]
+      },
+      {
+        "title": "Ваши файлы",
+        "items": [
+          "Если выдернуть диск посреди загрузки или проверки, BoltTorrent больше не считает файлы на нём пропавшими. Раньше он мог забыть почти всё скачанное и начать с 0 %. Теперь он останавливается с ошибкой и помнит, что было. После сбоя, отключения света или выдернутого диска он сначала читает то, что нашёл на диске, и только потом просит это у других, а остальное тем временем качает",
+          "В меню файла на вкладке «Файлы» есть **«Показать в папке»**: открывается проводник, и файл в нём выделен, даже если он ещё не докачан и имя у него с другим окончанием. В меню папки есть **«Открыть папку»**. Если на диске этого нет, открывается ближайшая папка выше, и BoltTorrent об этом говорит",
+          "На вкладке «Файлы» рядом с «Удалить неотмеченные» и «Переименовать файлы…» есть кнопка **«Проверить файлы»**. Она проверяет все файлы раздачи. В узкой панели от неё остаётся один значок",
+          "**«Удалить неотмеченные»** на вкладке «Файлы» делает то, о чём спрашивает, даже если части файлов на диске уже нет. Те, что есть, удаляются, остальные только отмечаются удалёнными, а ваши файлы остаются полными. Раньше в таком случае не удалялось ничего. Если на диске нет ни одного, BoltTorrent так и скажет и предложит их отметить. Файлы, от которых хранятся только части в скрытой папке, больше не считаются",
+          "Процент проверки считается только от того, что правда читается. Раньше раздача, у которой на диске один файл из многих, показывала 1,6%, когда этот файл был проверен на 36%, а потом сразу прыгала к концу. То же с проверкой выбранных файлов и указанной папки и в списке дел диска"
+        ]
+      },
+      {
+        "title": "Добавление, пределы и окно",
+        "items": [
+          "Нажмите «Ничего» в окне добавления, и кнопка скажет «Добавить на паузе», даже если стоит галочка «Начать сразу»: торрент ждёт в списке, пока вы не отметите файлы на его вкладке «Файлы» и не нажмёте «Продолжить». Раньше кнопка оставалась серой, пока не снимешь и «Начать сразу». Сама галочка остаётся как была",
+          "Открываются файлы `.torrent`, которые некоторые сайты пишут с небольшой ошибкой, например aidoru-online.me. BoltTorrent называл их повреждёнными из-за того, что ему не нужно, скажем списка трекеров не в том виде. Теперь он это пропускает и берёт главный трекер",
+          "Новый предел скорости действует сразу, даже если в это время BoltTorrent добавляет раздачу из множества файлов на медленном диске. Раньше его приходилось ждать до полуминуты. То же с тихим режимом, пределами отдельной раздачи, пределами раздачи по рейтингу и времени и правилами для пиров",
+          "В Windows окно возвращается из трея на тот монитор, на котором вы его оставили, даже если у мониторов разный масштаб.",
+          "Linux: при новой установке `config.toml` лежит в `~/.config/bolttorrent` (или в `$XDG_CONFIG_HOME`), отдельно от списка раздач. Тот, что у вас уже есть, остаётся на месте и работает как раньше. Можно перенести его в новую папку самому или поручить это Home Manager"
+        ]
+      }
+    ]
+  },
+  {
     "version": "2.9.3",
     "date": "2026-12-29",
     "tagline": [
@@ -868,127 +1063,6 @@
     "ru": []
   },
   {
-    "version": "2.8.2",
-    "date": "2026-12-25",
-    "tagline": [
-      "Every torrent has a face",
-      "У каждой раздачи своё лицо"
-    ],
-    "cover": {
-      "file": "cover.png",
-      "size": 81287,
-      "sha256": "91c145063b1e6f00a80386df4ed3ed701c8977d724ad3d9031baa771190a5a9f",
-      "width": 1600,
-      "height": 556
-    },
-    "highlights": [
-      {
-        "en": {
-          "title": "The rows tell their day",
-          "text": "A picture of what is inside, how much you sent and who is connected now. The columns over the bar are the last 24 hours, and at its end stands what the torrent grows into next. A quiet one says when it was last taken."
-        },
-        "ru": {
-          "title": "Строки рассказывают, как прошёл день",
-          "text": "В строке видно, что внутри, сколько вы отдали и кто подключён сейчас. Столбики над полоской — последние сутки, а в конце стоит то, чем раздача станет дальше. Тихая раздача говорит, когда её качали в последний раз."
-        },
-        "picture": {
-          "file": "rows.webp",
-          "size": 2267470,
-          "sha256": "55e3f94bdc0ce1f56f373242fd5e832385c408a3067b35b97067122947ec6927",
-          "width": 720,
-          "height": 480
-        }
-      },
-      {
-        "en": {
-          "title": "Your VPN, for torrents only",
-          "text": "**Settings → VPN** finds the VPN on your computer. Or drop a WireGuard or AmneziaWG file on the window: BoltTorrent connects it by itself, without a driver or administrator rights, and the rest of your computer stays outside. How it works"
-        },
-        "ru": {
-          "title": "Свой VPN, только для торрентов",
-          "text": "Страница «VPN» в настройках сама находит VPN на компьютере. Можно и перетащить на окно файл WireGuard или AmneziaWG: BoltTorrent подключит его сам, без драйвера и прав администратора, а остальной компьютер останется вне VPN."
-        },
-        "picture": {
-          "file": "vpn.webp",
-          "size": 4354484,
-          "sha256": "428af855d4e32ce3ebe4c1dba50c7101ed285dda3726e7508e463ebf9aabb4b0",
-          "width": 720,
-          "height": 480
-        }
-      },
-      {
-        "en": {
-          "title": "Drag your speed",
-          "text": "The speed menu has a slider for download and one for upload. The speed you have now lies on the same scale, and what a limit would take off it turns amber while you drag. One press brings the old limit back."
-        },
-        "ru": {
-          "title": "Скорость ползунком",
-          "text": "В меню скорости один ползунок для приёма и один для отдачи. На той же шкале видна нынешняя скорость, и то, что предел от неё отрежет, желтеет, пока вы ведёте. Прежний предел возвращается одним нажатием."
-        },
-        "picture": {
-          "file": "speed.webp",
-          "size": 1581506,
-          "sha256": "d3bb13ead9051208a898306d5b04c92430312bcb3a7c5a343abbe2212a2438a5",
-          "width": 720,
-          "height": 480
-        }
-      },
-      {
-        "en": {
-          "title": "Trophies that play",
-          "text": "Point at any of the 64 and it does something of its own: a rocket loops the loop, a planet twirls its ring. The steps of one thing are one path now, and the nearest awards stand on top."
-        },
-        "ru": {
-          "title": "Трофеи, которые играют",
-          "text": "Наведите мышь на любой из 64, и он покажет что-то своё: ракета сделает мёртвую петлю, планета крутанёт кольцо. Ступени одного дела собраны в один путь, а ближайшие награды стоят наверху."
-        },
-        "picture": {
-          "file": "awards.webp",
-          "size": 3056170,
-          "sha256": "23738a2d615044cb6ef1274b52e7c1d14d8a2994e3ab83e8543a311c35903d07",
-          "width": 720,
-          "height": 480
-        }
-      },
-      {
-        "en": {
-          "title": "One huge day hides nothing",
-          "text": "In Statistics its column is cut, and the scale says how far it really goes. Pull along the days to add them up. A star marks the best one, a small cup the day of an award."
-        },
-        "ru": {
-          "title": "Один огромный день ничего не прячет",
-          "text": "В статистике его столбик срезан, а шкала говорит, сколько там на самом деле. Протяните мышью по дням, чтобы сложить их. Звезда отмечает лучший день, кубок — день награды."
-        },
-        "picture": {
-          "file": "stats.webp",
-          "size": 803132,
-          "sha256": "528bb01d2afed9885608b37d32b00f68eb9dabcce626552057075cd5cb37714a",
-          "width": 720,
-          "height": 480
-        }
-      },
-      {
-        "en": {
-          "title": "What comes next",
-          "text": "With no torrent selected, the column beside the list says what needs attention, what finishes next and at what time, and what is done. The rules for new downloads are changed right there."
-        },
-        "ru": {
-          "title": "Что будет дальше",
-          "text": "Когда торрент не выбран, колонка рядом со списком говорит, что требует внимания, что скачается следующим и во сколько, что уже готово. Правила для новых загрузок меняются прямо там."
-        },
-        "picture": {
-          "file": "column.webp",
-          "size": 1100428,
-          "sha256": "ab3bbefda3c9805092d7d00ed9b1cbc9f33a36e390bfecc717f5635dffc2074a",
-          "width": 720,
-          "height": 480
-        }
-      }
-    ],
-    "en": [],
-    "ru": []
-  },
-  {
     "version": "2.8.1",
     "date": "2026-12-24",
     "tagline": [
@@ -1072,107 +1146,7 @@
         }
       }
     ],
-    "en": [
-      {
-        "title": "Seeding and limits",
-        "items": [
-          "With “Seed at once, check each piece on its first upload”, or after “Mark as complete”, BoltTorrent now remembers after a restart which pieces it has checked. While a file keeps its place, its size and its modification time, the checked pieces are not read again before they are sent, so a long list on hard disks no longer starts over after each restart or update. Pieces read by a full check or checked as they were downloaded count too. After a pause nothing is read twice either.",
-          "Torrents brought over from qBittorrent follow their category and Settings where their limits there were \"Default\", now and when you change them later. Before, each of them got limits of its own, and a change in the category did nothing for it. Where qBittorrent's share limits differ from the ones here, the import names both and offers a tick that takes them into Settings.",
-          "A category's options say how many of its torrents have share limits of their own: a change there does nothing for those. One button lets them all follow the category, for example the ones an earlier import from qBittorrent gave such limits, and \"Undo\" gives each its own back.",
-          "\"Category, tags, limits\" for several torrents also sets what happens at the share limit, \"As in the category\" included.",
-          "A torrent that stands stopped at its share limit starts again when what happens there becomes super seeding, in its own options, in its category or in Settings, and it keeps its limits. Until now only resuming it by hand helped, and that took its limits away."
-        ]
-      },
-      {
-        "title": "The Web UI",
-        "items": [
-          "The Web UI has its own choice of theme: light, dark or as on the device, and any of BoltTorrent's themes. Each browser keeps its own, so a phone and a computer can look different. \"As in BoltTorrent\" goes back to the themes of the window.",
-          "The text of the Web UI can be smaller or larger, from 90 to 130 %, and in another font: Inter as before, the one of the device, or any font installed there. Rows, columns and windows grow with it.",
-          "In the Web UI you can add trackers to a torrent, or to several at once, change the address of a tracker and remove one. A personal key in an address stays off the screen until you change that address.",
-          "The Web UI's settings have the trackers that are added to every new download: a switch and the list, as in the window."
-        ]
-      },
-      {
-        "title": "Search",
-        "items": [
-          "Search plugins go in several at once (Search → **Where to search…** → **Add a site**): pick as many .py files as you like, drop them on that window, or paste a link on each line. One that doesn't go in stops none of the others; it is named with the reason, and its link stays in the box (#74)."
-        ]
-      },
-      {
-        "title": "Languages and Linux",
-        "items": [
-          "BoltTorrent speaks Italian: Settings → General → Language.",
-          "On Linux BoltTorrent also comes as a Flatpak bundle, for x86-64 and 64-bit ARM: one file to install on any distribution with Flatpak. It tells you about new versions, like the other packages."
-        ]
-      },
-      {
-        "title": "Faster and steadier",
-        "items": [
-          "Changing **Peers in total** no longer restarts anything: the peers that fit stay connected, and those over the new limit that gave and took least are let go (#69).",
-          "The window no longer waits for the disk after you pick a torrent or move a window. BoltTorrent remembers both for the next start, and on a hard disk, or a busy one, writing that down could hold the window for a moment after each click.",
-          "Encrypted connections, which most peers use, take less of the processor: their cipher works about 1.4 times as fast."
-        ]
-      },
-      {
-        "title": "Fixed",
-        "items": [
-          "When a setting does restart the downloads or Air, they come back on the port they had. BoltTorrent could take its own port, not closed yet, for another program's and switch to a random one that the router doesn't forward (#69).",
-          "A change of the Web UI's password or address could also cut off a page that was opened right after it.",
-          "On Windows the mark that a file came from the internet no longer changes the file's modification time. It stays the time the download was written.",
-          "In a small window of Tablo the progress bars no longer leave only “fiel…” of long names, and the button “Add” is not cut off beside the details in a Mac's smallest window: it becomes a plus."
-        ]
-      }
-    ],
-    "ru": [
-      {
-        "title": "Раздача и пределы",
-        "items": [
-          "С настройкой «Раздавать сразу, проверяя кусок при первой отдаче» и после «Отметить завершённой…» BoltTorrent и после перезапуска помнит, какие куски уже проверил. Пока файл лежит на том же месте, а его размер и время изменения прежние, проверенные куски не читаются ещё раз перед отдачей: большой список на жёстких дисках не проверяется заново после каждого запуска или обновления. Засчитываются и куски, прочитанные полной проверкой или проверенные при скачивании. После паузы ничего не читается второй раз.",
-          "Раздачи, перенесённые из qBittorrent, следуют своей категории и настройкам, если там у них стояло «По умолчанию»: и сейчас, и когда вы поменяете их потом. Раньше каждая получала собственные пределы, и правка категории на неё не действовала. Если пределы раздачи в qBittorrent другие, чем здесь, перенос показывает и те, и другие и предлагает галочкой взять их в настройки.",
-          "В параметрах категории видно, у скольких её раздач свои пределы: на них правки категории не действуют. Одна кнопка возвращает их под категорию, например те, которым такие пределы записал прежний перенос из qBittorrent, а «Отменить» отдаёт каждой её собственные.",
-          "В окне «Категория, метки, пределы» для нескольких раздач теперь задаётся и действие на пределе, в том числе «Как в категории».",
-          "Раздача, которая встала на своём пределе, снова раздаёт, если действием на пределе стал суперсид: в её параметрах, в её категории или в настройках. Пределы остаются при ней. Раньше помогало только продолжить её вручную, а это снимало с неё все пределы."
-        ]
-      },
-      {
-        "title": "Веб-интерфейс",
-        "items": [
-          "Тему веб-интерфейса можно выбрать на самой странице: светлая, тёмная или как на устройстве, и любая из тем BoltTorrent. Каждый браузер помнит свою, поэтому телефон и компьютер могут выглядеть по-разному. «Как в BoltTorrent» возвращает темы окна.",
-          "Текст веб-интерфейса можно сделать мельче или крупнее, от 90 до 130 %, и выбрать другой шрифт: прежний Inter, шрифт устройства или любой, который на нём установлен. Строки, колонки и окна растут вместе с текстом.",
-          "В веб-интерфейсе можно добавлять трекеры торренту или сразу нескольким, менять адрес трекера и убирать лишние. Личный ключ из адреса не виден на экране, пока вы не начнёте этот адрес менять.",
-          "В настройках веб-интерфейса появились трекеры, которые добавляются к каждой новой загрузке: переключатель и список, как в окне."
-        ]
-      },
-      {
-        "title": "Поиск",
-        "items": [
-          "Поисковые плагины можно ставить сразу по несколько (Поиск → **Где искать…** → **Добавить сайт**): выберите сколько угодно файлов .py, перетащите их на это окно или вставьте ссылки, по одной в строке. Если какой-то не установился, остальным это не мешает: он назван вместе с причиной, а его ссылка остаётся в поле (#74)."
-        ]
-      },
-      {
-        "title": "Языки и Linux",
-        "items": [
-          "BoltTorrent говорит по-итальянски: «Настройки → Общие → Язык».",
-          "На Linux BoltTorrent есть и в виде Flatpak, для x86-64 и 64-битных ARM: один файл, который ставится на любой дистрибутив с Flatpak. О новых версиях он сообщает, как и другие пакеты."
-        ]
-      },
-      {
-        "title": "Быстрее и ровнее",
-        "items": [
-          "Если сменить **Пиров всего**, ничего больше не перезапускается: пиры, которые помещаются, остаются, а из лишних отключаются те, с кем меньше всего обменялись (#69).",
-          "Окно больше не ждёт диск, когда вы выбираете раздачу или двигаете окно. BoltTorrent запоминает и то и другое до следующего запуска, и на жёстком или занятом диске эта запись могла на мгновение задержать окно после каждого щелчка.",
-          "Шифрованные соединения, а таких у пиров большинство, меньше нагружают процессор: их шифр работает примерно в 1,4 раза быстрее."
-        ]
-      },
-      {
-        "title": "Исправлено",
-        "items": [
-          "Если настройка всё же перезапускает загрузки или Эфир, они возвращаются на тот же порт. Раньше BoltTorrent мог принять свой ещё не закрытый порт за чужой и перейти на случайный, который роутер не пробрасывает (#69).",
-          "После смены пароля или адреса веб-интерфейс мог оборвать и страницу, открытую сразу после этого.",
-          "На Windows отметка о том, что файл скачан из интернета, больше не меняет время изменения файла: остаётся время, когда его дописала загрузка.",
-          "В маленьком окне «Табло» полосы прогресса больше не оставляют от длинных названий одно «fiel…», а кнопка «Добавить» рядом с подробностями в самом маленьком окне Mac не обрезается: от неё остаётся плюс."
-        ]
-      }
-    ]
+    "en": [],
+    "ru": []
   }
 ]
