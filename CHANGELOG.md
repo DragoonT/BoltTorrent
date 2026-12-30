@@ -36,6 +36,11 @@ items into the signed update file. -->
   unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so
 - The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is
   a drawing without words
+- A tracker put out a new `.torrent` of a series with one more episode? **Update the torrent…**, in the torrent's menu under **More** (in Classic also in
+  the **Torrent** menu), puts it in the place of the old one. Choose the file or paste the link, and BoltTorrent says what stays, what is new, what is no
+  longer in it and how much it has to read. The files stay where they are, under the names you gave them, with the category, tags, limits and counters. Only
+  what is new is downloaded. Files that left the torrent stay on your disk
+- The add dialog says when a torrent looks like an update of one you have, with a button that updates that one. You can still add it separately
 
 ## 2.9.3 — 2026-12-29
 

@@ -12,7 +12,7 @@ const LONG_EN: &str = "How the keeper, his niece, a postman from the mainland an
 const LONG_RU: &str = "О том, как смотритель, его племянница, почтальон с материка и две козы искали пропавшую лодку, а нашли старую карту, банку варенья, чужой якорь и письмо, которое тридцать лет никто не решался открыть и прочитать вслух";
 
 /// Names of files are no words of the window: nobody translates them, and the engine reads the numbers of these two languages.
-fn ours<'a>(en: &'a str, ru: &'a str) -> &'a str {
+pub(super) fn ours<'a>(en: &'a str, ru: &'a str) -> &'a str {
     if lang() == Lang::Ru { ru } else { en }
 }
 

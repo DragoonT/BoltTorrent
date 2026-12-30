@@ -42,6 +42,8 @@ pub struct Dialogs {
     pub speeds: Option<SpeedAsk>,
     /// «Заменить адрес трекера» for these torrents (issue #28).
     pub replacing_trackers: Option<Vec<String>>,
+    /// "Update the torrent" (issue #196).
+    pub updating: Option<UpdateAsk>,
     /// "Rename files" of a torrent (issue #170).
     pub rename_files: Option<RenameFiles>,
     /// The settings go into a file, or come from one (issue #37).
@@ -55,6 +57,13 @@ pub struct Dialogs {
     pub news: Option<NewsOf>,
     /// The full-window choice between the two looks is on screen.
     pub picking_look: bool,
+}
+
+/// "Update the torrent" of `hash`: with the new one known already, or to be chosen there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UpdateAsk {
+    pub hash: String,
+    pub source: Option<crate::api::Source>,
 }
 
 impl Dialogs {
@@ -71,6 +80,7 @@ impl Dialogs {
             || self.create_open
             || self.add_peers_for.is_some()
             || self.replacing_trackers.is_some()
+            || self.updating.is_some()
             || self.rename_files.is_some()
             || self.settings_file.is_some()
             || self.session_stats_open
@@ -97,6 +107,7 @@ impl Dialogs {
         self.create_open = false;
         self.add_peers_for = None;
         self.replacing_trackers = None;
+        self.updating = None;
         self.rename_files = None;
         self.settings_file = None;
         self.session_stats_open = false;
@@ -119,6 +130,7 @@ impl Dialogs {
             || self.removing.take().is_some()
             || self.add_peers_for.take().is_some()
             || self.replacing_trackers.take().is_some()
+            || self.updating.take().is_some()
             // It asks first when something typed there would be lost.
             || self.rename_files.as_mut().map(|r| r.closing = true).is_some()
             || std::mem::take(&mut self.session_stats_open)
@@ -362,6 +374,12 @@ impl AppModel {
     /// Opens «Заменить адрес трекера» for these torrents, or closes it with `None`.
     pub fn ask_replace_trackers(&mut self, hashes: Option<Vec<String>>, cx: &mut Context<Self>) {
         self.dialogs.replacing_trackers = hashes.filter(|h| !h.is_empty());
+        cx.notify();
+    }
+
+    /// Opens "Update the torrent" for this one, or closes it with `None`.
+    pub fn ask_update(&mut self, ask: Option<UpdateAsk>, cx: &mut Context<Self>) {
+        self.dialogs.updating = ask;
         cx.notify();
     }
 

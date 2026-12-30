@@ -64,6 +64,7 @@ mod full;
 mod again;
 mod links;
 mod trend;
+mod update_torrent;
 mod search_plugins;
 pub use search_plugins::PLUGINS;
 mod checks;

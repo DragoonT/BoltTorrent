@@ -5,6 +5,7 @@ use super::*;
 /// mulberry32, exactly as mock.ts has it (32-bit wrapping arithmetic of `Math.imul`).
 pub(super) struct Rng(u32);
 
+#[derive(Clone)]
 pub(super) struct MockFile {
     pub(super) path: Vec<String>,
     pub(super) length: u64,

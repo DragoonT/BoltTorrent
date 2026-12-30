@@ -45,6 +45,8 @@ mod several;
 mod hand;
 /// What was chosen, for the dialog that comes back after a refusal.
 mod kept;
+/// It looks like a new version of one in the list.
+mod newer;
 pub use kept::Kept;
 /// The folder it goes into, and what the disk says of it.
 pub(crate) mod folder;
@@ -1253,7 +1255,7 @@ impl Render for GateView {
             scroll_body().child(self.render_source(&p, window, cx))
         } else if self.at.is_some() {
             // One of the list: what it is made of. Where and how it goes is said for all of them.
-            let b = div().flex_shrink_0().children(self.render_back(&p, cx));
+            let b = div().flex_shrink_0().children(self.render_back(&p, cx)).children(self.render_newer(&self.one, &p, cx));
             let files = self.render_files(true, &p, window, cx);
             scroll_body().child(b).children(files)
         } else {
@@ -1275,6 +1277,7 @@ impl Render for GateView {
             if let Some(e) = &self.one.error {
                 b = b.child(self.render_error(e, &p, cx));
             }
+            b = b.children(self.render_newer(&self.one, &p, cx));
             b = b.children(self.render_twin(&p, cx));
             let known = preview.is_some() && !self.one.loading && already.is_none();
             if air && known {

@@ -61,6 +61,7 @@ use crate::{
 use adding::Adding;
 use details::DetailsPanes;
 use dialogs::{Dialogs, FixesList};
+pub use dialogs::UpdateAsk;
 use folders::FoldersSeen;
 use handed::Resume;
 use journal::{JournalState, RanksState};
@@ -528,6 +529,9 @@ impl AppModel {
         }
         if self.dialogs.add_peers_for.as_ref().is_some_and(|h| !here(h)) {
             self.dialogs.add_peers_for = None;
+        }
+        if self.dialogs.updating.as_ref().is_some_and(|u| !here(&u.hash)) {
+            self.dialogs.updating = None;
         }
         if self.dialogs.rename_files.as_ref().is_some_and(|r| !here(&r.hash)) {
             self.dialogs.rename_files = None;

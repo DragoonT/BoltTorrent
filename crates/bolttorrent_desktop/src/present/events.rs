@@ -5,7 +5,9 @@ use super::*;
 /// [`event_text`] of an event known by its kind and its text alone.
 pub fn event_words(kind: EventKind, text: &str) -> String {
     /// How such a one begins.
-    const CHECK_SAYS: [&str; 4] = [
+    const CHECK_SAYS: [&str; 5] = [
+        // A new version took its place (issue #196).
+        "Updated with a new torrent",
         // Marked complete without a check (issue #29): no check was done.
         "Marked complete by hand",
         // Found under other names (issues #43 and #44): which, and what was left alone.

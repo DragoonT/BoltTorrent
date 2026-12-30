@@ -61,6 +61,22 @@ impl TorrentsApi for DemoCalls {
         })
     }
 
+    fn update_plan(&self, hash: &str, source: Source) -> Call<UpdatePlan> {
+        let hash = hash.to_owned();
+        let ms = if matches!(source, Source::File(_)) { 250 } else { 1400 };
+        self.later(ms, move |s| s.update_plan(&hash, &source))
+    }
+
+    fn update_torrent(&self, hash: &str, source: Source) -> Call<UpdatePlan> {
+        let hash = hash.to_owned();
+        self.later(200, move |s| s.update_torrent(&hash, &source))
+    }
+
+    fn likely_update_of(&self, offered: &Preview, _folder: String) -> Call<Option<String>> {
+        let offered = offered.clone();
+        self.now(move |s| Ok(s.likely_update_of(&offered)))
+    }
+
     fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch> {
         self.now(|s| Ok(s.set_paused_many(&hashes, paused)))
     }

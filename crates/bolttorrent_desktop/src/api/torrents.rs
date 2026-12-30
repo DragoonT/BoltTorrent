@@ -3,7 +3,7 @@
 
 use super::{
     AddRequest, Batch, Call, CompleteReport, Created, CreateRequest, InUse, Kind, Preview,
-    SeedLimits, ShareTry, Source, TorrentInfo, TorrentMeta, TorrentTry,
+    SeedLimits, ShareTry, Source, TorrentInfo, TorrentMeta, TorrentTry, UpdatePlan,
 };
 
 pub trait TorrentsApi: Send + Sync + 'static {
@@ -11,6 +11,12 @@ pub trait TorrentsApi: Send + Sync + 'static {
     fn preview(&self, source: Source, air_folder: Option<String>, kind: Kind) -> Call<Preview>;
     /// Returns the info hash of the added torrent.
     fn add(&self, req: AddRequest) -> Call<String>;
+    /// Issue #196: what a new .torrent would change for a download. Changes nothing.
+    fn update_plan(&self, hash: &str, source: Source) -> Call<UpdatePlan>;
+    /// The torrent of `source` takes the place of the download, which keeps its files and all that was set for it.
+    fn update_torrent(&self, hash: &str, source: Source) -> Call<UpdatePlan>;
+    /// Which download in the list this one is probably a new version of. `folder`: where it would go.
+    fn likely_update_of(&self, offered: &Preview, folder: String) -> Call<Option<String>>;
     /// Pauses or resumes one torrent, or several at once. Those past their share limits are not
     /// resumed but told (`Batch::past_limit`, `Engine::resume`): the window asks about them.
     fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch>;

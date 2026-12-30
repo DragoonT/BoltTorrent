@@ -462,6 +462,53 @@ const SAYS: &[(&str, &str)] = &[
         "Its files were found under the names they have on the disk in {}, {} of {}. Nothing was renamed or moved",
         "Файлы нашлись под теми именами, какие у них на диске, в {}, {} из {}. Ничего не переименовано и не перенесено",
     ),
+    // "Update the torrent…" (issue #196): what it did, and why it cannot be done.
+    (
+        "Updated with a new torrent. It took the place of \"{}\" (files that stay {}, new {}, no longer in it {})",
+        "Раздача обновлена, новая встала на место «{}» (файлов осталось {}, новых {}, больше нет в раздаче {})",
+    ),
+    (
+        "This is the torrent that is in the list already, so there is nothing to update",
+        "Это та же раздача, которая уже в\u{a0}списке, обновлять нечего",
+    ),
+    (
+        "One of the two torrents is a single file and the other a folder of files. Add the new one as a separate torrent",
+        "Одна из раздач состоит из одного файла, а\u{a0}другая из папки с\u{a0}файлами. Добавьте новую как отдельную",
+    ),
+    (
+        "The new torrent has none of the files of this one. Add it as a separate torrent",
+        "В\u{a0}новой раздаче нет ни одного файла из этой. Добавьте её как отдельную",
+    ),
+    (
+        "A new file of the torrent would lie in the place of {}, which is no longer in it. Rename that file first",
+        "Новый файл раздачи лёг бы на место {}, которого в\u{a0}ней больше нет. Сначала переименуйте этот файл",
+    ),
+    (
+        "A new file of the torrent would lie in the place of {}, which belongs to \"{}\". Move one of the two torrents to another folder first",
+        "Новый файл раздачи лёг бы на место {} из раздачи «{}». Сначала перенесите одну из двух раздач в\u{a0}другую папку",
+    ),
+    (
+        "The drive with the files of this torrent is not there. Connect it and try again",
+        "Диск с\u{a0}файлами этой раздачи не подключён. Подключите его и\u{a0}попробуйте снова",
+    ),
+    (
+        "Air seeds your files as they are. Only a download can be updated",
+        "Эфир раздаёт ваши файлы как есть. Обновить можно только загрузку",
+    ),
+    ("The list is still being opened. Try again in a moment", "Список ещё открывается. Попробуйте через минуту"),
+    (
+        "This torrent waits for your word about the files in its folder. Decide that first",
+        "Раздача ждёт вашего решения о\u{a0}файлах в\u{a0}её папке. Сначала решите это",
+    ),
+    (
+        "The files of this torrent are on their way to another folder. Wait until all of them are there",
+        "Файлы этой раздачи ещё переносятся в\u{a0}другую папку. Подождите, пока перенесутся все",
+    ),
+    (
+        "\"{}\" is in the list already as a torrent of its own. Remove one of the two first",
+        "«{}» уже есть в\u{a0}списке отдельной раздачей. Сначала уберите одну из двух",
+    ),
+    ("The torrent changed in the meantime. Try again", "Раздача за это время изменилась. Попробуйте ещё раз"),
     // The same for parts of files that are not downloaded (issue #54).
     (
         "Parts of {} files that are not downloaded were found in the folder .unwanted, pieces that need no download {}. Second copies made by BoltTorrent deleted {}",

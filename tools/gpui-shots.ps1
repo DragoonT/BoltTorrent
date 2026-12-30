@@ -66,6 +66,10 @@ $views = [ordered]@{
     # «Создать .torrent»: a folder shared by link.
     "intake-share"   = "mode=intake&open=share"
     "intake-remove"  = "mode=intake&open=remove&pick=sintel"
+    # Issue #196: a new .torrent in the place of one in the list, and the add dialog that knows it for one.
+    "update-torrent"         = "mode=intake&scenario=season&open=update&pick=Keeper&src=C:\t\gone read.torrent"
+    "update-torrent-classic" = "look=classic&mode=intake&scenario=season&open=update&pick=Harbour"
+    "gate-newer"             = "mode=intake&scenario=season&open=gate&src=C:\t\Harbour sounds (new version).torrent"
     # The dialogs, Statistics and Awards at the biggest text; meant for -Width 960 -Height 640.
     "gate-large"          = "mode=intake&open=gate&appearance={'text_size':125}"
     "source-large"        = "mode=intake&open=gate&src=none&appearance={'text_size':125}"
