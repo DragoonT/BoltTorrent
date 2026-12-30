@@ -756,7 +756,7 @@ pub(super) mod tests {
                 (s.behaviour.verify_on_upload, s.behaviour.trust_after_sample) = (each, sample);
                 Ok(())
             };
-            sh.update_settings(change).await.unwrap();
+            sh.settings_in_turn(change).await.unwrap();
             assert_eq!(session.trusts_after_sample(), each && sample, "{each} {sample}");
             let settings = sh.store.lock().settings.clone();
             for kind in [Kind::Intake, Kind::Air] {

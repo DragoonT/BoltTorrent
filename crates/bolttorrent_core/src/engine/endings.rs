@@ -30,7 +30,7 @@ impl Engine {
     /// whether they get one). The unfinished files there are now are renamed within a second.
     pub fn set_incomplete_suffix(&self, suffix: String) -> Answer<()> {
         let suffix = suffix.trim().to_owned();
-        self.update_settings(move |s| {
+        self.settings_in_turn(move |s| {
             disk::validate_incomplete_suffix(&suffix)?;
             s.incomplete_suffix = suffix;
             Ok(())

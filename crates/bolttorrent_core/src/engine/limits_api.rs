@@ -11,7 +11,7 @@ impl Engine {
     /// The share limit action, inactive seeding time, "match all", the overall queue cap and
     /// the slow-torrent exemption.
     pub fn set_share_settings(&self, share: ShareSettings) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_at_once(move |settings| {
             settings.share = share.validated()?;
             Ok(())
         })
@@ -19,7 +19,7 @@ impl Engine {
 
     /// qBittorrent's global share limits become the ones of Settings (`GlobalLimits::beside`).
     pub fn take_share_limits(&self, limits: crate::qb_import::GlobalLimits) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_at_once(move |settings| {
             limits.put_into(settings);
             Ok(())
         })
@@ -28,7 +28,7 @@ impl Engine {
     /// Rate-limit rules, upload slots, outgoing connections of finished downloads and the
     /// request cap. The running sessions take them at once.
     pub fn set_peer_rules(&self, rules: PeerRules) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_at_once(move |settings| {
             settings.rules = rules.validated()?;
             Ok(())
         })
@@ -37,7 +37,7 @@ impl Engine {
     /// The Quiet mode's upload and download limits, KiB/s; None (or 0) = as before (upload:
     /// `quiet_upload_kib` of config.toml; download: the Full mode's limit).
     pub fn set_alt_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_at_once(move |settings| {
             settings.alt = AltSpeed {
                 up_kib: up_kib.filter(|&k| k > 0),
                 down_kib: down_kib.filter(|&k| k > 0),
@@ -99,7 +99,7 @@ impl Engine {
     /// becomes their own ("stop", if that one removes).
     pub fn keep_at_limit(&self, hashes: Vec<String>) -> Answer<()> {
         self.run(|sh| async move {
-            let _guard = sh.op_lock.lock().await;
+            // Not behind the change of a limit that comes after it, which is in force at once.
             sh.commit(|store| {
                 let mut was = Was::default();
                 for seed in store.seeds.iter_mut().filter(|s| hashes.contains(&s.info_hash)) {
@@ -139,7 +139,7 @@ impl Engine {
 }
 
 impl Shared {
-    async fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> anyhow::Result<()> {
+    pub(super) async fn set_share_limits(&self, hash: &str, limits: SeedLimits) -> anyhow::Result<()> {
         if let LimitChoice::Own(r) = limits.ratio {
             validate_ratio(Some(r))?;
         }
@@ -159,7 +159,6 @@ impl Shared {
     }
 
     async fn follow_category(&self, category: &str) -> anyhow::Result<Vec<OwnLimits>> {
-        let _guard = self.op_lock.lock().await;
         let mut own = Vec::new();
         self.change_many_limits(|seed| {
             let limits = seed.share_limits();
@@ -177,12 +176,14 @@ impl Shared {
             its
         })
         .await?;
-        self.finish_action(Kind::Intake).await?;
+        self.publish();
+        self.settle_if_free(Kind::Intake).await;
         Ok(own)
     }
 
     async fn restore_own_limits(&self, own: Vec<OwnLimits>) -> anyhow::Result<()> {
         let own: HashMap<&str, &OwnLimits> = own.iter().map(|o| (o.info_hash.as_str(), o)).collect();
+        // In its turn: it turns super seeding off in the session too, which the queue turns on.
         let _guard = self.op_lock.lock().await;
         let mut plain = Vec::new();
         self.change_many_limits(|seed| {
@@ -208,8 +209,8 @@ impl Shared {
         self.finish_action(Kind::Intake).await
     }
 
-    /// `change_limits` for many, saved once: `change` says which it changed. Call with `op_lock`
-    /// held and `finish_action` after it.
+    /// `change_limits` for many, saved once: `change` says which it changed. The queue
+    /// has to look at them after it.
     async fn change_many_limits(
         &self,
         mut change: impl FnMut(&mut Seed) -> bool,
@@ -236,15 +237,6 @@ impl Shared {
             Ok(Change::Made((), |store: &mut Store, ()| was.put_back(store)))
         })
         .await
-    }
-
-    /// Gives the running sessions the rules from `settings`.
-    pub(super) fn apply_peer_rules(&self, settings: &crate::store::EngineSettings) {
-        for kind in [Kind::Air, Kind::Intake] {
-            if let Some(session) = self.session(kind) {
-                session.set_peer_rules(settings.rules.for_session(kind));
-            }
-        }
     }
 
     /// The rules a new session of `kind` starts with.
@@ -297,7 +289,8 @@ impl Shared {
     }
 
     /// Settings, selection and pause ownership can change while a removal waits its turn.
-    /// Revalidate under the same lock as deletion, including the exact action requested.
+    /// Revalidate under the same lock as deletion, including the exact action requested. A limit changes
+    /// also while that lock is held: the last look is the one that takes it off the list.
     pub(super) async fn remove_at_limit(&self, hash: &str, files: bool) -> anyhow::Result<()> {
         let _in_flight = self.moves_in_flight.read().await;
         let guard = self.op_lock.lock().await;
@@ -308,20 +301,22 @@ impl Shared {
         let Ok(seed) = self.seed(hash) else {
             return Ok(());
         };
-        let limits = crate::share::resolve(&seed, &self.store.lock().settings);
         let requested = if files {
             ShareAction::RemoveWithFiles
         } else {
             ShareAction::Remove
         };
         let bytes = super::selected_seed_bytes(&seed, &self.metadata.lock());
-        if seed.kind == Kind::Intake
-            && seed.pause_reason == Some(PauseReason::Ratio)
-            && seed.finished_unix.is_some()
-            && limits.action == requested
-            && crate::share::reached(&seed, bytes, &limits).is_some()
-        {
-            let deletion = self.remove_locked(hash, files, false).await?;
+        let is_due = |seed: &Seed, settings: &EngineSettings| {
+            let limits = resolve(seed, settings);
+            seed.kind == Kind::Intake
+                && seed.pause_reason == Some(PauseReason::Ratio)
+                && seed.finished_unix.is_some()
+                && limits.action == requested
+                && crate::share::reached(seed, bytes, &limits).is_some()
+        };
+        if is_due(&seed, &self.store.lock().settings) {
+            let deletion = self.remove_locked(hash, files, false, is_due).await?;
             drop(guard);
             self.delete_content(deletion).await?;
         }
@@ -373,21 +368,21 @@ impl Shared {
         hash: &str,
         change: impl FnOnce(&mut Seed) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
-        let _guard = self.op_lock.lock().await;
         let metadata = self.metainfo(hash)?;
-        let settings = self.store.lock().settings.clone();
-        let seed = self.edit_seed(hash, |seed| {
+        let seed = self.edit_seed_by(hash, |seed, settings| {
             change(seed)?;
             let bytes = metadata.selected_bytes(seed.only_files.as_deref());
             if seed.pause_reason == Some(PauseReason::Ratio)
-                && !seed_limit_reached(seed, bytes, &settings)
+                && !seed_limit_reached(seed, bytes, settings)
             {
                 seed.set_pause_reason(None);
             }
             Ok(())
         })
         .await?;
-        self.finish_action(seed.kind).await
+        self.publish();
+        self.settle_if_free(seed.kind).await;
+        Ok(())
     }
 
     async fn set_ratio_limit(&self, hash: &str, limit: Option<f32>) -> anyhow::Result<()> {
@@ -436,43 +431,30 @@ impl Shared {
             peer_limit != Some(0),
             "The peer limit must be at least 1. Leave it empty for no limit"
         );
-        let _guard = self.op_lock.lock().await;
-        let seed = self.edit_seed(hash, |seed| {
+        let saved = self.edit_seed(hash, |seed| {
             seed.up_limit_kib = up_kib.filter(|&k| k > 0);
             seed.down_limit_kib = down_kib.filter(|&k| k > 0);
             seed.peer_limit = peer_limit;
             Ok(())
         })
-        .await?;
-        let ratelimits = torrent_limits(&seed, &self.store.lock().settings);
-        if let Some(handle) = torrent_handle(self.session(seed.kind).as_ref(), hash) {
-            handle.set_ratelimits(ratelimits);
-            handle.set_peer_limit(seed.peer_limit.map(|n| n as usize));
+        .await;
+        // Refused by the disk too: another command may have given on what is taken back now.
+        let sessions = self.view.lock().sessions.clone();
+        for session in [sessions.air, sessions.intake].iter().flatten() {
+            self.bring_limits_into_force(session, |s| s.info_hash == hash);
         }
+        saved?;
         self.publish();
         Ok(())
     }
 
     /// Gives the running downloads (those of `only`, or all) their speed limits again: their
     /// category, or its limits, changed.
-    pub(super) fn apply_speed_limits(&self, only: Option<&HashSet<String>>) {
-        let Some(session) = self.session(Kind::Intake) else {
-            return;
-        };
-        let limits: Vec<(String, LimitsConfig)> = {
-            let store = self.store.lock();
-            store
-                .seeds
-                .iter()
-                .filter(|s| s.kind == Kind::Intake)
-                .filter(|s| only.is_none_or(|o| o.contains(&s.info_hash)))
-                .map(|s| (s.info_hash.clone(), torrent_limits(s, &store.settings)))
-                .collect()
-        };
-        for (hash, limits) in limits {
-            if let Some(handle) = torrent_handle(Some(&session), &hash) {
-                handle.set_ratelimits(limits);
-            }
+    pub(super) fn bring_category_speeds_into_force(&self, only: Option<&HashSet<String>>) {
+        if let Some(session) = self.session(Kind::Intake) {
+            self.bring_limits_into_force(&session, |s| {
+                s.kind == Kind::Intake && only.is_none_or(|o| o.contains(&s.info_hash))
+            });
         }
     }
 

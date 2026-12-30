@@ -36,6 +36,8 @@ items into the signed update file. -->
   unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so
 - The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is
   a drawing without words
+- A new speed limit works at once, also while BoltTorrent is busy adding a torrent with many files on a slow disk. Before, it could wait for half a
+  minute. The same goes for Quiet mode, the limits of a single torrent, the share limits and the rules for peers
 
 ## 2.9.3 — 2026-12-29
 

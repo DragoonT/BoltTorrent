@@ -15,7 +15,7 @@ impl Engine {
 
     /// Peer exchange of the downloads (PEX, in I2P too). Saved; no session restarts for it.
     pub fn set_pex(&self, on: bool) -> Answer<()> {
-        self.update_settings(move |s| {
+        self.settings_at_once(move |s| {
             s.intake_pex = Some(on);
             Ok(())
         })

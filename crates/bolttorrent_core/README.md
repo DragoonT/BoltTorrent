@@ -58,6 +58,9 @@ The order in which several are taken stands above `struct Shared`. Two traps:
 * **A change is saved or taken back, and nobody waits for the disk with the list in hand.** `commit` (`engine/commits.rs`) does it,
   and `edit_settings` and `edit_seed` on top of it: change, let go of the list, wait for the disk, and the old value again when the
   save fails. Never `store.save()` in a command. `finish_action` ends a command: counters, queue, save, snapshot.
+* **Numbers are in force at once, the rest waits for its turn** (`engine/in_force.rs`). `settings_at_once` for speeds, share limits and
+  the rules for peers, `settings_in_turn` for what files, names or sessions go by. So a command that decides by a limit reads it inside
+  its `commit`, and whoever puts a session or a torrent in place calls `bring_into_force` or `bring_limits_into_force` after it.
 * **`seeds.json` is flushed before it takes the old one's place** (`write_atomic`), and it is what decides after a cut-off move:
   the journal (`moves/journal.rs`) is written before the first file moves and deleted after the list is saved.
 * A new field of a saved record has `#[serde(default)]`; a saved field is never renamed.

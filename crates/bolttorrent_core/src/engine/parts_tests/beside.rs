@@ -1290,7 +1290,7 @@ async fn a_folder_of_ones_own_with_our_name() {
     let own = usb.join(HIDDEN);
     fs::create_dir_all(&own).unwrap();
     case.is_an_old_one().await;
-    case.sh().update_settings(|s| {
+    case.sh().settings_in_turn(|s| {
         s.parts_folder = Some(usb.join(HIDDEN));
         Ok(())
     })

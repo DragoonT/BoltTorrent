@@ -72,6 +72,8 @@ mod air_vpn;
 mod session_ctl;
 /// Settings of the engine that are no one torrent's.
 mod options;
+/// Which changes of the settings are in force at once, and which wait for their turn.
+mod in_force;
 /// The list of refused addresses: its copy, its download, its renewal.
 mod blocklist;
 /// Intake's network extras: automatic trackers, NAT-PMP, the embedded tracker.
@@ -300,7 +302,7 @@ fn raise_open_files() {
 }
 
 /// Where several of these locks are held at once, they are taken in this order, or two threads
-/// wait for each other for good: `options_lock`, `moves_in_flight`, `op_lock`, `commits`,
+/// wait for each other for good: `options_lock`, `moves_in_flight`, `op_lock`, `commits`, `in_force`,
 /// `peer_upload_samples`, `last_list`, `view`, `store`, `share_watch`, `metadata`, `seed_errors`,
 /// `telemetry`, `peer_detail_samples` or `rotation` or `bins`, then `notice` and `blocklist`, or what is known
 /// of the checks (`verified`, `check_first`, `paused_checks`, `absent_files`, `has_fastresume`,
@@ -323,11 +325,13 @@ struct Shared {
     probe: Arc<dyn AdapterProbe>,
     store: Mutex<Store>,
     view: Mutex<View>,
-    /// Serialises session lifecycle, queue decisions, and commands.
+    /// Serialises session lifecycle, queue decisions, and commands. Numbers of the settings do not wait for it (`in_force.rs`).
     op_lock: tokio::sync::Mutex<()>,
     /// Held from a change of the list until the disk has it, or it is taken back (`commit`).
     commits: tokio::sync::Mutex<()>,
-    /// What the user asked while it is held (issue #50).
+    /// Held while what runs is given the numbers the list has now (`in_force.rs`).
+    in_force: Mutex<()>,
+    /// What the user asked while `op_lock` is held (issue #50).
     asked: asked::AskedFor,
     /// Restarts asked for while settings change together (`Engine::hold_restarts`).
     held_restarts: Mutex<HeldRestarts>,
@@ -599,6 +603,7 @@ impl Engine {
             }),
             op_lock: tokio::sync::Mutex::new(()),
             commits: tokio::sync::Mutex::new(()),
+            in_force: Mutex::new(()),
             asked: asked::AskedFor::default(),
             held_restarts: Mutex::new(HeldRestarts::default()),
             verified: Mutex::new(HashMap::new()),

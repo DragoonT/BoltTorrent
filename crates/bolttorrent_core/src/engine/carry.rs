@@ -217,7 +217,7 @@ fn restarts_intake(before: &EngineSettings, after: &EngineSettings) -> bool {
             default_ratio_limit: none.default_ratio_limit,
             default_seed_time_mins: none.default_seed_time_mins,
             peer_limit_default: none.peer_limit_default,
-            // Told to the running sessions (`apply_peer_limit`).
+            // Told to the running sessions (`bring_into_force`).
             peer_limit_global: none.peer_limit_global,
             // Told to the running session (`Session::set_pex`).
             intake_pex: none.intake_pex,
@@ -541,7 +541,7 @@ impl Engine {
             // Of an older version, perhaps.
             next.parts_folder.iter().for_each(|folder| crate::disk::note_own_folder(folder));
             let before = sh
-                .update_settings(|s| {
+                .settings_in_turn(|s| {
                     let mut next = keep_own(next, s);
                     next.blocklist.clone_from(&s.blocklist);
                     *s = next;
@@ -566,7 +566,7 @@ impl Engine {
 }
 
 impl Shared {
-    /// What `update_settings` does not do for settings changed all at once.
+    /// What `settings_in_turn` does not do for settings changed all at once.
     async fn settings_replaced(self: &Arc<Self>, before: &EngineSettings) {
         let _guard = self.op_lock.lock().await;
         if self.shutdown.is_cancelled() {
@@ -584,9 +584,6 @@ impl Shared {
         }
         if before.intake_proxy != after.intake_proxy {
             self.udp_skipped.lock().clear();
-        }
-        if before.peer_limit_global != after.peer_limit_global {
-            self.apply_peer_limit();
         }
         let net = self.net_extras_changed(&before.net, &after.net);
         let reason = "Importing settings";

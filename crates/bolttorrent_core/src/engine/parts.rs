@@ -183,7 +183,7 @@ impl Engine {
                 Some(PartsIn::Folder(folder)) => Some(folder.clone()),
                 _ => None,
             };
-            let update = self.update_settings(move |s| {
+            let update = self.settings_in_turn(move |s| {
                 s.set_parts_in(place);
                 Ok(())
             });

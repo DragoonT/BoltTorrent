@@ -629,7 +629,7 @@ impl Shared {
         let _guard = self.op_lock.lock().await;
         let mut batch = Batch::default();
         let mut moved = Vec::new();
-        self.commit(|store| {
+        let saved = self.commit(|store| {
             // The store first, as everywhere.
             let metadata = self.metadata.lock();
             let categories: HashSet<String> = {
@@ -686,12 +686,13 @@ impl Shared {
             }
             Ok(Change::Made((), |store: &mut Store, ()| was.put_back(store)))
         })
-        .await?;
+        .await;
         if !moved.is_empty() {
             // A download without speed limits of its own takes its new category's.
             let hashes: HashSet<String> = moved.iter().map(|(h, _)| h.clone()).collect();
-            self.apply_speed_limits(Some(&hashes));
+            self.bring_category_speeds_into_force(Some(&hashes));
         }
+        saved?;
         self.publish();
         Ok((batch, moved))
     }

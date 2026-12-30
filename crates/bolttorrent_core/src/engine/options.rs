@@ -24,21 +24,21 @@ pub struct EngineOptions {
 
 impl Engine {
     pub fn set_speed_mode(&self, mode: SpeedMode) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_at_once(move |settings| {
             settings.speed_mode = mode;
             Ok(())
         })
     }
 
     pub fn set_max_active(&self, n: u32) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_at_once(move |settings| {
             settings.max_active_downloads = n;
             Ok(())
         })
     }
 
     pub fn set_default_ratio(&self, limit: Option<f32>) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_at_once(move |settings| {
             validate_ratio(limit)?;
             settings.default_ratio_limit = limit;
             Ok(())
@@ -49,22 +49,15 @@ impl Engine {
     /// Values below 16 KiB/s count as 16 (one block of a piece). The Quiet mode keeps
     /// `config.quiet_upload_kib` for uploads.
     pub fn set_limits(&self, up_kib: Option<u32>, down_kib: Option<u32>) -> Answer<()> {
-        self.update_settings(move |settings| {
+        self.settings_at_once(move |settings| {
             settings.upload_limit_kib = up_kib.filter(|&k| k > 0);
             settings.download_limit_kib = down_kib.filter(|&k| k > 0);
             Ok(())
         })
     }
 
-    pub(super) fn update_settings<F>(&self, update: F) -> Answer<()>
-    where
-        F: FnOnce(&mut EngineSettings) -> anyhow::Result<()> + Send + 'static,
-    {
-        self.run(|sh| async move { sh.update_settings(update).await.map(drop) })
-    }
-
-    /// Sets the engine-wide options at once. A changed session-wide peer cap restarts both
-    /// sessions; a changed proxy restarts Intake; a changed blocklist is loaded first and
+    /// Sets the engine-wide options in one go. Its numbers alone are in force at once; a folder, a list
+    /// or a proxy waits for its turn. A changed proxy restarts Intake; a changed blocklist is loaded first and
     /// applied without a restart.
     pub fn set_engine_options(&self, opts: EngineOptions) -> Answer<()> {
         self.run(|sh| async move { sh.set_engine_options(opts).await })
@@ -72,45 +65,6 @@ impl Engine {
 }
 
 impl Shared {
-    /// Changes the settings, saves them and gives what changed to the running sessions. Returns
-    /// them as they were.
-    pub(super) async fn update_settings(
-        &self,
-        update: impl FnOnce(&mut EngineSettings) -> anyhow::Result<()>,
-    ) -> anyhow::Result<EngineSettings> {
-        let _guard = self.op_lock.lock().await;
-        let (before, after) = self.edit_settings(update).await?;
-        let up = upload_limit(&self.cfg, &after);
-        if upload_limit(&self.cfg, &before) != up {
-            self.upload_limiter.set_upload_bps(up);
-        }
-        let session = self.session(Kind::Intake);
-        if let Some(s) = &session {
-            let down = kib_to_bps(crate::speed_rules::download_kib(&after));
-            if kib_to_bps(crate::speed_rules::download_kib(&before)) != down {
-                s.ratelimits.set_download_bps(down);
-            }
-        }
-        if let Some(s) = &session {
-            s.set_pex(after.pex());
-        }
-        if before.rules != after.rules {
-            self.apply_peer_rules(&after);
-        }
-        if before.behaviour.read_cache() != after.behaviour.read_cache() {
-            self.read_cache.configure(after.behaviour.read_cache());
-        }
-        // Air's files have rules of their own (`apply_behaviour`).
-        if let Some(s) = &session {
-            s.set_trust_after_sample(after.behaviour.is_sample_enough());
-        }
-        if before.share.rotation != after.share.rotation {
-            self.rotation_changed();
-        }
-        self.finish_action(Kind::Intake).await?;
-        Ok(before)
-    }
-
     async fn set_engine_options(self: &Arc<Self>, opts: EngineOptions) -> anyhow::Result<()> {
         ensure!(
             opts.peer_limit_global != Some(0) && opts.peer_limit_default != Some(0),
@@ -153,12 +107,29 @@ impl Shared {
             new_list = Some(blocklist::fetch_blocklist(source, &self.app_http_route()).await?);
         }
 
-        let _guard = self.lock_open().await?;
-        let (before, after) = self.edit_settings(|s| {
+        let numbers = |s: &mut EngineSettings| {
             s.peer_limit_global = opts.peer_limit_global;
             s.peer_limit_default = opts.peer_limit_default;
             s.max_active_seeds = opts.max_active_seeds;
             s.default_seed_time_mins = opts.default_seed_time_mins;
+        };
+        let is_numbers_alone = {
+            let s = &self.store.lock().settings;
+            (&s.move_completed_to, &s.blocklist, &s.intake_proxy) == (&move_completed_to, &blocklist, &intake_proxy)
+        };
+        if is_numbers_alone {
+            ensure!(!self.shutdown.is_cancelled(), "Engine stopped");
+            return self
+                .settings_at_once(|s| {
+                    numbers(s);
+                    Ok(())
+                })
+                .await;
+        }
+        // Where files go and how the session is connected: in its turn (`in_force.rs`).
+        let _guard = self.lock_open().await?;
+        let (before, after) = self.edit_settings(|s| {
+            numbers(s);
             s.move_completed_to = move_completed_to;
             s.blocklist = blocklist;
             s.intake_proxy = intake_proxy;
@@ -176,9 +147,7 @@ impl Shared {
         if before.intake_proxy != after.intake_proxy {
             self.udp_skipped.lock().clear();
         }
-        if before.peer_limit_global != after.peer_limit_global {
-            self.apply_peer_limit();
-        }
+        self.bring_into_force();
         if before.intake_proxy != after.intake_proxy {
             self.restart_session(Kind::Intake, "Changing the proxy")
                 .await;

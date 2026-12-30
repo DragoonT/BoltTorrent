@@ -377,9 +377,8 @@ impl Shared {
             self.check_soon(hash);
         }
         self.collected(Kind::Intake);
-        let settings = self.store.lock().settings.clone();
         let metadata = self.metadata.lock().clone();
-        self.edit_seed(hash, |seed| {
+        self.edit_seed_by(hash, |seed, settings| {
             ensure!(
                 seed.kind == Kind::Intake,
                 "Force start is available only for downloads. Air torrents never wait in a queue"
@@ -394,8 +393,8 @@ impl Shared {
                 // Force start starts it, like resuming, whatever had stopped it: past its limits
                 // it would stop again at once.
                 let bytes = selected_seed_bytes(seed, &metadata);
-                if !batch::resume_past_limits(seed, &metadata, &settings)
-                    && crate::share::stops_at_once(seed, bytes, &settings)
+                if !batch::resume_past_limits(seed, &metadata, settings)
+                    && crate::share::stops_at_once(seed, bytes, settings)
                 {
                     seed.clear_share_limits();
                 }

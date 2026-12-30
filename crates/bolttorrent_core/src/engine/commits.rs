@@ -70,7 +70,7 @@ impl Shared {
         &self,
         edit: impl FnOnce(&mut EngineSettings) -> anyhow::Result<()>,
     ) -> anyhow::Result<(EngineSettings, EngineSettings)> {
-        self.commit(|store| {
+        let edited = self.commit(|store| {
             let before = store.settings.clone();
             if let Err(e) = edit(&mut store.settings) {
                 store.settings = before;
@@ -80,7 +80,12 @@ impl Shared {
             // Whole: nobody changes them but here.
             Ok(Change::Made((before, after), |store: &mut Store, (before, _)| store.settings = before))
         })
-        .await
+        .await;
+        if edited.is_err() {
+            // Somebody may have given the sessions what is taken back now.
+            self.bring_into_force();
+        }
+        edited
     }
 
     /// Changes one torrent's record and saves the list, on the terms of `edit_settings`. Returns
@@ -90,12 +95,24 @@ impl Shared {
         hash: &str,
         update: impl FnOnce(&mut Seed) -> anyhow::Result<()>,
     ) -> anyhow::Result<Seed> {
+        self.edit_seed_by(hash, |seed, _| update(seed)).await
+    }
+
+    /// `edit_seed` by the settings as they are at that moment: numbers of them change also while `op_lock` is held
+    /// (`in_force.rs`).
+    pub(super) async fn edit_seed_by(
+        &self,
+        hash: &str,
+        update: impl FnOnce(&mut Seed, &EngineSettings) -> anyhow::Result<()>,
+    ) -> anyhow::Result<Seed> {
         self.commit(|store| {
-            let seed = store
-                .find_mut(hash)
+            let Store { seeds, settings, .. } = store;
+            let seed = seeds
+                .iter_mut()
+                .find(|s| s.info_hash == hash)
                 .context("Torrent not found in the list")?;
             let mut was = Was::default();
-            was.edit(seed, update)?;
+            was.edit(seed, |seed| update(seed, settings))?;
             Ok(Change::Made(seed.clone(), |store: &mut Store, _| was.put_back(store)))
         })
         .await

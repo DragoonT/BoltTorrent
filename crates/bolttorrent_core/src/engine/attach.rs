@@ -638,6 +638,8 @@ impl Shared {
             .await
             .context("Could not add torrent to the session")?
             .into_handle();
+        // Its limits may be others by now than in the record it was made from.
+        self.bring_limits_into_force(session, |s| s.info_hash == seed.info_hash);
         if recheck && let Some(handle) = &handle {
             // The user wants all of it read, not a download over what is not (issue #32).
             handle.check_all_first();
