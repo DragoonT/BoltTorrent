@@ -598,6 +598,27 @@ impl Services {
         self.state.engine.download_rest(hash).await
     }
 
+    /// "Update the torrent…" (issue #196): what the torrent of `source` would change (`Engine::update_plan`).
+    pub async fn update_plan(&self, hash: &str, source: Source) -> Result<bolttorrent_core::UpdatePlan> {
+        self.state.engine.update_plan(hash, source).await
+    }
+
+    /// Which download one on its way into the list is probably a new version of (`Engine::likely_update_of`).
+    pub async fn likely_update_of(
+        &self,
+        info_hash: &str,
+        name: &str,
+        multi_file: bool,
+        files: Vec<(Vec<String>, u64)>,
+        folder: Option<PathBuf>,
+    ) -> Result<Option<String>> {
+        self.state.engine.likely_update_of(info_hash, name, multi_file, files, folder).await
+    }
+
+    pub async fn update_torrent(&self, hash: &str, source: Source) -> Result<bolttorrent_core::UpdatePlan> {
+        self.state.engine.update_torrent(hash, source).await
+    }
+
     /// "Download again": the files of a complete download that are not found any more.
     pub async fn download_again(&self, hash: &str) -> Result<()> {
         self.state.engine.download_again(hash).await

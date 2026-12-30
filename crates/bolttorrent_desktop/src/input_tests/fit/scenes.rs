@@ -26,7 +26,12 @@ const OPENS: [&str; 9] = ["open", "section", "tab", "pick", "mode", "rss", "q", 
 /// What no command line opens, only a press in a scene (`Glass::press_all`): a question over the
 /// files of a torrent, a dialog of the remote page. The presses go one after another: a name of
 /// `debug_selector`, or `=` and the English words (or the name) on screen; `^` is the right button.
-const PRESSED: [&str; 98] = [
+const PRESSED: [&str; 102] = [
+    // Issue #196: "Update the torrent" with all it can say of the new one, refused, and the hint in the add dialog.
+    "mode=intake&scenario=season&open=update&pick=Harbour",
+    "mode=intake&scenario=season&open=update&pick=Keeper&src=C:\\t\\gone read.torrent",
+    "mode=intake&scenario=season&open=update&pick=Tide&src=C:\\t\\refused.torrent",
+    "mode=intake&scenario=season&open=gate&src=C:\\t\\Harbour sounds (new version).torrent",
     // Issue #181: what the disk is doing, folded and whole, with everything there can be, and standing.
     "mode=intake&scenario=jobs&open=disk",
     "mode=intake&scenario=moves&open=disk",

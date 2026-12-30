@@ -30,7 +30,7 @@ fn first(m: &AppModel) -> Vec<String> {
 }
 
 /// Every dialog a torrent can come in over, opened in Explorer or dropped.
-const DIALOGS: [(&str, Open); 20] = [
+const DIALOGS: [(&str, Open); 21] = [
     ("free up space", |m, cx| m.open_space(None, cx)),
     ("the month's picture", |m, cx| {
         m.open_month_picture(chrono::NaiveDate::from_ymd_opt(2026, 11, 1), cx)
@@ -50,6 +50,10 @@ const DIALOGS: [(&str, Open); 20] = [
     ("remove", |m, cx| m.ask_remove(Some(first(m)), cx)),
     ("add peers", |m, cx| m.ask_add_peers(first(m).pop(), cx)),
     ("replace trackers", |m, cx| m.ask_replace_trackers(Some(first(m)), cx)),
+    ("update", |m, cx| {
+        let hash = first(m).remove(0);
+        m.ask_update(Some(crate::model::UpdateAsk { hash, source: None }), cx)
+    }),
     ("settings file", |m, cx| m.open_settings_file(Some(crate::model::SettingsFile::Export), cx)),
     ("what to fix", |m, cx| m.open_fixes(true, cx)),
     ("remote", |m, cx| m.open_remote(true, cx)),

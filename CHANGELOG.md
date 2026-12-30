@@ -40,6 +40,11 @@ items into the signed update file. -->
   its **Files** tab and press **Resume**. Before, the button was grey until you unticked **Start now** as well. **Start now** stays as you had it
 - A new speed limit works at once, also while BoltTorrent is busy adding a torrent with many files on a slow disk. Before, it could wait for half a
   minute. The same goes for Quiet mode, the limits of a single torrent, the share limits and the rules for peers
+- A tracker put out a new `.torrent` of a series with one more episode? **Update the torrent…**, in the torrent's menu under **More** (in Classic also in
+  the **Torrent** menu), puts it in the place of the old one. Choose the file or paste the link, and BoltTorrent says what stays, what is new, what is no
+  longer in it and how much it has to read. The files stay where they are, under the names you gave them, with the category, tags, limits and counters. Only
+  what is new is downloaded. Files that left the torrent stay on your disk
+- The add dialog says when a torrent looks like an update of one you have, with a button that updates that one. You can still add it separately
 
 ## 2.9.3 — 2026-12-29
 

@@ -9,7 +9,7 @@ use crate::{
     layout::{Column, GroupBy, ListTable},
     model::{Filter, Order, SortKey, ViewMode},
     theme::glyph,
-    views::dialogs::rename_files,
+    views::dialogs::{rename_files, update_torrent},
 };
 
 use super::{
@@ -81,6 +81,8 @@ pub enum RowAct {
     MarkComplete,
     /// The start of the tracker addresses of all the targets changes, keys kept (issue #28).
     ReplaceTrackers,
+    /// "Update the torrent…": a new .torrent takes its place (issue #196).
+    UpdateTorrent,
     /// "Rename files…", and the torrent's own names for all of them again (issue #170).
     RenameFiles,
     FormerNames,
@@ -335,6 +337,9 @@ fn more_menu(t: &Torrent) -> Vec<Entry> {
     if rename_files::can(t) {
         items.push(Entry::Item(row(rename_files::label(), glyph::RENAME_FILES, RowAct::RenameFiles)));
     }
+    if update_torrent::can(t) {
+        items.push(Entry::Item(row(update_torrent::label(), glyph::REFRESH, RowAct::UpdateTorrent)));
+    }
     items.extend([
         hinted(
             L("Announce now", "Обновить трекеры"),
@@ -577,9 +582,13 @@ pub fn with_details_shown(mut menu: Vec<Entry>) -> Vec<Entry> {
     menu
 }
 
-/// "More ›" where `many` torrents are meant: no two have one season, so their files are not renamed together. And of one whose
+/// "More ›" where `many` torrents are meant: no two have one season, so their files are not renamed together, nor does one
+/// .torrent update several. And of one whose
 /// files have `other_names` than it gives them: they can have the former ones back.
 pub fn with_names(mut menu: Vec<Entry>, many: bool, other_names: bool) -> Vec<Entry> {
+    if many {
+        menu.retain(|e| !matches!(e, Entry::Item(i) if i.pick == Pick::Row(RowAct::UpdateTorrent)));
+    }
     let at = menu.iter().position(|e| matches!(e, Entry::Item(i) if i.pick == Pick::Row(RowAct::RenameFiles)));
     let Some(at) = at else { return menu };
     if many {
@@ -1073,7 +1082,7 @@ mod tests {
         t.sequential = true;
         let more = submenu(&t, RowAct::MoreMenu).unwrap();
         assert_eq!(
-            labels(&more)[8..],
+            labels(&more)[9..],
             [
                 "—",
                 "Download in sequential order",

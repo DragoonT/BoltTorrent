@@ -148,6 +148,8 @@ pub(super) struct One {
     pub(super) double: bool,
     /// It is in the list of the window already, and brings trackers that one does not have.
     pub(super) gives: bool,
+    /// The download it is probably a new version of (`newer.rs`).
+    pub(super) newer_than: Option<String>,
     /// Where in the window's list it stood when it was last looked for (`GateView::twin_of`).
     pub(super) twin_at: Cell<usize>,
     /// The category whose names or files it matches (issue #19); empty: none.
@@ -181,9 +183,15 @@ impl One {
             weight: 0,
             double: false,
             gives: false,
+            newer_than: None,
             twin_at: Cell::new(0),
             filed: String::new(),
         }
+    }
+
+    /// Its files are still those that came with question `req`.
+    pub(super) fn is_answer_to(&self, req: u64) -> bool {
+        self.req == req && self.preview.is_some()
     }
 
     pub(super) fn is_link(&self) -> bool {
@@ -288,6 +296,7 @@ impl GateView {
             return;
         }
         one.preview = None;
+        one.newer_than = None;
         one.error = None;
         one.page = false;
         one.refused = None;
@@ -356,6 +365,7 @@ impl GateView {
             self.settle_twin(id, cx);
             self.file_list_by_masks(cx);
         }
+        self.look_for_older(id, req, cx);
         self.look_for_next(cx);
         cx.notify();
     }

@@ -129,6 +129,11 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
 - **Rename files…** gives all files of a season new names at once, for a media library or as you like: correct one name and
   the others follow, or write the rule yourself. It asks only about what is unclear, subtitles go with their video, and
   **Undo** takes one rename back, **Put the torrent's own names back** all of them, at any time
+- **Update the torrent…** puts a new `.torrent` of the same release (one more episode, say) in the place of the one in the list. It is given as a file or a
+  link, and you see first what stays, what is new, what is no longer in it and how much is read. The files stay where they are under their names, with the
+  category, tags, limits, counters and trackers you added; only what is new is downloaded, and files that left the torrent stay on the disk. What the old
+  torrent had checked is not read again when the hashes prove it is the same, and is read otherwise. For downloads, not for Air. The add dialog says when a
+  torrent looks like such an update
 - **Move files…** takes a torrent to another folder or drive
 - **Use existing folder…** points a torrent at a folder that already has its files, under any name. They are checked by
   reading only, and nothing in the old folder is touched

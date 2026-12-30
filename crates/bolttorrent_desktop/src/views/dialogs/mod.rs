@@ -29,6 +29,7 @@ pub mod space;
 pub mod speeds;
 pub mod thumb;
 pub mod again;
+pub mod update_torrent;
 pub mod use_folder;
 
 use crate::theme::KeyStop as _;

@@ -1,7 +1,7 @@
 //! The commands for the torrents that are selected now.
 
 use super::*;
-use crate::views::dialogs::rename_files;
+use crate::views::dialogs::{rename_files, update_torrent};
 
 /// The torrent commands the palette offers for the selection; `t` is its first torrent, `many`:
 /// there are more; `other_names`: its files are called otherwise than it calls them.
@@ -125,6 +125,15 @@ pub(crate) fn selection_commands(t: &Torrent, many: bool, other_names: bool) -> 
             RowAct::ReplaceTrackers,
         ),
     ];
+    if !many && update_torrent::can(t) {
+        out.push((
+            "refresh-cw",
+            update_torrent::label().to_owned(),
+            "update torrent new version episode season replace .torrent обновить раздачу новая версия серия сезон заменить торрент",
+            None,
+            RowAct::UpdateTorrent,
+        ));
+    }
     if !many && rename_files::can(t) {
         out.push((
             "files",

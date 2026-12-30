@@ -63,6 +63,8 @@ actions!(
         AddPeersTo,
         /// «Заменить адрес трекера…» of the targets (issue #28)
         ReplaceTrackerAddress,
+        /// "Update the torrent…": a new .torrent for the selected one (issue #196)
+        UpdateThisTorrent,
         /// "Rename files…" of the selected torrent, and the torrent's own names back (issue #170)
         RenameTorrentFiles,
         PutNamesBack,
@@ -210,6 +212,7 @@ pub fn wire<E: InteractiveElement, V: 'static>(
         ReplaceTrackerAddress => |m: &Entity<AppModel>, cx: &mut Context<V>| {
             run(m, RowAct::ReplaceTrackers, None, cx)
         },
+        UpdateThisTorrent => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::UpdateTorrent, None, cx),
         RenameTorrentFiles => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::RenameFiles, None, cx),
         PutNamesBack => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::FormerNames, None, cx),
         QueueTop => |m: &Entity<AppModel>, cx: &mut Context<V>| run(m, RowAct::QueueTop, None, cx),
@@ -1064,6 +1067,10 @@ pub(crate) fn run<V: 'static>(
             }
             None => m.ask_add_peers(Some(h), cx),
         }),
+        RowAct::UpdateTorrent if !crate::views::dialogs::update_torrent::can(&t) => {}
+        RowAct::UpdateTorrent => {
+            model.update(cx, |m, cx| m.ask_update(Some(crate::model::UpdateAsk { hash: h, source: None }), cx))
+        }
         // Of one torrent: another one has another show.
         RowAct::RenameFiles => model.update(cx, |m, cx| m.ask_rename_files(h, Vec::new(), cx)),
         RowAct::FormerNames => model.update(cx, |m, cx| m.put_names_back(h, cx)),

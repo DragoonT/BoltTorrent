@@ -94,6 +94,10 @@ impl Shared {
                 seed.came_since_check = true;
                 changed = true;
             }
+            if seed.downloaded_total > down_before && seed.updated == Some(false) {
+                seed.updated = Some(true);
+                changed = true;
+            }
 
             let obs = telemetry
                 .observed
@@ -263,10 +267,11 @@ impl Shared {
         // Finished now, and by downloading: files that were there already (a torrent
         // added over them, a check of all of them, one marked complete by hand) are no
         // "Download complete".
-        let just_done = seed.kind == Kind::Intake
-            && seed.finished_unix.is_none()
-            && !seed.marked_complete
-            && seed.downloaded_total > 0;
+        let updated = seed.updated.take();
+        changed |= updated.is_some();
+        // Of one that was updated (issue #196) only what came since then counts.
+        let came = updated.unwrap_or(!seed.marked_complete && seed.downloaded_total > 0);
+        let just_done = seed.kind == Kind::Intake && seed.finished_unix.is_none() && came;
         let mut queued = false;
         if seed.finished_unix.is_none() {
             seed.finished_unix = Some(at_unix);

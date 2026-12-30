@@ -35,7 +35,7 @@ use std::sync::Arc;
 
 use futures::future::BoxFuture;
 
-pub use bolttorrent_core::{Batch, CompleteFile, CompleteReport, TorrentMeta};
+pub use bolttorrent_core::{Batch, CompleteFile, CompleteReport, TorrentMeta, UpdateFile, UpdatePlan};
 pub use bolttorrent_services::{RuleNames, SearchScope, sys::Shown};
 pub use dir_look::DirLook;
 pub use achievements::AchievementsApi;

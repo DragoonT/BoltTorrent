@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::api::{
-    CompleteReport, SearchScope, AchievementsApi, AlertsApi, BackupApi, DisksApi, FilesApi,
+    CompleteReport, SearchScope, UpdatePlan, AchievementsApi, AlertsApi, BackupApi, DisksApi, FilesApi,
     JournalApi, NetworkApi, RssApi, SearchApi, SettingsApi, StatsApi, SwarmApi, TorrentsApi,
     UpdatesApi, VpnApi,
 };

@@ -184,6 +184,11 @@ impl State {
                     .collect();
                 (t.t.total_bytes, t.t.selected_bytes) = (total, total);
             }
+            if let Some(files) = self.files_like(name) {
+                let total = files.iter().map(|f| f.length).sum();
+                t.files = files;
+                (t.t.total_bytes, t.t.selected_bytes) = (total, total);
+            }
             self.previews.insert(key.clone(), t);
         }
         // What the list has by the same name is the same torrent; it has other trackers here.

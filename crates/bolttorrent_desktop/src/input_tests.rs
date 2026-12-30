@@ -145,6 +145,7 @@ mod open_folder;
 mod piece_order;
 mod pane_columns;
 mod peers_pick;
+mod update_torrent;
 mod bans;
 mod trackers_pick;
 /// The window's frame on Linux.

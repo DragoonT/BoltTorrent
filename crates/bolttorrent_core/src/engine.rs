@@ -110,6 +110,8 @@ mod journal_api;
 mod sources;
 /// A new torrent into the list.
 mod add;
+/// Issue #196: a new .torrent of the same release in the place of the one in the list.
+mod update_torrent;
 /// Content layout, excluded names, stop conditions, automatic management and the rest of
 /// qBittorrent's adding options, as the engine applies them.
 mod placing;
@@ -206,6 +208,7 @@ pub use options::{EngineOptions, validate_proxy};
 pub use journal_api::{JournalFilter, JournalLine, LogEvent};
 pub use sources::{NOT_A_TORRENT, Preview, PreviewFile, Source};
 pub use add::AddRequest;
+pub use update_torrent::{Likeness, UpdateFile, UpdatePlan, likeness};
 pub use create::{CreateRequest, Created};
 pub use undo::KEPT_FOR;
 pub use carry::{
