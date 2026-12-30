@@ -7,12 +7,13 @@ use crate::i18n::L;
 
 /// The views `AppView` draws over the window that `--open` calls by another name, or that come
 /// with another option.
-const OTHER_NAMES: [(&str, &str); 5] = [
+const OTHER_NAMES: [(&str, &str); 6] = [
     // `--toast`, each kind of them.
     ("toasts", ""),
     ("picker", "look"),
     // One view for the file going out and coming in.
     ("settings_file", "importsettings"),
+    ("update_torrent", "update"),
     // `--look`.
     ("classic", ""),
     // The light of an update has no words.
