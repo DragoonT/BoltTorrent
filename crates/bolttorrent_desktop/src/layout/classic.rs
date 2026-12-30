@@ -241,6 +241,14 @@ pub const PANE_W_MAX: f32 = 760.;
 /// Between two sheets of the window, and between them and its edge.
 pub const SHEET_GAP: f32 = 8.;
 
+/// What somebody had chosen in the new look when they went to «Классика как раньше», for the way back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NewLook {
+    pub general: General,
+    /// The themes, dark and light, by their keys.
+    pub themes: [String; 2],
+}
+
 /// «Классика».
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(from = "Value")]
@@ -250,6 +258,9 @@ pub struct ClassicLayout {
     /// in one piece, as it was until December 2026.
     pub sheets: bool,
     pub general: General,
+    /// While `sheets` is off: what it was before (`AppModel::turn_classic_before`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_look: Option<NewLook>,
     /// Every column once, in the table's order.
     pub columns: Vec<Column>,
     /// Columns the user hid (never the name).
@@ -302,6 +313,7 @@ impl Default for ClassicLayout {
         Self {
             sheets: true,
             general: General::Summary,
+            new_look: None,
             columns: Column::ALL.to_vec(),
             hidden: Column::EXTRA.to_vec(),
             widths: BTreeMap::new(),
@@ -340,6 +352,7 @@ impl From<Value> for ClassicLayout {
         let mut l = Self::default();
         pick(&m, "sheets", &mut l.sheets);
         pick(&m, "general", &mut l.general);
+        pick(&m, "new_look", &mut l.new_look);
         pick_list(&m, "columns", &mut l.columns);
         pick_list(&m, "hidden", &mut l.hidden);
         hide_new(&m, &Column::EXTRA, &mut l.hidden);
@@ -404,10 +417,19 @@ impl ClassicLayout {
         if self.sheets { SHEET_GAP } else { 0. }
     }
 
-    /// Classic as it was until December 2026, or as it is now (`AppModel::turn_classic_before`).
-    pub fn set_before(&mut self, before: bool) {
-        self.sheets = !before;
-        self.general = if before { General::Figures } else { General::Summary };
+    /// Classic as it was until December 2026: in one piece, with every figure on «Общее».
+    pub fn go_before(&mut self, themes: [String; 2]) {
+        self.new_look = Some(NewLook { general: self.general, themes });
+        self.sheets = false;
+        self.general = General::Figures;
+    }
+
+    /// Classic as it is now, with what was chosen in it. Gives its themes back.
+    pub fn go_new(&mut self) -> Option<[String; 2]> {
+        let had = self.new_look.take();
+        self.sheets = true;
+        self.general = had.as_ref().map_or(General::Summary, |n| n.general);
+        had.map(|n| n.themes)
     }
 
     /// The least a column of the pane's tables is dragged to.

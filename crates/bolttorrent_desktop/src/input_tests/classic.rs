@@ -346,4 +346,22 @@ fn classic_as_before_is_one_press_there_and_one_back(cx: &mut TestAppContext) {
     });
     turn(&mut w);
     assert_eq!(now(&mut w).2, "fjord");
+    // What was chosen in the new look comes back with it, over a restart too.
+    turn(&mut w);
+    let own = (true, General::Figures, "classic-blue".to_owned(), "classic-light".to_owned());
+    w.update_model(|m, cx| {
+        let mut a = m.prefs.appearance.clone();
+        a.set_preset(Look::Classic, true, "classic-blue");
+        m.set_appearance(a, cx);
+        m.edit_layout(|l| l.classic.general = General::Figures, cx);
+    });
+    assert_eq!(now(&mut w), own);
+    turn(&mut w);
+    assert_eq!(now(&mut w), old);
+    w.update_model(|m, cx| {
+        let saved = serde_json::to_string(&m.prefs.layout).unwrap();
+        m.set_layout(serde_json::from_str(&saved).unwrap(), cx);
+    });
+    turn(&mut w);
+    assert_eq!(now(&mut w), own);
 }

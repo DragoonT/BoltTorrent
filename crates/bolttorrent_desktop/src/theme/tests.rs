@@ -86,7 +86,7 @@ fn the_default_appearance_is_the_old_look() {
         assert_eq!(chosen(&a, look, dark).tokens.bg, t.bg);
     }
     // The look Classic had until December 2026 is one press away, as it was.
-    let a = Appearance::default().with_classic_before(true);
+    let a = Appearance::default().with_classic_before();
     let p = Palette::themed(true, Kind::Air, false, Look::Classic, &a);
     assert_eq!(p.card, Hsla::from(gpui_kit::rgb(0x1b1b1e)));
     assert_eq!(p.sel, Hsla::from(gpui_kit::rgb(0x1f2633)));

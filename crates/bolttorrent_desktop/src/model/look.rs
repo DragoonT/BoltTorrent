@@ -99,11 +99,19 @@ impl AppModel {
     }
 
     /// «Классика как раньше», on or off: the window in one piece, «Общее» in its old order and the colours
-    /// of then.
+    /// of then. The way back returns what was chosen in the new look.
     pub fn turn_classic_before(&mut self, cx: &mut Context<Self>) {
-        let before = self.prefs.layout.classic.sheets;
-        self.edit_layout(|l| l.classic.set_before(before), cx);
-        self.set_appearance(self.prefs.appearance.clone().with_classic_before(before), cx);
+        let mut look = self.prefs.appearance.clone();
+        if self.prefs.layout.classic.sheets {
+            let themes = [true, false].map(|dark| look.preset_key(Look::Classic, dark).to_owned());
+            self.edit_layout(|l| l.classic.go_before(themes), cx);
+            look = look.with_classic_before();
+        } else {
+            let mut had = None;
+            self.edit_layout(|l| had = l.classic.go_new(), cx);
+            look = look.with_classic_now(had);
+        }
+        self.set_appearance(look, cx);
     }
 
     /// The arrangement of panels, columns and tiles. Saved unless this is the demo, once the

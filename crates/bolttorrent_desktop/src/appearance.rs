@@ -198,6 +198,10 @@ impl FontSlot {
     }
 }
 
+/// Classic's own themes, dark and light: those of now, and those it had until December 2026.
+const CLASSIC_THEMES: [(bool, &str, &str); 2] =
+    [(true, "classic-dark", "classic-blue"), (false, "classic-light", "classic-blue-light")];
+
 impl Appearance {
     /// The preset key chosen for a look in dark or light.
     pub fn preset_key(&self, look: Look, dark: bool) -> &str {
@@ -219,13 +223,24 @@ impl Appearance {
         *slot = key.to_owned();
     }
 
-    /// Classic in the colours it had until December 2026, blue for downloads and green for seeds, or in those
-    /// of now. A theme somebody chose is neither, and stays.
-    pub fn with_classic_before(mut self, before: bool) -> Self {
-        for (dark, now, then) in [(true, "classic-dark", "classic-blue"), (false, "classic-light", "classic-blue-light")] {
-            let (from, to) = if before { (now, then) } else { (then, now) };
-            if self.preset_key(Look::Classic, dark) == from {
-                self.set_preset(Look::Classic, dark, to);
+    /// Classic in the colours it had until December 2026, blue for downloads and green for seeds. A theme somebody
+    /// chose stays.
+    pub fn with_classic_before(mut self) -> Self {
+        for (dark, now, then) in CLASSIC_THEMES {
+            if self.preset_key(Look::Classic, dark) == now {
+                self.set_preset(Look::Classic, dark, then);
+            }
+        }
+        self
+    }
+
+    /// The way back from `with_classic_before`, to the themes there were then (`had`, dark and light): the blue and
+    /// green one may have been chosen already. A theme chosen meanwhile stays.
+    pub fn with_classic_now(mut self, had: Option<[String; 2]>) -> Self {
+        for ((dark, now, then), i) in CLASSIC_THEMES.into_iter().zip(0..) {
+            let had = had.as_ref().map_or(now, |h| h[i].as_str());
+            if self.preset_key(Look::Classic, dark) == then && had == now {
+                self.set_preset(Look::Classic, dark, now);
             }
         }
         self
