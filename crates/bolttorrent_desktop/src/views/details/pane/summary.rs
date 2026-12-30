@@ -198,12 +198,22 @@ impl DetailsView {
                     .tooltip(ui::tip(t.name.clone())),
             )
             .child(
+                // A long state goes on in a second line, and its sign stands at the first.
                 div()
                     .row(6.)
+                    .items_start()
                     .mt(px(3.))
+                    .line_height(theme::fs(20.))
                     .text_color(if t.state == StateName::Error { p.red } else { p.text_2 })
-                    .child(theme::svg_icon_as(look.icon, 16., look.color, cl::solid(t)).flex_shrink_0())
-                    .child(div().min_w_0().truncate().child(state)),
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .h(theme::fs(20.))
+                            .flex()
+                            .items_center()
+                            .child(theme::svg_icon_as(look.icon, 16., look.color, cl::solid(t))),
+                    )
+                    .child(div().min_w_0().child(state)),
             )
             .child(
                 big(number, sign, p).mt(px(8.)).mb(px(10.)).children(done.map(|d| {

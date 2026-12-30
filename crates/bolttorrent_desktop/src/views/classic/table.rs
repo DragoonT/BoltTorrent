@@ -719,7 +719,7 @@ fn air_sign(id: SharedString, p: &Palette) -> gpui_kit::Stateful<Div> {
 /// How wide the bars get where the name has room to spare, and what it keeps.
 const BAR_ROOM: f32 = 240.;
 /// How wide the column is with nothing to download: its name and «100 %».
-const NO_BARS: f32 = 68.;
+const NO_BARS: f32 = 74.;
 const NAME_ROOMY: f32 = 360.;
 
 /// A line of the row menu or of one of its lists, run on the torrent `hash`: its icon (or the
