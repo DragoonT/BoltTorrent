@@ -607,12 +607,11 @@ impl Services {
     pub async fn likely_update_of(
         &self,
         info_hash: &str,
-        name: &str,
         multi_file: bool,
         files: Vec<(Vec<String>, u64)>,
         folder: Option<PathBuf>,
     ) -> Result<Option<String>> {
-        self.state.engine.likely_update_of(info_hash, name, multi_file, files, folder).await
+        self.state.engine.likely_update_of(info_hash, multi_file, files, folder).await
     }
 
     pub async fn update_torrent(&self, hash: &str, source: Source) -> Result<bolttorrent_core::UpdatePlan> {

@@ -38,9 +38,9 @@ impl TorrentsApi for LiveCalls {
 
     fn likely_update_of(&self, offered: &Preview, folder: String) -> Call<Option<String>> {
         let files = offered.files.iter().map(|f| (f.path.clone(), f.length)).collect();
-        let (hash, name, multi_file) = (offered.info_hash.clone(), offered.name.clone(), offered.multi_file);
+        let (hash, multi_file) = (offered.info_hash.clone(), offered.multi_file);
         let folder = (!folder.is_empty()).then(|| PathBuf::from(folder));
-        self.call(async move |s| s.likely_update_of(&hash, &name, multi_file, files, folder).await)
+        self.call(async move |s| s.likely_update_of(&hash, multi_file, files, folder).await)
     }
 
     fn set_paused(&self, hashes: Vec<String>, paused: bool) -> Call<Batch> {

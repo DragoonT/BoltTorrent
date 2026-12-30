@@ -85,6 +85,19 @@ async fn borders_that_moved_are_read_or_taken_on_trust() {
     assert_eq!(told(&new, &old, &pairs, &had(&old, &[]), false), ((1..7).collect(), vec![0], false));
 }
 
+/// A small file changed and kept its size: no piece is its own, and the hash of the one it shares says it.
+#[tokio::test]
+async fn a_piece_with_another_hash_is_never_trusted() {
+    let (nfo, corrected) = (("a.nfo", 5, 900), ("a.nfo", 6, 900));
+    let old = side(&[A, nfo, B], TorrentFormat::V1, P).await;
+    let new = side(&[A, corrected, B], TorrentFormat::V1, P).await;
+    let pairs = Pairs::from([(0, 0), (1, 1), (2, 2)]);
+    assert_eq!(differing(&new, &old, &pairs), [0; 0], "no file can be told by itself");
+    for trust in [false, true] {
+        assert_eq!(told(&new, &old, &pairs, &had(&old, &[]), trust), (vec![0, 1, 2, 4, 5], vec![3], false));
+    }
+}
+
 /// The same name and size, other bytes: found by the hashes, and never trusted for its size.
 #[tokio::test]
 async fn another_file_under_the_same_name() {
@@ -92,6 +105,8 @@ async fn another_file_under_the_same_name() {
     let (old, new) = (side(&[A, B], TorrentFormat::V1, P).await, side(&[other, B], TorrentFormat::V1, P).await);
     let pairs = Pairs::from([(0, 0), (1, 1)]);
     assert_eq!(differing(&new, &old, &pairs), [0]);
+    // `Look::take` counts it among the changed ones then.
+    let pairs = Pairs::from([(1, 1)]);
     assert_eq!(told(&new, &old, &pairs, &had(&old, &[]), true).0, [4, 5]);
 }
 

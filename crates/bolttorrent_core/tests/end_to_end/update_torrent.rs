@@ -8,7 +8,8 @@ use std::{
 };
 
 use bolttorrent_core::{
-    AddRequest, Batch, Config, Engine, Event, EventKind, SeedState, Source, TorrentFormat, TorrentMeta, UpdatePlan,
+    AddRequest, Batch, Config, Engine, EngineOptions, Event, EventKind, PartsIn, SeedState, Source, TorrentFormat, TorrentMeta,
+    UpdatePlan,
     store::Store,
 };
 use librqbit::{
@@ -489,6 +490,90 @@ async fn refusals() {
     engine.shutdown().await;
 }
 
+/// A file the user deleted stays deleted, wherever the parts of files left out are kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_was_deleted_does_not_come_back() {
+    for place in [PartsIn::Among, PartsIn::Beside] {
+        let at = Place::new().await;
+        let engine = started(&at.cfg).await;
+        engine.set_parts_in(place.clone()).await.unwrap();
+        let first = at.downloaded(&engine, &SHOW, &[E1, E2, E3]).await;
+        let done = engine.delete_files(&first.hash, vec![1], false).await.unwrap();
+        assert_eq!(done.deleted, 1);
+        seeding(&engine, &first.hash).await;
+        let e4: File = ("E04.mkv", 4, 70_000);
+        let next = at.version("next", &SHOW, &[E1, E2, E3, e4]).await;
+        let before = came(&engine, &first.hash).await;
+        let plan = engine.update_torrent(&first.hash, next.file()).await.unwrap();
+        assert_eq!((paths(&plan.new), plan.read_bytes), (vec!["E04.mkv"], 0), "{place:?}: {plan:?}");
+        complete(&engine, &plan, before, e4.2 + PIECE).await;
+        let folder = at.dl().join("Show");
+        check(&folder, &[E1, E3, e4]);
+        assert!(!folder.join(E2.0).exists(), "{place:?}");
+        let files = engine.files(&next.hash).unwrap();
+        assert!(files[1].deleted && !files[1].included, "{place:?}");
+        // Ticked again it is a download as any other.
+        engine.set_only_files(&next.hash, vec![0, 1, 2, 3]).await.unwrap();
+        wait_until("it is back", 40, || std::fs::read(folder.join(E2.0)).is_ok_and(|b| b == noise(E2.1, E2.2))).await;
+        engine.shutdown().await;
+    }
+}
+
+/// The folder for finished downloads takes a new download that is complete, and not one that was complete before and
+/// stands where its user keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_complete_one_is_not_moved_for_an_episode() {
+    for was_complete in [true, false] {
+        let at = Place::new().await;
+        let engine = started(&at.cfg).await;
+        let done = at.tmp.path().join("done");
+        let first = if was_complete {
+            let first = at.downloaded(&engine, &SHOW, &[E1, E2]).await;
+            wait_until("it is known to be complete", 20, || row(&engine, &first.hash).finished_unix.is_some()).await;
+            first
+        } else {
+            let first = at.version("first", &SHOW, &[E1, E2]).await;
+            engine.add_request(AddRequest { start_paused: true, ..intake(first.file(), at.dl()) }).await.unwrap();
+            first
+        };
+        let options = EngineOptions { move_completed_to: Some(done.clone()), ..Default::default() };
+        engine.set_engine_options(options).await.unwrap();
+        let next = at.version("next", &SHOW, &[E1, E2, E3]).await;
+        engine.update_torrent(&first.hash, next.file()).await.unwrap();
+        engine.pause_one(&next.hash, false).await.unwrap();
+        seeding(&engine, &next.hash).await;
+        let (stays, goes) = (at.dl().join("Show"), done.join("Show"));
+        let there = if was_complete { &stays } else { &goes };
+        wait_until("it is where it is to be", 30, || there.join(E3.0).exists()).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        check(there, &[E1, E2, E3]);
+        assert_eq!(goes.exists(), !was_complete);
+        engine.shutdown().await;
+    }
+}
+
+/// The one file that was chosen has left, and nothing is new: it stands without files, and the plan says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_that_was_chosen_is_left() {
+    let at = Place::new().await;
+    let engine = started(&at.cfg).await;
+    let first = at.version("first", &SHOW, &[E1, E2, E3]).await;
+    engine.add_request(AddRequest { only_files: Some(vec![2]), ..intake(first.file(), at.dl()) }).await.unwrap();
+    seeding(&engine, &first.hash).await;
+    let next = at.version("next", &SHOW, &[E1, E2]).await;
+    let plan = engine.update_plan(&first.hash, next.file()).await.unwrap();
+    assert!(plan.leaves_none, "{plan:?}");
+    engine.update_torrent(&first.hash, next.file()).await.unwrap();
+    let r = row(&engine, &next.hash);
+    assert_eq!((r.state.clone(), r.finished_unix, r.record.no_files), (SeedState::Paused, None, true));
+    check(&at.dl().join("Show"), &[E3]);
+    engine.set_only_files(&next.hash, vec![0]).await.unwrap();
+    engine.pause_one(&next.hash, false).await.unwrap();
+    seeding(&engine, &next.hash).await;
+    check(&at.dl().join("Show"), &[E1, E3]);
+    engine.shutdown().await;
+}
+
 /// The hint of the add dialog: half of what is there is in the new one, or it would lie on its files. The same files under
 /// another hash are another swarm of the same release.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -497,18 +582,19 @@ async fn what_looks_like_an_update() {
     let engine = started(&at.cfg).await;
     let first = at.downloaded(&engine, &SHOW, &[E1, E2]).await;
     engine.rename_path(&first.hash, vec!["E01.mkv".into()], "Pilot.mkv".into()).await.unwrap();
-    let is_it = async |name: &str, files: &[(&str, usize)], folder: Option<PathBuf>| {
+    let is_it = async |files: &[(&str, usize)], folder: Option<PathBuf>| {
         let files = files.iter().map(|(p, len)| (vec![(*p).to_owned()], *len as u64)).collect();
-        engine.likely_update_of(&"a".repeat(40), name, true, files, folder).await.unwrap()
+        engine.likely_update_of(&"a".repeat(40), true, files, folder).await.unwrap()
     };
     let (e1, e2) = ((E1.0, E1.2), (E2.0, E2.2));
     let found = Some(first.hash.clone());
-    assert_eq!(is_it("Show [1-3]", &[e1, e2, ("E03.mkv", 5)], None).await, found);
-    assert_eq!(is_it("Show", &[e1, ("E03.mkv", 5)], None).await, found, "a renamed file counts by its name in the torrent");
-    assert_eq!(is_it("Show", &[e1, e2], Some(at.dl())).await, None, "the same files");
-    assert_eq!(is_it("Show", &[(E2.0, 7), ("x", 8)], None).await, None);
-    assert_eq!(is_it("Show", &[(E2.0, 7), ("x", 8)], Some(at.dl())).await, found, "it would write over that one");
-    assert_eq!(is_it("Show", &[(E2.0, 7), ("x", 8)], Some(at.tmp.path().join("other"))).await, None);
-    assert_eq!(is_it("Show", &[("x", 8)], Some(at.dl())).await, None);
+    assert_eq!(is_it(&[e1, e2, ("E03.mkv", 5)], None).await, found);
+    assert_eq!(is_it(&[e1, ("E03.mkv", 5)], None).await, found, "a renamed file counts by its name in the torrent");
+    assert_eq!(is_it(&[e1, e2], Some(at.dl().join("Show"))).await, None, "the same files");
+    assert_eq!(is_it(&[(E2.0, 7), ("x", 8)], None).await, None);
+    assert_eq!(is_it(&[(E2.0, 7), ("x", 8)], Some(at.dl().join("Show"))).await, found, "it would write over that one");
+    assert_eq!(is_it(&[(E2.0, 7), ("x", 8)], Some(at.dl())).await, None, "its files do not lie there");
+    assert_eq!(is_it(&[(E2.0, 7), ("x", 8)], Some(at.tmp.path().join("other"))).await, None);
+    assert_eq!(is_it(&[("x", 8)], Some(at.dl().join("Show"))).await, None);
     engine.shutdown().await;
 }

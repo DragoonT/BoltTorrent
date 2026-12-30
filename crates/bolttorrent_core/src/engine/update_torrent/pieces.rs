@@ -182,17 +182,18 @@ pub(super) fn known(
     let pieces = new.layout.pieces;
     let none = || vec![0u8; (pieces as usize).div_ceil(8)].into_boxed_slice();
     let mut out = Known { have: none(), to_read: none(), on_trust: false };
-    // Told apart by their hashes: the size of such a file is no reason to trust it.
-    let others = differing(new, old, pairs);
     let mut whole: HashMap<usize, bool> = HashMap::new();
     for piece in 0..pieces {
         let segments = new.segments(piece);
         let files = || segments.iter().filter_map(|s| Some((s.file?, s)));
+        let compared = same_piece(new, old, pairs, piece, &segments);
         let mut state = State::Unknown;
-        if let Some((was, true)) = same_piece(new, old, pairs, piece, &segments) {
+        if let Some((was, true)) = compared {
             state = had.of(was..was + 1);
         }
-        if state == State::Unknown {
+        // With another hash some file in it is not the same, whatever its name and size say (a corrected .nfo).
+        let is_other = matches!(compared, Some((_, false)));
+        if state == State::Unknown && !is_other {
             // Each file by itself: all of them have to be known.
             state = files().map(|(index, s)| {
                 let Some(&was) = pairs.get(&index) else { return State::Unknown };
@@ -207,7 +208,7 @@ pub(super) fn known(
                     let mut all = old.layout.pieces_of_file(was);
                     *whole.entry(was).or_insert_with(|| all.all(|p| has(&had.have, p)))
                 };
-                if trust && !others.contains(&index) && all_had() { State::Trusted } else { State::Unknown }
+                if trust && all_had() { State::Trusted } else { State::Unknown }
             })
             .max()
             .unwrap_or(State::Unknown);

@@ -27,7 +27,11 @@ impl GateView {
         else {
             return;
         };
-        let call = self.model.read(cx).backend().torrents().likely_update_of(p, self.folder_for(one, cx));
+        let mut folder = self.folder_for(one, cx);
+        if let Some(own) = self.root_of(one).or_else(|| self.own_default_of(one)).filter(|_| !folder.is_empty()) {
+            folder = std::path::Path::new(&folder).join(own).to_string_lossy().into_owned();
+        }
+        let call = self.model.read(cx).backend().torrents().likely_update_of(p, folder);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             // Nothing is lost without the hint.
             let Ok(Some(hash)) = call.await else { return };

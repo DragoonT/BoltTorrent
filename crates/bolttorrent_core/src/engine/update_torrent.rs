@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{sources::magnet_select_only, *};
-use crate::store::BeforeNone;
+use crate::store::{BeforeNone, Updated};
 use librqbit::KeptEnds;
 
 mod likely;
@@ -51,6 +51,8 @@ pub struct UpdatePlan {
     pub known_bytes: u64,
     pub read_bytes: u64,
     pub fetch_bytes: u64,
+    /// The files that were chosen are gone and nothing is new: it stands until others are chosen.
+    pub leaves_none: bool,
 }
 
 /// Both torrents side by side, and the files on the disk.
@@ -73,6 +75,8 @@ struct Look {
     /// The old file whose path a file with another content has.
     changed: Pairs,
     gone: Vec<usize>,
+    /// The files the user has deleted (issue #34), by index in the new torrent: they stay deleted.
+    deleted: BTreeMap<usize, KeptEnds>,
     /// By index in the new torrent: how long the file of the old one is on the disk.
     on_disk: HashMap<usize, u64>,
     /// New files in whose place a longer one lies that nobody knows: somebody's own (issue #115).
@@ -181,8 +185,10 @@ impl Look {
             pairs,
             changed,
             gone,
+            deleted: BTreeMap::new(),
         };
         look.give_names();
+        look.leave_deleted();
         look.see_the_disk()?;
         Ok(look)
     }
@@ -228,6 +234,13 @@ impl Look {
         self.renames = renames;
     }
 
+    fn leave_deleted(&mut self) {
+        let files = self.named.files.iter().map(|f| f.index);
+        let is_deleted = |i: &usize| self.old_of(*i).is_some_and(|was| self.was.deleted_files.contains_key(&was));
+        self.deleted = files.filter(is_deleted).map(|i| (i, self.new.layout.kept_ends(i))).collect();
+        crate::disk::apply_deleted(&mut self.meta, &self.deleted);
+    }
+
     fn see_the_disk(&mut self) -> anyhow::Result<()> {
         let folder = &self.was.folder;
         paths::check_output_paths(folder, &self.meta)?;
@@ -263,13 +276,21 @@ impl Look {
         Ok(())
     }
 
+    /// What is kept of the old file `of` that was left out or deleted, and where.
+    fn kept_of(was: &Seed, of: usize) -> Option<(PathBuf, KeptEnds)> {
+        match was.deleted_files.get(&of) {
+            Some(ends) => Some((drop_files::kept_file(&was.folder, &was.info_hash, of), *ends)),
+            None => was.part_of(of),
+        }
+    }
+
     /// The parts of files left out that are there and that the new torrent needs the same bytes of.
     fn parts_along(&self, was: &Seed) -> Parts {
         let is_whole = |path: &Path, ends: KeptEnds| {
             librqbit::storage::regular_file_length(path).is_ok_and(|there| there == Some(ends.stored()))
         };
         let along = self.pairs.iter().filter_map(|(index, of)| {
-            let (path, ends) = was.part_of(*of)?;
+            let (path, ends) = Self::kept_of(was, *of)?;
             (ends == self.new.layout.kept_ends(*index) && ends.stored() > 0 && is_whole(&path, ends))
                 .then_some((*index, ends))
         });
@@ -291,6 +312,11 @@ impl Look {
             None => self.so.as_ref().is_none_or(|so| so.contains(index)),
         };
         Some(self.named.files.iter().map(|f| f.index).filter(is_wanted).collect())
+    }
+
+    /// None of the files that were chosen is in it any more, and nothing is new.
+    fn leaves_none(&self) -> bool {
+        !self.was.has_no_files() && self.chosen(self.was.only_files.as_ref()).is_some_and(|c| c.is_empty())
     }
 
     fn old_of(&self, index: usize) -> Option<usize> {
@@ -344,7 +370,7 @@ impl Look {
             web_seeds: None,
             http_seeds: None,
             renames: self.renames.clone(),
-            deleted_files: BTreeMap::new(),
+            deleted_files: self.deleted.clone(),
             root: Some(was.root(self.named.multi_file)),
             parts: None,
             marked_complete: false,
@@ -355,7 +381,10 @@ impl Look {
             check_due: false,
             done_due: false,
             stalled_secs: 0,
-            updated: Some(false),
+            updated: Some(Updated {
+                came: false,
+                was_complete: was.finished_unix.is_some() || was.updated.is_some_and(|u| u.was_complete),
+            }),
             ..was.clone()
         }
     }
@@ -422,6 +451,7 @@ impl Look {
             known_bytes,
             read_bytes,
             fetch_bytes,
+            leaves_none: self.leaves_none(),
         }
     }
 }
@@ -650,6 +680,12 @@ impl Shared {
         if !is_whole {
             new.finished_unix = None;
         }
+        if look.leaves_none() {
+            // As one whose files were all unticked: it stands until others are chosen.
+            new.finished_unix = None;
+            new.forced = false;
+            new.set_pause_reason(Some(PauseReason::Manual));
+        }
         if new.finished_unix.is_some() {
             new.updated = None;
         } else if new.pause_reason == Some(PauseReason::Ratio) {
@@ -689,8 +725,8 @@ impl Shared {
 
     /// The part of a file left out, copied for the new torrent. False: it is not, and its piece is downloaded again.
     fn part_comes(&self, look: &Look, was: &Seed, new: &Seed, index: usize, ends: KeptEnds) -> bool {
-        let from = look.pairs.get(&index).and_then(|of| was.part_of(*of));
-        let to = new.part_of(index).filter(|(_, now)| *now == ends);
+        let from = look.pairs.get(&index).and_then(|of| Look::kept_of(was, *of));
+        let to = Look::kept_of(new, index).filter(|(_, now)| *now == ends);
         let (Some((from, _)), Some((to, _))) = (from, to) else { return false };
         match parts::copy_part(&from, &to) {
             Ok(()) => true,
@@ -720,6 +756,9 @@ impl Shared {
         }
         off_workers(|| {
             let _ = std::fs::remove_file(&new.torrent_file);
+            if !new.deleted_files.is_empty() {
+                drop_files::sweep_kept_ends(&new.folder, &new.info_hash);
+            }
             if let Some(parts) = &new.parts {
                 parts::sweep(&parts.folder, &new.info_hash, |_| false);
             }

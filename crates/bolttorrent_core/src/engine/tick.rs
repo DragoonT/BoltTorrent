@@ -94,8 +94,10 @@ impl Shared {
                 seed.came_since_check = true;
                 changed = true;
             }
-            if seed.downloaded_total > down_before && seed.updated == Some(false) {
-                seed.updated = Some(true);
+            if seed.downloaded_total > down_before
+                && let Some(updated) = seed.updated.as_mut().filter(|u| !u.came)
+            {
+                updated.came = true;
                 changed = true;
             }
 
@@ -270,7 +272,7 @@ impl Shared {
         let updated = seed.updated.take();
         changed |= updated.is_some();
         // Of one that was updated (issue #196) only what came since then counts.
-        let came = updated.unwrap_or(!seed.marked_complete && seed.downloaded_total > 0);
+        let came = updated.map_or(!seed.marked_complete && seed.downloaded_total > 0, |u| u.came);
         let just_done = seed.kind == Kind::Intake && seed.finished_unix.is_none() && came;
         let mut queued = false;
         if seed.finished_unix.is_none() {
@@ -280,8 +282,9 @@ impl Shared {
             seed.check_due = check_again && seed.kind == Kind::Intake && seed.came_since_check;
             seed.done_due = just_done && seed.check_due;
             // Files kept apart (`Seed::split`) come into its folder then too. A folder
-            // pointed at by hand stays where it is.
-            let moves = (move_done_to && !seed.folder_by_hand)
+            // pointed at by hand stays where it is, and so does what was complete before an update.
+            let stays = seed.folder_by_hand || updated.is_some_and(|u| u.was_complete);
+            let moves = (move_done_to && !stays)
                 || seed.final_folder.is_some()
                 || seed.split.is_some();
             if seed.kind == Kind::Intake && moves {

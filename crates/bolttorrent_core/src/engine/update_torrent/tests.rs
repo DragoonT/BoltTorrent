@@ -243,7 +243,7 @@ async fn what_was_set_stays() {
         ..now.clone()
     };
     assert_eq!(kept, was);
-    assert_eq!((now.finished_unix, now.pause_reason, now.updated), (None, None, Some(false)), "it has something to fetch");
+    assert_eq!((now.finished_unix, now.pause_reason, now.updated), (None, None, Some(Updated { came: false, was_complete: true })), "it has something to fetch");
     assert_eq!(now.trackers, Some(vec![entry("udp://mine.example:1", 0)]));
     // The ratio is past its limit already: nothing deletes the new episode as soon as it is here.
     assert_eq!(now.share.action, Some(crate::share::ShareAction::Stop));

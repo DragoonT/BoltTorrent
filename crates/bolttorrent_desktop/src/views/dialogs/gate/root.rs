@@ -43,7 +43,7 @@ impl GateView {
         self.own_default_of(&self.one)
     }
 
-    fn own_default_of(&self, one: &One) -> Option<String> {
+    pub(super) fn own_default_of(&self, one: &One) -> Option<String> {
         let p = one.preview.as_ref()?;
         if self.kind == Kind::Air {
             return None;

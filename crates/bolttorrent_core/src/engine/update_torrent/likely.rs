@@ -42,19 +42,18 @@ pub fn likeness<'a>(new: &Offered, old: impl Iterator<Item = (&'a [String], u64)
 impl Engine {
     /// Of which download in the list the torrent `info_hash` with these `files` (paths and sizes) is probably an update:
     /// files with the same path and size are at least half of what that one has, or it would write over that one's files
-    /// in `folder`. None when both have the very same files: that is another swarm of one release. Looks at what is known
+    /// in `folder`, where its own would lie. None when both have the very same files: that is another swarm of one release. Looks at what is known
     /// already, away from the caller's thread.
     pub fn likely_update_of(
         &self,
         info_hash: &str,
-        name: &str,
         multi_file: bool,
         files: Vec<(Vec<String>, u64)>,
         folder: Option<PathBuf>,
     ) -> Answer<Option<String>> {
-        let (hash, name, sh) = (info_hash.to_owned(), name.to_owned(), self.shared.clone());
+        let (hash, sh) = (info_hash.to_owned(), self.shared.clone());
         self.on_rt(async move {
-            let look = move || sh.likely_update_of(&hash, &name, multi_file, &files, folder.as_deref());
+            let look = move || sh.likely_update_of(&hash, multi_file, &files, folder.as_deref());
             Ok(tokio::task::spawn_blocking(look).await?)
         })
     }
@@ -64,16 +63,11 @@ impl Shared {
     fn likely_update_of(
         &self,
         hash: &str,
-        name: &str,
         multi_file: bool,
         files: &[(Vec<String>, u64)],
         folder: Option<&Path>,
     ) -> Option<String> {
-        let into: Vec<PathBuf> = folder
-            .into_iter()
-            .flat_map(|base| [base.to_owned(), base.join(name)])
-            .filter_map(|folder| paths::listed_key(&folder).ok())
-            .collect();
+        let into = folder.and_then(|f| paths::listed_key(f).ok());
         let hashes: Vec<String> = {
             let store = self.store.lock();
             let downloads = store.seeds.iter().filter(|s| s.kind == Kind::Intake);
@@ -102,7 +96,7 @@ impl Shared {
             };
             let old = meta.files.iter().map(|f| (meta.own_path(f), f.length));
             let Some(like) = likeness(&new, old) else { continue };
-            let is_there = || paths::listed_key(&seed.folder).is_ok_and(|there| into.contains(&there));
+            let is_there = || paths::listed_key(&seed.folder).is_ok_and(|there| Some(there) == into);
             let is_likely = like.is_half || like.shares_a_path && is_there();
             if is_likely && best.as_ref().is_none_or(|(most, _)| like.same > *most) {
                 best = Some((like.same, hash));

@@ -15,7 +15,7 @@ pub trait TorrentsApi: Send + Sync + 'static {
     fn update_plan(&self, hash: &str, source: Source) -> Call<UpdatePlan>;
     /// The torrent of `source` takes the place of the download, which keeps its files and all that was set for it.
     fn update_torrent(&self, hash: &str, source: Source) -> Call<UpdatePlan>;
-    /// Which download in the list this one is probably a new version of. `folder`: where it would go.
+    /// Which download in the list this one is probably a new version of. `folder`: where its files would lie.
     fn likely_update_of(&self, offered: &Preview, folder: String) -> Call<Option<String>>;
     /// Pauses or resumes one torrent, or several at once. Those past their share limits are not
     /// resumed but told (`Batch::past_limit`, `Engine::resume`): the window asks about them.

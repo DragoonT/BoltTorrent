@@ -230,7 +230,8 @@ impl Shared {
         if let Some(chosen) = seed.only_files.as_ref().filter(|chosen| !chosen.is_empty())
             && let Ok(layout) = TorrentLayout::of(bytes.clone(), seed.name_rules())
         {
-            for f in meta.files.iter().filter(|f| f.length > 0 && !chosen.contains(&f.index)) {
+            let is_out = |f: &&PreviewFile| f.length > 0 && !chosen.contains(&f.index) && !seed.deleted_files.contains_key(&f.index);
+            for f in meta.files.iter().filter(is_out) {
                 let ends = layout.kept_ends(f.index);
                 let own = seed.folder.join(f.path.iter().collect::<PathBuf>());
                 // Also where qBittorrent keeps what it was not to download (issue #54): it is read there.

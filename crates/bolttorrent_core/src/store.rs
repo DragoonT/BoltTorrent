@@ -850,10 +850,21 @@ pub struct Seed {
     /// were being moved. Once that is over they go on to the folder of the category it has then.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub follow_due: bool,
-    /// Intake (issue #196): it took the place of an older version of itself and was not complete since. Whether
-    /// something was downloaded after that: only then is "Download complete" said.
+    /// Intake (issue #196): it took the place of an older version of itself and was not complete since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub updated: Option<bool>,
+    pub updated: Option<Updated>,
+}
+
+/// What counts when a torrent that was updated (`Seed::updated`) is complete again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Updated {
+    /// Something was downloaded since: only then is "Download complete" said.
+    #[serde(default)]
+    pub came: bool,
+    /// The older version was complete, and is where its user keeps it: the new files join it there, and the folder for
+    /// finished downloads does not take all of it away.
+    #[serde(default)]
+    pub was_complete: bool,
 }
 
 /// Where parts of files left out are kept: the folder `EngineSettings::parts_in` meant when they were

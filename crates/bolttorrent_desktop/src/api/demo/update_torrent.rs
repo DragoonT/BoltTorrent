@@ -71,6 +71,7 @@ impl State {
             gone,
             known_bytes: known - read_bytes,
             read_bytes,
+            leaves_none: false,
         })
     }
 

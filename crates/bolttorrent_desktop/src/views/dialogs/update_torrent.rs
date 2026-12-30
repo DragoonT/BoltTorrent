@@ -344,6 +344,14 @@ fn lines(plan: &UpdatePlan) -> Vec<(&'static str, char, String, Option<&[UpdateF
         );
         out.push(("ut-gone", glyph::DOCUMENT, text, Some(plan.gone.as_slice())));
     }
+    if plan.leaves_none {
+        let text = L(
+            "None of the files you download is in it any more. Choose others on the Files tab",
+            "Файлов, которые вы качали, в раздаче больше нет. Отметьте другие на вкладке «Файлы»",
+        );
+        out.push(("ut-none", glyph::PAUSE, text.to_owned(), None));
+        return out;
+    }
     let text = match plan.read_bytes {
         0 => L("Nothing has to be read again", "Перечитывать ничего не нужно").to_owned(),
         n => Lf!(
@@ -500,6 +508,7 @@ mod tests {
             known_bytes: 2,
             read_bytes: 0,
             fetch_bytes: 1,
+            leaves_none: false,
         };
         let said = |plan: &UpdatePlan| lines(plan).into_iter().map(|(id, _, text, _)| (id, text)).collect::<Vec<_>>();
         set_lang(Lang::En);
