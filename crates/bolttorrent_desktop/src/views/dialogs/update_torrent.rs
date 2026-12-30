@@ -318,7 +318,8 @@ fn lines(plan: &UpdatePlan) -> Vec<(&'static str, char, String, Option<&[UpdateF
     let size = |files: &[UpdateFile]| bytes(files.iter().map(|f| f.length).sum());
     let mut out = Vec::new();
     if !plan.stays.is_empty() {
-        let text = Lf!("{files} stay, {size}", "Остаётся {files}, {size}", files = files_n(plan.stays.len()), size = size(&plan.stays));
+        let files = count(plan.stays.len() as u64, ["file stays", "files stay"], ["файл остаётся", "файла остаются", "файлов остаются"]);
+        let text = Lf!("{files}, {size}", "{files}, {size}", size = size(&plan.stays));
         out.push(("ut-stays", glyph::CHECK, text, None));
     }
     if !plan.new.is_empty() {
@@ -509,7 +510,7 @@ mod tests {
         assert_eq!(done_words(&plan), "“Show [1-3]” is updated: 1 file to download.");
         set_lang(Lang::Ru);
         let ru = said(&plan);
-        assert!(ru[0].1.starts_with("Остаётся 2 файла") && ru[2].1.starts_with("1 файла больше нет"), "{ru:?}");
+        assert!(ru[0].1.starts_with("2 файла остаются") && ru[2].1.starts_with("1 файла больше нет"), "{ru:?}");
         assert_eq!(done_words(&plan), "«Show [1-3]» обновлена, докачать 1 файл.");
         set_lang(Lang::En);
     }

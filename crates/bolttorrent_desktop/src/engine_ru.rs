@@ -495,7 +495,7 @@ const SAYS: &[(&str, &str)] = &[
         "Air seeds your files as they are. Only a download can be updated",
         "Эфир раздаёт ваши файлы как есть. Обновить можно только загрузку",
     ),
-    ("The list is still being opened. Try again in a moment", "Список ещё открывается. Попробуйте через минуту"),
+    ("The list is still being opened. Try again in a moment", "Список ещё открывается. Попробуйте чуть позже"),
     (
         "This torrent waits for your word about the files in its folder. Decide that first",
         "Раздача ждёт вашего решения о\u{a0}файлах в\u{a0}её папке. Сначала решите это",
