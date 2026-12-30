@@ -405,7 +405,9 @@ impl Shared {
                 }
                 // Of one whose files were not all checked (issue #32).
                 let part = std::fs::remove_file(saved.with_extension("part"));
-                let _ = std::fs::remove_file(saved.with_extension("border"));
+                for beside in ["border", "behind"] {
+                    let _ = std::fs::remove_file(saved.with_extension(beside));
+                }
                 match std::fs::remove_file(saved) {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => part,
                     r => r,
