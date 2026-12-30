@@ -139,8 +139,11 @@ A link to a file that is not a torrent (`.zip`, `.mp4`, an installer) downloads 
   reading only, and nothing in the old folder is touched
 - Delete some files of a torrent from the disk and go on seeding the rest: from a file's menu, or with **Delete unticked**
   over the list, which is there while unticked files are still on the disk
-- Check a whole torrent again, or only the files you pick: one film of a huge torrent is checked quickly. BoltTorrent
-  offers to cut off what is extra at the end of a file
+- From a file's menu on the Files tab, **Show in folder** opens the file manager with that file selected. A folder has **Open folder**
+- Check a whole torrent again (**Check files** over the list does it too), or only the files you pick: one film of a huge torrent is checked
+  quickly. BoltTorrent offers to cut off what is extra at the end of a file
+- Pull a drive out in the middle of a download or a check, and nothing of what is on it is forgotten: the torrent stops with an error, and goes on from
+  there once the drive is back
 - **Mark as complete…** starts seeding a download whose files you copied in yourself, without a full check. Each piece is
   checked before it is first sent
 - A torrent that was complete is never downloaded again unless you say so. When its files are not found, it stands and
