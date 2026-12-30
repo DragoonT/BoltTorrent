@@ -36,6 +36,8 @@ items into the signed update file. -->
   unfinished one. The menu of a folder has **Open folder**. If it is not on the disk, the nearest folder above it opens, and BoltTorrent says so
 - The Files tab has a **Check files** button beside **Delete unticked** and **Rename files…**. It checks every file of the torrent. In a narrow pane it is
   a drawing without words
+- Press **None** in the add dialog and the button says **Add paused**, whatever **Start now** says: the torrent waits in the list until you tick files on
+  its **Files** tab. Before, the button was grey until you unticked **Start now** as well. **Start now** stays as you had it
 
 ## 2.9.3 — 2026-12-29
 

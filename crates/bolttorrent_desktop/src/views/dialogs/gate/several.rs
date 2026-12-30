@@ -225,7 +225,7 @@ impl GateView {
             Some(_) if one.double => false,
             Some(_) => match self.twin_of(one, m) {
                 Some(_) => one.gives,
-                None => self.ticked_enough(one),
+                None => one.ticked_enough(),
             },
         }
     }
@@ -264,8 +264,8 @@ impl GateView {
             return (here, false);
         }
         if one.sel.is_empty() {
-            // Without files it is added only to stand paused (issue #104).
-            return calm(match self.ticked_enough(one) {
+            // Without files it is added only to stand paused (issues #104 and #197).
+            return calm(match one.ticked_enough() {
                 false => L("no files ticked, so it will not be added", "не отмечен ни один файл, поэтому не добавится"),
                 true if one.on => L("no files, to be chosen later", "без файлов, выберете их потом"),
                 true => L("no files ticked", "не отмечен ни один файл"),
@@ -394,6 +394,15 @@ impl GateView {
             _ if on == all => String::new(),
             _ if size == 0 => Lf!("{on} of {all}", "{on} из {all}"),
             _ => Lf!("{on} of {all}, {size}", "{on} из {all}, {size}", size = bytes(size)),
+        }
+    }
+
+    /// Every one that goes with the press is added paused.
+    pub(super) fn all_go_paused(&self, cx: &App) -> bool {
+        let m = self.model.read(cx);
+        !self.start_now || {
+            let mut going = self.ones().filter(|one| self.goes(one, m)).peekable();
+            going.peek().is_some() && going.all(|one| one.no_files_yet())
         }
     }
 

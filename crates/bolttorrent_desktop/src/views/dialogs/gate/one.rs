@@ -207,6 +207,17 @@ impl One {
         ticked.map(|f| f.length).sum()
     }
 
+    /// None of its several files is ticked: they are chosen later, on its Files tab (issue #104). A torrent of one
+    /// file has nothing to choose from.
+    pub(super) fn no_files_yet(&self) -> bool {
+        self.sel.is_empty() && self.preview.as_ref().is_some_and(|p| p.files.len() > 1)
+    }
+
+    /// Enough of it is ticked to add it.
+    pub(super) fn ticked_enough(&self) -> bool {
+        !self.sel.is_empty() || self.no_files_yet()
+    }
+
     /// Its files came: which of them are taken, what they are called, which category wants it. `before`: chosen
     /// already, in a dialog whose torrent was refused.
     fn take(&mut self, p: Preview, kind: Kind, snap: Option<&Snapshot>, before: Option<KeptOne>) {
@@ -413,10 +424,10 @@ impl GateView {
         self.by_hand && self.model.read(cx).prefs.remembers_download_folder()
     }
 
-    /// Enough of `one` is ticked to add it: a file, or none of several when it is added paused, to be
-    /// chosen later (issue #104). A torrent of one file has nothing to choose from.
-    pub(super) fn ticked_enough(&self, one: &One) -> bool {
-        !one.sel.is_empty() || !self.start_now && one.preview.as_ref().is_some_and(|p| p.files.len() > 1)
+    /// Added paused: as "Start now" says, and without a file whatever it says (issue #197), as nothing of it could
+    /// start.
+    pub(super) fn goes_paused(&self, one: &One) -> bool {
+        !self.start_now || one.no_files_yet()
     }
 
     /// What the engine is asked for `one`, a download, with the dialog's choices.
@@ -441,7 +452,7 @@ impl GateView {
             only_files: known
                 .filter(|p| one.sel.len() != p.files.len())
                 .map(|_| one.sel.iter().copied().collect()),
-            start_paused: !self.start_now,
+            start_paused: self.goes_paused(one),
             ratio_limit: self.ratio,
             opts,
         })

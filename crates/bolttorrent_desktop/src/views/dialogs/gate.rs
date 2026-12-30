@@ -1165,7 +1165,7 @@ impl Render for GateView {
             } else if air {
                 air_ready
             } else {
-                self.ticked_enough(&self.one)
+                self.one.ticked_enough()
                     && !self.folder.is_empty()
                     && !refused
                     && !self.one.names.refused()
@@ -1182,8 +1182,6 @@ impl Render for GateView {
                     String::new()
                 } else if n == 0 && all < 2 {
                     L("Tick at least one file", "Отметьте хотя бы один файл").to_owned()
-                } else if n == 0 && self.start_now {
-                    L("Tick a file, or untick “Start now”", "Отметьте файл или снимите «Начать сразу»").to_owned()
                 } else if n == 0 {
                     L("No files, to be chosen later", "Без файлов, выберете их потом").to_owned()
                 } else {
@@ -1442,16 +1440,17 @@ impl Render for GateView {
                 .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
                 .into_any_element(),
             );
+            let paused = if list { self.all_go_paused(cx) } else { self.goes_paused(&self.one) };
             let label = if self.busy {
                 L("Starting…", "Запускаем…")
             } else if already.is_some() && !list {
                 L("Show in the list", "Показать в списке")
             } else if air {
                 L("Seed", "Раздать")
-            } else if self.start_now {
-                L("Download", "Скачать")
-            } else {
+            } else if paused {
                 L("Add paused", "Добавить на паузе")
+            } else {
+                L("Download", "Скачать")
             };
             // How many go with one press.
             let label: SharedString = if going > 1 && !self.busy {

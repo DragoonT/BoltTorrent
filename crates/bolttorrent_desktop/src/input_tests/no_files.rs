@@ -30,20 +30,24 @@ impl Win {
     }
 }
 
-/// The button waits for a tick while the torrent is to start, and not when it is added paused. What stands in
-/// the list then says so; a start of it leads to its files, and with one chosen it starts.
+/// Without a file ticked the button adds it paused and says so, also while "Start now" is ticked, which stays as it
+/// is (issue #197). What stands in the list then says so; a start of it leads to its files, and with one chosen it starts.
 #[gpui_kit::test]
 fn a_paused_torrent_is_added_without_files(cx: &mut TestAppContext) {
     let dir = Temp::new("no-files");
     for look in [Look::Tablo, Look::Classic] {
         let mut w = open(cx, look);
         w.add_dialog(Kind::Intake, dir.film(), "g-file-1");
+        // «Download», «Add paused» and «Download» again: told apart by how wide the button is.
+        let button = |w: &mut Win| w.cx.debug_bounds("g-start").expect("the button").size.width;
+        let download = button(&mut w);
         w.click_at("g-none");
-        w.click_at("g-start");
-        assert!(w.read(|m| m.adding.gate.is_some()), "{look:?}: it is to start, and has nothing to fetch");
-        w.click_at("g-more");
-        w.frames(3);
-        w.click_at("g-start-now");
+        w.frames(2);
+        assert!(button(&mut w) > download, "{look:?}: it says that it stands");
+        w.click_at("g-all");
+        w.frames(2);
+        assert_eq!(button(&mut w), download, "{look:?}: with files it starts at once, as chosen");
+        w.click_at("g-none");
         w.click_at("g-start");
         w.wait(|m| m.adding.gate.is_none());
         let hash = w.read(|m| m.list.selected.get(Kind::Intake).clone()).expect("the added one");
@@ -85,24 +89,21 @@ fn a_line_without_files_says_what_becomes_of_it(cx: &mut TestAppContext) {
         w.click_at("g-none");
         w.keys("escape");
         w.frames(2);
-        assert!(w.drawn("g-one-said-0: no files ticked, so it will not be added"), "{look:?}");
-        w.click_at("g-more");
-        w.frames(3);
-        w.click_at("g-start-now");
+        assert!(w.drawn("g-one-said-0: no files, to be chosen later"), "{look:?}");
+        w.click_on("g-one-said-0: no files, to be chosen later");
         w.frames(2);
-        // Taken out of the list by having no files, it is ticked by hand.
-        if !w.drawn("g-one-said-0: no files, to be chosen later") {
-            w.click_on("g-one-ck-0");
-            w.frames(2);
-        }
+        assert!(w.drawn("g-one-said-0: no files ticked"), "{look:?}: it stays out");
+        w.click_on("g-one-said-0: no files ticked");
+        w.frames(2);
         assert!(w.drawn("g-one-said-0: no files, to be chosen later"), "{look:?}");
         w.click_at("g-start");
         w.wait(|m| m.adding.gate.is_none());
         let empty = w.read(|m| {
             let all = &m.snap.as_ref().unwrap().torrents;
-            (all.len(), all.iter().filter(|t| t.no_files).count())
+            let stand = |t: &&Torrent| t.no_files && t.state == StateName::Paused;
+            (all.len(), all.iter().filter(stand).count())
         });
-        assert_eq!(empty, (had + 2, 1), "{look:?}");
+        assert_eq!(empty, (had + 2, 1), "{look:?}: the other one starts");
     }
 }
 
